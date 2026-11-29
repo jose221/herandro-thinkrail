@@ -8,6 +8,7 @@ import {
 	RiGitBranchLine,
 	RiGitMergeLine,
 	RiGitPullRequestLine,
+	RiLayoutLeftLine,
 	RiRefreshLine,
 	RiStackLine,
 	RiSubtractLine,
@@ -104,6 +105,10 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [mergeBranch, setMergeBranch] = useState("");
 	const [stashMessage, setStashMessage] = useState("");
 	const [filter, setFilter] = useState("");
+	const [treeOpen, setTreeOpen] = useState(false);
+	const [branchFilter, setBranchFilter] = useState("");
+	const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
+	const [selectedStashRef, setSelectedStashRef] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
@@ -415,6 +420,21 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		});
 	};
 
+	const deleteBranch = (name: string) => {
+		setConfirmAction({
+			title: t("git.deleteBranchTitle"),
+			description: t("git.deleteBranchConfirm", { branch: name }),
+			confirmLabel: t("git.deleteBranch"),
+			onConfirm: async () => {
+				await run("delete-branch", async () => {
+					await getTransport().request("git.control.deleteBranch", { workspaceId, name });
+					toast.success(t("git.branchDeleted", { branch: name }));
+					await load();
+				});
+			},
+		});
+	};
+
 	const openPullRequest = () =>
 		run("pr", async () => {
 			const res = await getTransport().request("pr.open", { workspaceId });
@@ -458,6 +478,29 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		return commitSections.find((section) => section.path === selectedCommitPath) ?? null;
 	}, [commitSections, selectedCommitPath]);
 	const canCommit = commitMessage.trim() !== "" && (staged.length > 0 || amend) && busy === null;
+	const worktrees = branches?.worktrees ?? [];
+	const selectedWorktree = useMemo(
+		() =>
+			worktrees.find((wt) => wt.path === selectedWorktreePath) ??
+			worktrees.find((wt) => wt.isCurrent) ??
+			worktrees[0] ??
+			null,
+		[selectedWorktreePath, worktrees],
+	);
+	const selectedStash = useMemo(
+		() => stashes.find((s) => s.ref === selectedStashRef) ?? stashes[0] ?? null,
+		[selectedStashRef, stashes],
+	);
+	const filteredLocalBranches = useMemo(() => {
+		const q = branchFilter.trim().toLowerCase();
+		const list = branches?.local ?? [];
+		return q ? list.filter((b) => b.toLowerCase().includes(q)) : list;
+	}, [branchFilter, branches?.local]);
+	const filteredRemoteBranches = useMemo(() => {
+		const q = branchFilter.trim().toLowerCase();
+		const list = branches?.remote ?? [];
+		return q ? list.filter((b) => b.toLowerCase().includes(q)) : list;
+	}, [branchFilter, branches?.remote]);
 
 	return (
 		<div
@@ -496,6 +539,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			) : status && branches ? (
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 					<div className="flex shrink-0 flex-wrap items-center gap-4 border-border-default border-b px-8 py-4">
+						<IconButton
+							icon={RiLayoutLeftLine}
+							label={t("git.toggleBranchesTree")}
+							variant="ghost"
+							size="s"
+							selected={treeOpen}
+							onClick={() => setTreeOpen((open) => !open)}
+						/>
 						<select
 							className={cn(INPUT_CLASS, "min-h-28 min-w-0 max-w-[14rem] flex-1 tr-code-text")}
 							value={branches.current}
@@ -672,6 +723,152 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 					) : null}
 
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col @xl:flex-row">
+						{treeOpen ? (
+							<aside className="flex max-h-[36%] w-full shrink-0 flex-col border-border-default border-b bg-container-elevated-bg @xl:max-h-none @xl:w-[15rem] @xl:border-r @xl:border-b-0">
+								<div className="shrink-0 border-border-default border-b p-8">
+									<input
+										className={cn(INPUT_CLASS, "min-h-28 w-full")}
+										value={branchFilter}
+										onChange={(event) => setBranchFilter(event.currentTarget.value)}
+										placeholder={t("git.filterBranches")}
+										aria-label={t("git.filterBranches")}
+									/>
+								</div>
+								<div className="min-h-0 flex-1 overflow-auto p-4">
+									<div className="mb-8">
+										<p className="px-4 py-2 tr-text-eyebrow text-text-muted">
+											{t("git.localBranches")} ({filteredLocalBranches.length})
+										</p>
+										{filteredLocalBranches.map((name) => {
+											const isCurrent = name === branches.current;
+											const wt = worktreeByBranch.get(name);
+											return (
+												<div
+													key={`tree-local:${name}`}
+													className={cn(
+														"group flex min-w-0 items-center gap-4 rounded-sm px-6 py-4",
+														isCurrent
+															? "bg-primary-subtle text-text-default"
+															: "hover:bg-control-bg-hovered",
+													)}
+												>
+													<button
+														type="button"
+														className="flex min-w-0 flex-1 items-center gap-4 text-left"
+														onClick={() => switchBranch(name)}
+														title={wt ? `${name} (${wt.workspaceName ?? wt.path})` : name}
+													>
+														<RiGitBranchLine
+															className={cn(
+																"size-14 shrink-0",
+																isCurrent ? "text-primary" : "text-text-muted",
+															)}
+															aria-hidden="true"
+														/>
+														<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
+															{name}
+														</span>
+														{wt ? (
+															<span className="shrink-0 rounded-sm bg-control-bg px-4 py-2 tr-text-metadata text-text-muted">
+																{t("git.worktreeTag")}
+															</span>
+														) : null}
+													</button>
+													{!isCurrent ? (
+														<div className="flex shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100">
+															<IconButton
+																icon={RiGitMergeLine}
+																label={t("git.mergeIntoCurrent")}
+																variant="ghost"
+																size="s"
+																disabled={busy !== null}
+																onClick={() => void mergeIntoCurrent(name)}
+															/>
+															{!wt ? (
+																<IconButton
+																	icon={RiDeleteBin6Line}
+																	label={t("git.deleteBranch")}
+																	variant="ghost"
+																	size="s"
+																	disabled={busy !== null}
+																	onClick={() => deleteBranch(name)}
+																/>
+															) : null}
+														</div>
+													) : null}
+												</div>
+											);
+										})}
+									</div>
+
+									<div className="mb-8">
+										<p className="px-4 py-2 tr-text-eyebrow text-text-muted">
+											{t("git.remoteBranches")} ({filteredRemoteBranches.length})
+										</p>
+										{filteredRemoteBranches.map((name) => (
+											<div
+												key={`tree-remote:${name}`}
+												className="group flex min-w-0 items-center gap-4 rounded-sm px-6 py-4 hover:bg-control-bg-hovered"
+											>
+												<span
+													className="min-w-0 flex-1 truncate tr-code-text text-text-muted"
+													title={name}
+												>
+													{name}
+												</span>
+												<IconButton
+													icon={RiGitMergeLine}
+													label={t("git.mergeIntoCurrent")}
+													variant="ghost"
+													size="s"
+													disabled={busy !== null}
+													onClick={() => void mergeIntoCurrent(name)}
+												/>
+											</div>
+										))}
+									</div>
+
+									<div>
+										<p className="px-4 py-2 tr-text-eyebrow text-text-muted">
+											{t("git.worktrees")} ({worktrees.length})
+										</p>
+										{worktrees.map((wt) => (
+											<button
+												key={`tree-wt:${wt.path}`}
+												type="button"
+												className={cn(
+													"flex w-full min-w-0 flex-col gap-2 rounded-sm px-6 py-4 text-left",
+													wt.isCurrent ? "bg-primary-subtle" : "hover:bg-control-bg-hovered",
+												)}
+												onClick={() => {
+													if (wt.workspaceId && !wt.isCurrent) {
+														switchToWorkspace(wt.workspaceId);
+													} else {
+														setSelectedWorktreePath(wt.path);
+														setView("worktrees");
+													}
+												}}
+												title={wt.path}
+											>
+												<span className="flex w-full min-w-0 items-center gap-4">
+													<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
+														{wt.branch || wt.head.slice(0, 7)}
+													</span>
+													{wt.isCurrent ? (
+														<span className="shrink-0 tr-text-metadata text-primary">
+															{t("git.currentWorktree")}
+														</span>
+													) : null}
+												</span>
+												<span className="w-full min-w-0 truncate text-text-subtle tr-text-metadata">
+													{wt.workspaceName ?? wt.path}
+												</span>
+											</button>
+										))}
+									</div>
+								</div>
+							</aside>
+						) : null}
 						<aside className="flex min-h-0 max-h-[45%] w-full shrink-0 flex-col border-border-default border-b @xl:max-h-none @xl:w-[42%] @xl:border-r @xl:border-b-0">
 							<div className="flex shrink-0 gap-2 overflow-x-auto border-border-default border-b px-8">
 								<button
@@ -777,7 +974,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 										)}
 									</div>
 								</>
-							) : (
+							) : view === "changes" ? (
 								<div className="min-h-0 flex-1 overflow-auto">
 									{status.files.length === 0 ? (
 										<p className="p-8 text-text-muted tr-text-metadata">{t("git.noChanges")}</p>
@@ -917,21 +1114,31 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 										</>
 									)}
 								</div>
-							)}
-							{view === "worktrees" ? (
+							) : view === "worktrees" ? (
 								<div className="min-h-0 flex-1 overflow-auto">
-									{(branches.worktrees?.length ?? 0) === 0 ? (
+									{worktrees.length === 0 ? (
 										<p className="p-8 text-text-muted tr-text-metadata">{t("git.noWorktrees")}</p>
 									) : (
-										branches.worktrees?.map((wt) => (
-											<div
+										worktrees.map((wt) => (
+											<button
 												key={wt.path}
+												type="button"
+												onClick={() => setSelectedWorktreePath(wt.path)}
 												className={cn(
-													"flex flex-col gap-4 border-border-default border-b px-8 py-6 last:border-b-0",
-													wt.isCurrent ? "bg-primary-subtle" : "",
+													"flex w-full min-w-0 flex-col gap-4 border-border-default border-b px-8 py-6 text-left last:border-b-0",
+													selectedWorktree?.path === wt.path
+														? "bg-primary-subtle"
+														: "hover:bg-control-bg-hovered",
 												)}
 											>
-												<div className="flex min-w-0 items-center gap-4">
+												<div className="flex w-full min-w-0 items-center gap-4">
+													<RiGitBranchLine
+														className={cn(
+															"size-14 shrink-0",
+															wt.isCurrent ? "text-primary" : "text-text-muted",
+														)}
+														aria-hidden="true"
+													/>
 													<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
 														{wt.branch || wt.head.slice(0, 7)}
 													</span>
@@ -942,41 +1149,17 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 													) : null}
 												</div>
 												{wt.workspaceName ? (
-													<span className="truncate text-text-default tr-text-metadata">
+													<span className="w-full truncate text-text-default tr-text-metadata">
 														{wt.workspaceName}
 													</span>
 												) : null}
-												<span className="truncate tr-code-text text-text-subtle" title={wt.path}>
+												<span
+													className="w-full truncate tr-code-text text-text-subtle"
+													title={wt.path}
+												>
 													{wt.path}
 												</span>
-												{!wt.isCurrent ? (
-													<div className="flex flex-wrap items-center gap-4">
-														{wt.workspaceId ? (
-															<Button
-																variant="outline"
-																size="s"
-																onClick={() => {
-																	if (wt.workspaceId) switchToWorkspace(wt.workspaceId);
-																}}
-															>
-																{t("git.openWorkspace")}
-															</Button>
-														) : null}
-														{wt.branch ? (
-															<Button
-																variant="ghost"
-																size="s"
-																iconLeft={RiGitMergeLine}
-																loading={busy === "merge"}
-																disabled={busy !== null}
-																onClick={() => void mergeIntoCurrent(wt.branch)}
-															>
-																{t("git.mergeIntoCurrent")}
-															</Button>
-														) : null}
-													</div>
-												) : null}
-											</div>
+											</button>
 										))
 									)}
 								</div>
@@ -1015,14 +1198,23 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											stashes.map((entry) => (
 												<div
 													key={entry.ref}
-													className="flex flex-col gap-4 border-border-default border-b px-8 py-6 last:border-b-0"
+													className={cn(
+														"flex flex-col gap-4 border-border-default border-b px-8 py-6 last:border-b-0",
+														selectedStash?.ref === entry.ref
+															? "bg-primary-subtle"
+															: "hover:bg-control-bg-hovered",
+													)}
 												>
-													<div className="flex min-w-0 items-center gap-4">
+													<button
+														type="button"
+														className="flex min-w-0 items-center gap-4 text-left"
+														onClick={() => setSelectedStashRef(entry.ref)}
+													>
 														<span className="shrink-0 tr-code-text text-primary">{entry.ref}</span>
 														<span className="min-w-0 flex-1 truncate text-text-default tr-text-metadata">
 															{entry.message}
 														</span>
-													</div>
+													</button>
 													<div className="flex items-center gap-4">
 														{entry.branch ? (
 															<span className="min-w-0 flex-1 truncate tr-code-text text-text-subtle">
@@ -1176,6 +1368,133 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									<div className="flex h-full flex-col items-center justify-center gap-4 p-12 text-center text-text-subtle">
 										<RiGitBranchLine className="size-24" aria-hidden="true" />
 										<p className="tr-text-metadata">{t("git.selectCommit")}</p>
+									</div>
+								)
+							) : view === "worktrees" ? (
+								selectedWorktree ? (
+									<div className="flex min-h-0 flex-1 flex-col gap-8 overflow-auto p-12">
+										<div className="flex min-w-0 items-center gap-6">
+											<RiGitBranchLine
+												className="size-20 shrink-0 text-primary"
+												aria-hidden="true"
+											/>
+											<div className="min-w-0 flex-1">
+												<p className="truncate tr-title-compact text-text-default">
+													{selectedWorktree.branch || selectedWorktree.head.slice(0, 7)}
+												</p>
+												{selectedWorktree.workspaceName ? (
+													<p className="truncate text-text-muted tr-text-metadata">
+														{selectedWorktree.workspaceName}
+													</p>
+												) : null}
+											</div>
+											{selectedWorktree.isCurrent ? (
+												<span className="shrink-0 rounded-sm bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
+													{t("git.currentWorktree")}
+												</span>
+											) : null}
+										</div>
+										<div className="flex flex-col gap-4 rounded-sm border border-border-default bg-container-elevated-bg p-8">
+											<div className="flex items-center justify-between gap-8">
+												<span className="tr-text-eyebrow text-text-muted">
+													{t("git.headCommit")}
+												</span>
+												<span className="tr-code-text text-text-default">
+													{selectedWorktree.head.slice(0, 12)}
+												</span>
+											</div>
+											<div className="flex flex-col gap-2">
+												<span className="tr-text-eyebrow text-text-muted">
+													{t("git.worktreePath")}
+												</span>
+												<span className="break-all tr-code-text text-text-default">
+													{selectedWorktree.path}
+												</span>
+											</div>
+										</div>
+										{!selectedWorktree.isCurrent ? (
+											<div className="flex flex-wrap items-center gap-4">
+												{selectedWorktree.workspaceId ? (
+													<Button
+														variant="primary"
+														size="s"
+														onClick={() => {
+															if (selectedWorktree.workspaceId) {
+																switchToWorkspace(selectedWorktree.workspaceId);
+															}
+														}}
+													>
+														{t("git.openWorkspace")}
+													</Button>
+												) : null}
+												{selectedWorktree.branch ? (
+													<Button
+														variant="outline"
+														size="s"
+														iconLeft={RiGitMergeLine}
+														loading={busy === "merge"}
+														disabled={busy !== null}
+														onClick={() => void mergeIntoCurrent(selectedWorktree.branch)}
+													>
+														{t("git.mergeIntoCurrent")}
+													</Button>
+												) : null}
+											</div>
+										) : null}
+									</div>
+								) : (
+									<div className="flex h-full flex-col items-center justify-center gap-4 p-12 text-center text-text-subtle">
+										<RiGitBranchLine className="size-24" aria-hidden="true" />
+										<p className="tr-text-metadata">{t("git.noWorktrees")}</p>
+									</div>
+								)
+							) : view === "stash" ? (
+								selectedStash ? (
+									<div className="flex min-h-0 flex-1 flex-col gap-8 overflow-auto p-12">
+										<div className="flex min-w-0 items-center gap-6">
+											<RiStackLine className="size-20 shrink-0 text-primary" aria-hidden="true" />
+											<div className="min-w-0 flex-1">
+												<p className="truncate tr-code-text text-primary">{selectedStash.ref}</p>
+												<p className="truncate text-text-default tr-text-ui">
+													{selectedStash.message}
+												</p>
+											</div>
+										</div>
+										{selectedStash.branch ? (
+											<div className="flex items-center justify-between gap-8 rounded-sm border border-border-default bg-container-elevated-bg p-8">
+												<span className="tr-text-eyebrow text-text-muted">
+													{t("git.currentBranch")}
+												</span>
+												<span className="tr-code-text text-text-default">
+													{selectedStash.branch}
+												</span>
+											</div>
+										) : null}
+										<div className="flex flex-wrap items-center gap-4">
+											<Button
+												variant="primary"
+												size="s"
+												loading={busy === "stash-pop"}
+												disabled={busy !== null}
+												onClick={() => void popStash(selectedStash.ref)}
+											>
+												{t("git.stashPop")}
+											</Button>
+											<Button
+												variant="outline"
+												size="s"
+												iconLeft={RiDeleteBin6Line}
+												disabled={busy !== null}
+												onClick={() => dropStash(selectedStash.ref)}
+											>
+												{t("git.stashDrop")}
+											</Button>
+										</div>
+									</div>
+								) : (
+									<div className="flex h-full flex-col items-center justify-center gap-4 p-12 text-center text-text-subtle">
+										<RiStackLine className="size-24" aria-hidden="true" />
+										<p className="tr-text-metadata">{t("git.noStashes")}</p>
 									</div>
 								)
 							) : diff ? (
