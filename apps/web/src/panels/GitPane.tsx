@@ -1,10 +1,15 @@
 import {
 	RiAddLine,
 	RiArrowDownSLine,
+	RiArrowGoBackLine,
 	RiCheckLine,
+	RiDeleteBin6Line,
 	RiFileCopyLine,
 	RiGitBranchLine,
+	RiGitMergeLine,
+	RiGitPullRequestLine,
 	RiRefreshLine,
+	RiStackLine,
 	RiSubtractLine,
 	RiUploadLine,
 } from "@remixicon/react";
@@ -13,6 +18,7 @@ import {
 	type GitControlCommitFile,
 	type GitControlFile,
 	type GitControlLogEntry,
+	type GitControlStashEntry,
 	type GitControlStatus,
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -21,8 +27,9 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { copyText } from "../lib";
-import { toast, useAppStore } from "../store";
+import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { PatchLinesView, PatchView, parsePatch } from "./GitPatch";
 
 const INPUT_CLASS =
@@ -82,32 +89,47 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [status, setStatus] = useState<GitControlStatus | null>(null);
 	const [branches, setBranches] = useState<GitControlBranches | null>(null);
 	const [log, setLog] = useState<GitControlLogEntry[]>([]);
-	const [view, setView] = useState<"changes" | "history">("changes");
+	const [stashes, setStashes] = useState<GitControlStashEntry[]>([]);
+	const [view, setView] = useState<"changes" | "history" | "worktrees" | "stash">("changes");
 	const [selectedFile, setSelectedFile] = useState<{ path: string; staged: boolean } | null>(null);
 	const [diff, setDiff] = useState<DiffSelection | null>(null);
 	const [selectedCommit, setSelectedCommit] = useState<GitControlLogEntry | null>(null);
 	const [selectedCommitPath, setSelectedCommitPath] = useState<string | null>(null);
 	const [commitDetail, setCommitDetail] = useState<CommitDetail | null>(null);
 	const [commitMessage, setCommitMessage] = useState("");
+	const [amend, setAmend] = useState(false);
 	const [branchName, setBranchName] = useState("");
 	const [createOpen, setCreateOpen] = useState(false);
+	const [mergeOpen, setMergeOpen] = useState(false);
+	const [mergeBranch, setMergeBranch] = useState("");
+	const [stashMessage, setStashMessage] = useState("");
 	const [filter, setFilter] = useState("");
 	const [busy, setBusy] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
+	const [confirmAction, setConfirmAction] = useState<{
+		title: string;
+		description: string;
+		confirmLabel: string;
+		onConfirm: () => Promise<void>;
+	} | null>(null);
 
 	const load = useCallback(async () => {
 		if (!supported) return;
 		setLoading(true);
 		try {
-			const [nextStatus, nextBranches, nextLog] = await Promise.all([
+			const [nextStatus, nextBranches, nextLog, nextStashes] = await Promise.all([
 				getTransport().request("git.control.status", { workspaceId }),
 				getTransport().request("git.control.branches", { workspaceId }),
 				getTransport().request("git.control.log", { workspaceId, limit: 50 }),
+				getTransport()
+					.request("git.control.stashList", { workspaceId })
+					.catch(() => [] as GitControlStashEntry[]),
 			]);
 			setStatus(nextStatus);
 			setBranches(nextBranches);
 			setLog(nextLog);
+			setStashes(nextStashes);
 			setFailed(false);
 		} catch {
 			setFailed(true);
@@ -182,8 +204,10 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			const result = await getTransport().request("git.control.commit", {
 				workspaceId,
 				message: commitMessage,
+				...(amend ? { amend: true } : {}),
 			});
 			setCommitMessage("");
+			setAmend(false);
 			setSelectedFile(null);
 			setDiff(null);
 			toast.success(t("git.committed", { sha: result.sha.slice(0, 7) }));
@@ -202,8 +226,39 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			await load();
 		});
 
+	const worktreeByBranch = useMemo(() => {
+		const map = new Map<string, NonNullable<GitControlBranches["worktrees"]>[number]>();
+		for (const wt of branches?.worktrees ?? []) {
+			if (wt.branch && !wt.isCurrent) map.set(wt.branch, wt);
+		}
+		return map;
+	}, [branches?.worktrees]);
+
+	const switchToWorkspace = (targetWorkspaceId: string) => {
+		const ws = selectWorkspaceById(useAppStore.getState(), targetWorkspaceId);
+		if (ws) {
+			useAppStore.getState().activateWorkspace(ws);
+			return true;
+		}
+		return false;
+	};
+
 	const switchBranch = (name: string) => {
 		if (!name || name === branches?.current) return;
+		const otherWt = worktreeByBranch.get(name);
+		if (otherWt) {
+			if (otherWt.workspaceId && switchToWorkspace(otherWt.workspaceId)) {
+				toast.info(
+					t("git.switchedWorktreeWorkspace", {
+						branch: name,
+						workspace: otherWt.workspaceName ?? name,
+					}),
+				);
+				return;
+			}
+			toast.error(t("git.branchInOtherWorktree", { branch: name, path: otherWt.path }));
+			return;
+		}
 		void run("switch", async () => {
 			await getTransport().request("git.control.switchBranch", { workspaceId, name });
 			setSelectedFile(null);
@@ -224,6 +279,148 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			setBranchName("");
 			setCreateOpen(false);
 			await load();
+		});
+
+	const mergeIntoCurrent = (targetBranch: string) =>
+		run("merge", async () => {
+			const res = await getTransport().request("git.control.merge", {
+				workspaceId,
+				branch: targetBranch,
+			});
+			if (res.conflicts) {
+				toast.error(t("git.mergeConflicts"));
+				setView("changes");
+			} else {
+				toast.success(res.output || t("git.merged", { branch: targetBranch }));
+			}
+			setMergeOpen(false);
+			await load();
+		});
+
+	const abortInProgress = () =>
+		run("abort", async () => {
+			const res = await getTransport().request("git.control.abort", { workspaceId });
+			toast.success(res.output || t("git.aborted"));
+			await load();
+		});
+
+	const revertCommit = (entry: GitControlLogEntry) => {
+		setConfirmAction({
+			title: t("git.revertTitle"),
+			description: t("git.revertConfirm", { sha: entry.shortSha, subject: entry.subject }),
+			confirmLabel: t("git.revert"),
+			onConfirm: async () => {
+				await run("revert", async () => {
+					const res = await getTransport().request("git.control.revert", {
+						workspaceId,
+						sha: entry.sha,
+					});
+					if (res.conflicts) {
+						toast.error(t("git.operationConflicts"));
+						setView("changes");
+					} else {
+						toast.success(t("git.reverted", { sha: entry.shortSha }));
+					}
+					await load();
+				});
+			},
+		});
+	};
+
+	const cherryPickCommit = (entry: GitControlLogEntry) => {
+		setConfirmAction({
+			title: t("git.cherryPickTitle"),
+			description: t("git.cherryPickConfirm", { sha: entry.shortSha, subject: entry.subject }),
+			confirmLabel: t("git.cherryPick"),
+			onConfirm: async () => {
+				await run("cherry-pick", async () => {
+					const res = await getTransport().request("git.control.cherryPick", {
+						workspaceId,
+						sha: entry.sha,
+					});
+					if (res.conflicts) {
+						toast.error(t("git.operationConflicts"));
+						setView("changes");
+					} else {
+						toast.success(t("git.cherryPicked", { sha: entry.shortSha }));
+					}
+					await load();
+				});
+			},
+		});
+	};
+
+	const discardFiles = (paths: string[]) => {
+		setConfirmAction({
+			title: t("git.discardTitle"),
+			description: t("git.discardConfirm", { count: paths.length }),
+			confirmLabel: t("git.discard"),
+			onConfirm: async () => {
+				await run("discard", async () => {
+					setStatus(await getTransport().request("git.control.discard", { workspaceId, paths }));
+					setSelectedFile(null);
+					setDiff(null);
+					toast.success(t("git.discarded"));
+				});
+			},
+		});
+	};
+
+	const resetSoftLastCommit = () => {
+		setConfirmAction({
+			title: t("git.undoCommitTitle"),
+			description: t("git.undoCommitConfirm"),
+			confirmLabel: t("git.undoCommit"),
+			onConfirm: async () => {
+				await run("reset-soft", async () => {
+					await getTransport().request("git.control.resetSoft", { workspaceId });
+					toast.success(t("git.undidCommit"));
+					await load();
+				});
+			},
+		});
+	};
+
+	const pushStash = () =>
+		run("stash-push", async () => {
+			const msg = stashMessage.trim();
+			await getTransport().request("git.control.stashPush", {
+				workspaceId,
+				...(msg ? { message: msg } : {}),
+			});
+			setStashMessage("");
+			toast.success(t("git.stashed"));
+			await load();
+		});
+
+	const popStash = (ref: string) =>
+		run("stash-pop", async () => {
+			await getTransport().request("git.control.stashPop", { workspaceId, ref });
+			toast.success(t("git.stashPopped"));
+			await load();
+		});
+
+	const dropStash = (ref: string) => {
+		setConfirmAction({
+			title: t("git.stashDropTitle"),
+			description: t("git.stashDropConfirm", { ref }),
+			confirmLabel: t("git.stashDrop"),
+			onConfirm: async () => {
+				await run("stash-drop", async () => {
+					await getTransport().request("git.control.stashDrop", { workspaceId, ref });
+					toast.success(t("git.stashDropped"));
+					await load();
+				});
+			},
+		});
+	};
+
+	const openPullRequest = () =>
+		run("pr", async () => {
+			const res = await getTransport().request("pr.open", { workspaceId });
+			toast.success(
+				res.review ? t("git.prOpened", { number: res.review.number }) : t("git.actionDone"),
+			);
 		});
 
 	const copySha = (sha: string) => {
@@ -260,7 +457,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		if (!selectedCommitPath) return commitSections[0] ?? null;
 		return commitSections.find((section) => section.path === selectedCommitPath) ?? null;
 	}, [commitSections, selectedCommitPath]);
-	const canCommit = commitMessage.trim() !== "" && staged.length > 0 && busy === null;
+	const canCommit = commitMessage.trim() !== "" && (staged.length > 0 || amend) && busy === null;
 
 	return (
 		<div
@@ -300,17 +497,20 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 					<div className="flex shrink-0 flex-wrap items-center gap-4 border-border-default border-b px-8 py-4">
 						<select
-							className={cn(INPUT_CLASS, "min-h-28 min-w-0 max-w-[12rem] flex-1 tr-code-text")}
+							className={cn(INPUT_CLASS, "min-h-28 min-w-0 max-w-[14rem] flex-1 tr-code-text")}
 							value={branches.current}
 							onChange={(event) => switchBranch(event.currentTarget.value)}
 							disabled={busy !== null}
 							aria-label={t("git.currentBranch")}
 						>
-							{branches.local.map((name) => (
-								<option key={name} value={name}>
-									{name}
-								</option>
-							))}
+							{branches.local.map((name) => {
+								const wt = worktreeByBranch.get(name);
+								return (
+									<option key={name} value={name}>
+										{wt ? `${name} (${wt.workspaceName ?? t("git.worktreeTag")})` : name}
+									</option>
+								);
+							})}
 						</select>
 						<IconButton
 							icon={createOpen ? RiArrowDownSLine : RiAddLine}
@@ -318,8 +518,33 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							variant="ghost"
 							size="s"
 							selected={createOpen}
-							onClick={() => setCreateOpen((open) => !open)}
+							onClick={() => {
+								setCreateOpen((open) => !open);
+								setMergeOpen(false);
+							}}
 						/>
+						<IconButton
+							icon={RiGitMergeLine}
+							label={t("git.mergeBranch")}
+							variant="ghost"
+							size="s"
+							selected={mergeOpen}
+							onClick={() => {
+								setMergeOpen((open) => !open);
+								setCreateOpen(false);
+								if (!mergeBranch) {
+									const candidate = branches.local.find((b) => b !== branches.current) ?? "";
+									setMergeBranch(candidate);
+								}
+							}}
+						/>
+						{(status.ahead ?? 0) > 0 || (status.behind ?? 0) > 0 ? (
+							<span className="shrink-0 rounded-sm bg-control-bg px-6 py-2 tr-code-text text-text-muted">
+								{status.ahead ? `↑${status.ahead}` : ""}
+								{status.ahead && status.behind ? " " : ""}
+								{status.behind ? `↓${status.behind}` : ""}
+							</span>
+						) : null}
 						<div className="flex-1" />
 						<Button
 							variant="ghost"
@@ -349,7 +574,74 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 						>
 							{t("git.push")}
 						</Button>
+						<Button
+							variant="ghost"
+							size="s"
+							iconLeft={RiGitPullRequestLine}
+							loading={busy === "pr"}
+							disabled={busy !== null}
+							onClick={() => void openPullRequest()}
+						>
+							{t("git.pr")}
+						</Button>
 					</div>
+
+					{status.inProgress ? (
+						<div className="flex shrink-0 items-center justify-between gap-8 border-border-default border-b bg-feedback-warning-subtle px-8 py-4">
+							<span className="min-w-0 truncate tr-text-metadata text-feedback-warning">
+								{t("git.inProgressBanner", { kind: status.inProgress })}
+							</span>
+							<Button
+								variant="outline"
+								size="s"
+								loading={busy === "abort"}
+								disabled={busy !== null}
+								onClick={() => void abortInProgress()}
+							>
+								{t("git.abort")}
+							</Button>
+						</div>
+					) : null}
+
+					{mergeOpen ? (
+						<form
+							className="flex shrink-0 items-center gap-4 border-border-default border-b px-8 py-4"
+							onSubmit={(event) => {
+								event.preventDefault();
+								if (mergeBranch) void mergeIntoCurrent(mergeBranch);
+							}}
+						>
+							<select
+								className={cn(INPUT_CLASS, "flex-1 tr-code-text")}
+								value={mergeBranch}
+								onChange={(event) => setMergeBranch(event.currentTarget.value)}
+								aria-label={t("git.mergeTarget")}
+							>
+								{branches.local
+									.filter((b) => b !== branches.current)
+									.map((b) => (
+										<option key={`local:${b}`} value={b}>
+											{b}
+										</option>
+									))}
+								{branches.remote.map((b) => (
+									<option key={`remote:${b}`} value={b}>
+										{b}
+									</option>
+								))}
+							</select>
+							<Button
+								type="submit"
+								variant="primary"
+								size="s"
+								iconLeft={RiGitMergeLine}
+								loading={busy === "merge"}
+								disabled={busy !== null || !mergeBranch}
+							>
+								{t("git.mergeIntoCurrent")}
+							</Button>
+						</form>
+					) : null}
 
 					{createOpen ? (
 						<form
@@ -381,13 +673,13 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col @xl:flex-row">
 						<aside className="flex min-h-0 max-h-[45%] w-full shrink-0 flex-col border-border-default border-b @xl:max-h-none @xl:w-[42%] @xl:border-r @xl:border-b-0">
-							<div className="flex shrink-0 gap-2 border-border-default border-b px-8">
+							<div className="flex shrink-0 gap-2 overflow-x-auto border-border-default border-b px-8">
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "history"}
 									className={cn(
-										"border-b-2 px-8 py-6 tr-text-metadata",
+										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
 										view === "history"
 											? "border-primary text-text-default"
 											: "border-transparent text-text-muted hover:text-text-default",
@@ -401,7 +693,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									role="tab"
 									aria-selected={view === "changes"}
 									className={cn(
-										"border-b-2 px-8 py-6 tr-text-metadata",
+										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
 										view === "changes"
 											? "border-primary text-text-default"
 											: "border-transparent text-text-muted hover:text-text-default",
@@ -409,6 +701,34 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									onClick={() => setView("changes")}
 								>
 									{t("git.changes")} ({status.files.length})
+								</button>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={view === "worktrees"}
+									className={cn(
+										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
+										view === "worktrees"
+											? "border-primary text-text-default"
+											: "border-transparent text-text-muted hover:text-text-default",
+									)}
+									onClick={() => setView("worktrees")}
+								>
+									{t("git.worktrees")} ({branches.worktrees?.length ?? 0})
+								</button>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={view === "stash"}
+									className={cn(
+										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
+										view === "stash"
+											? "border-primary text-text-default"
+											: "border-transparent text-text-muted hover:text-text-default",
+									)}
+									onClick={() => setView("stash")}
+								>
+									{t("git.stash")} ({stashes.length})
 								</button>
 							</div>
 
@@ -575,6 +895,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																</span>
 															</button>
 															<IconButton
+																icon={RiArrowGoBackLine}
+																label={t("git.discard")}
+																variant="ghost"
+																size="s"
+																disabled={busy !== null}
+																onClick={() => discardFiles([file.path])}
+															/>
+															<IconButton
 																icon={RiAddLine}
 																label={t("git.stage")}
 																variant="ghost"
@@ -590,6 +918,143 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									)}
 								</div>
 							)}
+							{view === "worktrees" ? (
+								<div className="min-h-0 flex-1 overflow-auto">
+									{(branches.worktrees?.length ?? 0) === 0 ? (
+										<p className="p-8 text-text-muted tr-text-metadata">{t("git.noWorktrees")}</p>
+									) : (
+										branches.worktrees?.map((wt) => (
+											<div
+												key={wt.path}
+												className={cn(
+													"flex flex-col gap-4 border-border-default border-b px-8 py-6 last:border-b-0",
+													wt.isCurrent ? "bg-primary-subtle" : "",
+												)}
+											>
+												<div className="flex min-w-0 items-center gap-4">
+													<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
+														{wt.branch || wt.head.slice(0, 7)}
+													</span>
+													{wt.isCurrent ? (
+														<span className="shrink-0 rounded-sm bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
+															{t("git.currentWorktree")}
+														</span>
+													) : null}
+												</div>
+												{wt.workspaceName ? (
+													<span className="truncate text-text-default tr-text-metadata">
+														{wt.workspaceName}
+													</span>
+												) : null}
+												<span className="truncate tr-code-text text-text-subtle" title={wt.path}>
+													{wt.path}
+												</span>
+												{!wt.isCurrent ? (
+													<div className="flex flex-wrap items-center gap-4">
+														{wt.workspaceId ? (
+															<Button
+																variant="outline"
+																size="s"
+																onClick={() => {
+																	if (wt.workspaceId) switchToWorkspace(wt.workspaceId);
+																}}
+															>
+																{t("git.openWorkspace")}
+															</Button>
+														) : null}
+														{wt.branch ? (
+															<Button
+																variant="ghost"
+																size="s"
+																iconLeft={RiGitMergeLine}
+																loading={busy === "merge"}
+																disabled={busy !== null}
+																onClick={() => void mergeIntoCurrent(wt.branch)}
+															>
+																{t("git.mergeIntoCurrent")}
+															</Button>
+														) : null}
+													</div>
+												) : null}
+											</div>
+										))
+									)}
+								</div>
+							) : view === "stash" ? (
+								<div className="flex min-h-0 flex-1 flex-col">
+									<form
+										className="flex shrink-0 items-center gap-4 border-border-default border-b p-8"
+										onSubmit={(event) => {
+											event.preventDefault();
+											void pushStash();
+										}}
+									>
+										<input
+											className={cn(INPUT_CLASS, "min-h-28 flex-1")}
+											value={stashMessage}
+											onChange={(event) => setStashMessage(event.currentTarget.value)}
+											placeholder={t("git.stashPlaceholder")}
+											aria-label={t("git.stashPlaceholder")}
+											maxLength={200}
+										/>
+										<Button
+											type="submit"
+											variant="outline"
+											size="s"
+											iconLeft={RiStackLine}
+											loading={busy === "stash-push"}
+											disabled={busy !== null || status.files.length === 0}
+										>
+											{t("git.stashSave")}
+										</Button>
+									</form>
+									<div className="min-h-0 flex-1 overflow-auto">
+										{stashes.length === 0 ? (
+											<p className="p-8 text-text-muted tr-text-metadata">{t("git.noStashes")}</p>
+										) : (
+											stashes.map((entry) => (
+												<div
+													key={entry.ref}
+													className="flex flex-col gap-4 border-border-default border-b px-8 py-6 last:border-b-0"
+												>
+													<div className="flex min-w-0 items-center gap-4">
+														<span className="shrink-0 tr-code-text text-primary">{entry.ref}</span>
+														<span className="min-w-0 flex-1 truncate text-text-default tr-text-metadata">
+															{entry.message}
+														</span>
+													</div>
+													<div className="flex items-center gap-4">
+														{entry.branch ? (
+															<span className="min-w-0 flex-1 truncate tr-code-text text-text-subtle">
+																{entry.branch}
+															</span>
+														) : (
+															<span className="flex-1" />
+														)}
+														<Button
+															variant="outline"
+															size="s"
+															loading={busy === "stash-pop"}
+															disabled={busy !== null}
+															onClick={() => void popStash(entry.ref)}
+														>
+															{t("git.stashPop")}
+														</Button>
+														<IconButton
+															icon={RiDeleteBin6Line}
+															label={t("git.stashDrop")}
+															variant="ghost"
+															size="s"
+															disabled={busy !== null}
+															onClick={() => dropStash(entry.ref)}
+														/>
+													</div>
+												</div>
+											))
+										)}
+									</div>
+								</div>
+							) : null}
 						</aside>
 
 						<section className="flex min-h-0 min-w-0 flex-1 flex-col bg-sunken">
@@ -608,6 +1073,25 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 													size="s"
 													onClick={() => copySha(selectedCommit.sha)}
 												/>
+												<Button
+													variant="ghost"
+													size="s"
+													iconLeft={RiArrowGoBackLine}
+													loading={busy === "revert"}
+													disabled={busy !== null}
+													onClick={() => revertCommit(selectedCommit)}
+												>
+													{t("git.revert")}
+												</Button>
+												<Button
+													variant="ghost"
+													size="s"
+													loading={busy === "cherry-pick"}
+													disabled={busy !== null}
+													onClick={() => cherryPickCommit(selectedCommit)}
+												>
+													{t("git.cherryPick")}
+												</Button>
 												<span className="min-w-0 flex-1" />
 												<span className="shrink-0 text-text-subtle tr-text-metadata">
 													{relativeTime(selectedCommit.committedAt)}
@@ -745,7 +1229,27 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									disabled={!canCommit}
 									onClick={() => void commitStaged()}
 								>
-									{t("git.commit")}
+									{amend ? t("git.amendCommit") : t("git.commit")}
+								</Button>
+							</div>
+							<div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+								<label className="flex items-center gap-4 text-text-subtle tr-text-metadata">
+									<input
+										type="checkbox"
+										checked={amend}
+										onChange={(event) => setAmend(event.currentTarget.checked)}
+									/>
+									<span>{t("git.amend")}</span>
+								</label>
+								<Button
+									variant="ghost"
+									size="s"
+									iconLeft={RiArrowGoBackLine}
+									loading={busy === "reset-soft"}
+									disabled={busy !== null || log.length === 0}
+									onClick={resetSoftLastCommit}
+								>
+									{t("git.undoCommit")}
 								</Button>
 							</div>
 							<p className="mt-2 text-text-subtle tr-text-metadata">{t("git.commitHint")}</p>
@@ -753,6 +1257,21 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 					) : null}
 				</div>
 			) : null}
+			<ConfirmDialog
+				open={confirmAction !== null}
+				onOpenChange={(open) => {
+					if (!open) setConfirmAction(null);
+				}}
+				title={confirmAction?.title ?? ""}
+				description={confirmAction?.description ?? ""}
+				confirmLabel={confirmAction?.confirmLabel ?? ""}
+				destructive
+				onConfirm={() => {
+					const action = confirmAction;
+					setConfirmAction(null);
+					if (action) void action.onConfirm();
+				}}
+			/>
 		</div>
 	);
 }

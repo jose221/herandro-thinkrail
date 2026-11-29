@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import {
 	GIT_CONTROL_LIMITS,
@@ -7,10 +8,13 @@ import {
 	type GitControlDiff,
 	type GitControlFile,
 	type GitControlLogEntry,
+	type GitControlOperationResult,
+	type GitControlStashEntry,
 	type GitControlStatus,
+	type GitControlWorktree,
 } from "@thinkrail/contracts";
-import { gitAsync, isSafeRef } from "../git";
-import { getWorkspace } from "../workspaces";
+import { canonicalPath, gitAsync, isSafeRef } from "../git";
+import { getWorkspace, listWorkspaceRecords } from "../workspaces";
 
 function worktree(workspaceId: string): string {
 	return getWorkspace(workspaceId).worktreePath;
@@ -62,11 +66,31 @@ function statusOf(staged: string, unstaged: string): GitControlFile["status"] {
 	return "modified";
 }
 
+async function inProgressState(cwd: string): Promise<GitControlStatus["inProgress"] | undefined> {
+	const checks: Array<[string, NonNullable<GitControlStatus["inProgress"]>]> = [
+		["MERGE_HEAD", "merge"],
+		["REVERT_HEAD", "revert"],
+		["CHERRY_PICK_HEAD", "cherry-pick"],
+		["REBASE_HEAD", "rebase"],
+	];
+	for (const [marker, kind] of checks) {
+		const res = await gitAsync(cwd, ["rev-parse", "--git-path", marker]);
+		if (res.ok) {
+			const markerPath = resolve(cwd, res.out.trim());
+			if (existsSync(markerPath)) return kind;
+		}
+	}
+	return undefined;
+}
+
 export async function gitControlStatus(workspaceId: string): Promise<GitControlStatus> {
 	const cwd = worktree(workspaceId);
-	const [status, branch] = await Promise.all([
+	const [status, branch, upstreamRes, countsRes, inProgress] = await Promise.all([
 		gitAsync(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { raw: true }),
 		gitAsync(cwd, ["branch", "--show-current"]),
+		gitAsync(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]),
+		gitAsync(cwd, ["rev-list", "--left-right", "--count", "@{u}...HEAD"]),
+		inProgressState(cwd),
 	]);
 	if (!status.ok) failure(status);
 	if (!branch.ok) failure(branch);
@@ -93,19 +117,84 @@ export async function gitControlStatus(workspaceId: string): Promise<GitControlS
 		});
 	}
 	files.sort((a, b) => a.path.localeCompare(b.path));
-	return { branch: branch.out.trim(), files };
+	let ahead: number | undefined;
+	let behind: number | undefined;
+	if (countsRes.ok) {
+		const parts = countsRes.out.trim().split(/\s+/);
+		const b = Number(parts[0]);
+		const a = Number(parts[1]);
+		if (Number.isFinite(a)) ahead = a;
+		if (Number.isFinite(b)) behind = b;
+	}
+	const upstream = upstreamRes.ok && upstreamRes.out.trim() ? upstreamRes.out.trim() : undefined;
+	return {
+		branch: branch.out.trim(),
+		files,
+		...(ahead !== undefined ? { ahead } : {}),
+		...(behind !== undefined ? { behind } : {}),
+		...(upstream ? { upstream } : {}),
+		...(inProgress ? { inProgress } : {}),
+	};
+}
+
+function parseWorktreeList(
+	raw: string,
+	currentCwd: string,
+	projectWorkspaces: ReturnType<typeof listWorkspaceRecords>,
+): GitControlWorktree[] {
+	const currentReal = canonicalPath(currentCwd);
+	const byPath = new Map(
+		projectWorkspaces.map((ws) => [canonicalPath(ws.worktreePath), ws] as const),
+	);
+	const worktrees: GitControlWorktree[] = [];
+	for (const block of raw.trim().split(/\n\n+/)) {
+		if (!block.trim()) continue;
+		let path = "";
+		let head = "";
+		let branch = "";
+		let detached = false;
+		for (const line of block.split("\n")) {
+			if (line.startsWith("worktree ")) {
+				path = line.slice("worktree ".length).trim();
+			} else if (line.startsWith("HEAD ")) {
+				head = line.slice("HEAD ".length).trim();
+			} else if (line.startsWith("branch ")) {
+				const ref = line.slice("branch ".length).trim();
+				branch = ref.replace(/^refs\/heads\//, "");
+			} else if (line.trim() === "detached") {
+				detached = true;
+			}
+		}
+		if (!path) continue;
+		const canon = canonicalPath(path);
+		const matched = byPath.get(canon);
+		worktrees.push({
+			path,
+			branch,
+			head,
+			isCurrent: canon === currentReal,
+			detached,
+			...(matched ? { workspaceId: matched.id, workspaceName: matched.name } : {}),
+		});
+	}
+	return worktrees;
 }
 
 export async function gitControlBranches(workspaceId: string): Promise<GitControlBranches> {
-	const cwd = worktree(workspaceId);
-	const [local, remote, current] = await Promise.all([
+	const ws = getWorkspace(workspaceId);
+	const cwd = ws.worktreePath;
+	const [local, remote, current, wtList] = await Promise.all([
 		gitAsync(cwd, ["branch", "--format=%(refname:short)"]),
 		gitAsync(cwd, ["branch", "-r", "--format=%(refname:short)"]),
 		gitAsync(cwd, ["branch", "--show-current"]),
+		gitAsync(cwd, ["worktree", "list", "--porcelain"]),
 	]);
 	if (!local.ok) failure(local);
 	if (!remote.ok) failure(remote);
 	if (!current.ok) failure(current);
+	const worktrees = wtList.ok
+		? parseWorktreeList(wtList.out, cwd, listWorkspaceRecords(ws.projectId))
+		: [];
 	return {
 		current: current.out.trim(),
 		local: local.out
@@ -116,6 +205,7 @@ export async function gitControlBranches(workspaceId: string): Promise<GitContro
 			.split("\n")
 			.map((line) => line.trim())
 			.filter((line) => line.length > 0 && !line.endsWith("/HEAD")),
+		worktrees,
 	};
 }
 
@@ -191,13 +281,15 @@ export async function gitControlUnstage(
 export async function gitControlCommit(
 	workspaceId: string,
 	message: string,
+	amend = false,
 ): Promise<GitControlCommitResult> {
 	const text = typeof message === "string" ? message.trim() : "";
 	if (text.length === 0 || text.length > GIT_CONTROL_LIMITS.messageLength) {
 		throw new Error("Enter a commit message");
 	}
 	const cwd = worktree(workspaceId);
-	const commit = await gitAsync(cwd, ["commit", "-m", text]);
+	const args = amend ? ["commit", "--amend", "-m", text] : ["commit", "-m", text];
+	const commit = await gitAsync(cwd, args);
 	if (!commit.ok) failure(commit);
 	const [head, subject] = await Promise.all([
 		gitAsync(cwd, ["rev-parse", "HEAD"]),
@@ -248,6 +340,16 @@ export async function gitControlSwitchBranch(
 	name: string,
 ): Promise<{ output: string }> {
 	if (!isSafeRef(name)) throw new Error("Invalid branch name");
+	const cwd = worktree(workspaceId);
+	const wtList = await gitAsync(cwd, ["worktree", "list", "--porcelain"]);
+	if (wtList.ok) {
+		const holder = parseWorktreeList(wtList.out, cwd, []).find(
+			(wt) => !wt.isCurrent && wt.branch === name,
+		);
+		if (holder) {
+			throw new Error(`Branch '${name}' is already checked out in worktree '${holder.path}'`);
+		}
+	}
 	return localOutput(workspaceId, ["switch", name]);
 }
 
@@ -302,4 +404,152 @@ export async function gitControlShowCommit(
 	}
 	const { text, truncated } = bounded(show.out);
 	return { output: text, truncated, files };
+}
+
+function assertSha(sha: string): string {
+	if (typeof sha !== "string" || !/^[0-9a-f]{4,40}$/i.test(sha)) {
+		throw new Error("Invalid commit");
+	}
+	return sha;
+}
+
+function assertStashRef(ref: string): string {
+	if (typeof ref !== "string" || !/^stash@\{\d+\}$/.test(ref)) {
+		throw new Error("Invalid stash reference");
+	}
+	return ref;
+}
+
+async function conflictAwareOperation(
+	workspaceId: string,
+	args: string[],
+	expectedState: NonNullable<GitControlStatus["inProgress"]>,
+): Promise<GitControlOperationResult> {
+	const cwd = worktree(workspaceId);
+	const result = await gitAsync(cwd, args);
+	if (result.ok) {
+		return { output: result.out.trim() || result.err.trim() || "Done" };
+	}
+	const state = await inProgressState(cwd);
+	if (state === expectedState) {
+		return {
+			output: result.out.trim() || result.err.trim() || `${expectedState} conflicts`,
+			conflicts: true,
+		};
+	}
+	failure(result);
+}
+
+export function gitControlMerge(
+	workspaceId: string,
+	branch: string,
+): Promise<GitControlOperationResult> {
+	if (!isSafeRef(branch)) throw new Error("Invalid branch name");
+	return conflictAwareOperation(workspaceId, ["merge", "--no-edit", branch], "merge");
+}
+
+export async function gitControlAbort(workspaceId: string): Promise<{ output: string }> {
+	const cwd = worktree(workspaceId);
+	const state = await inProgressState(cwd);
+	if (!state) throw new Error("No operation in progress");
+	const args =
+		state === "merge"
+			? ["merge", "--abort"]
+			: state === "revert"
+				? ["revert", "--abort"]
+				: state === "cherry-pick"
+					? ["cherry-pick", "--abort"]
+					: ["rebase", "--abort"];
+	return localOutput(workspaceId, args);
+}
+
+export function gitControlRevert(
+	workspaceId: string,
+	sha: string,
+): Promise<GitControlOperationResult> {
+	const safeSha = assertSha(sha);
+	return conflictAwareOperation(workspaceId, ["revert", "--no-edit", safeSha], "revert");
+}
+
+export function gitControlCherryPick(
+	workspaceId: string,
+	sha: string,
+): Promise<GitControlOperationResult> {
+	const safeSha = assertSha(sha);
+	return conflictAwareOperation(workspaceId, ["cherry-pick", safeSha], "cherry-pick");
+}
+
+export async function gitControlDiscard(
+	workspaceId: string,
+	paths: readonly string[],
+): Promise<GitControlStatus> {
+	const cwd = worktree(workspaceId);
+	const safe = assertPaths(cwd, paths);
+	const trackedRes = await gitAsync(cwd, ["ls-files", "-z", "--", ...safe], { raw: true });
+	if (!trackedRes.ok) failure(trackedRes);
+	const trackedSet = new Set(trackedRes.out.split("\0").filter(Boolean));
+	const tracked = safe.filter((p) => trackedSet.has(p));
+	const untracked = safe.filter((p) => !trackedSet.has(p));
+	if (tracked.length > 0) {
+		const checkout = await gitAsync(cwd, ["checkout", "--", ...tracked]);
+		if (!checkout.ok) failure(checkout);
+	}
+	if (untracked.length > 0) {
+		const clean = await gitAsync(cwd, ["clean", "-fd", "--", ...untracked]);
+		if (!clean.ok) failure(clean);
+	}
+	return gitControlStatus(workspaceId);
+}
+
+export function gitControlDeleteBranch(
+	workspaceId: string,
+	name: string,
+	force = false,
+): Promise<{ output: string }> {
+	if (!isSafeRef(name)) throw new Error("Invalid branch name");
+	return localOutput(workspaceId, ["branch", force ? "-D" : "-d", name]);
+}
+
+export function gitControlResetSoft(workspaceId: string): Promise<{ output: string }> {
+	return localOutput(workspaceId, ["reset", "--soft", "HEAD~1"]);
+}
+
+export async function gitControlStashList(workspaceId: string): Promise<GitControlStashEntry[]> {
+	const res = await gitAsync(worktree(workspaceId), ["stash", "list", "--format=%gd%x00%gs"]);
+	if (!res.ok) failure(res);
+	const entries: GitControlStashEntry[] = [];
+	for (const line of res.out.split("\n")) {
+		if (!line.trim()) continue;
+		const [ref, ...rest] = line.split("\0");
+		if (!ref) continue;
+		const summary = rest.join("\0").trim();
+		const branchMatch = /^(?:WIP on|On) ([^:]+):\s*(.*)$/.exec(summary);
+		entries.push({
+			ref,
+			branch: branchMatch?.[1]?.trim() ?? "",
+			message: branchMatch?.[2]?.trim() || summary,
+		});
+	}
+	return entries;
+}
+
+export function gitControlStashPush(
+	workspaceId: string,
+	message?: string,
+): Promise<{ output: string }> {
+	const text = typeof message === "string" ? message.trim() : "";
+	if (text.length > GIT_CONTROL_LIMITS.messageLength) {
+		throw new Error("Stash message too long");
+	}
+	const args = text ? ["stash", "push", "-u", "-m", text] : ["stash", "push", "-u"];
+	return localOutput(workspaceId, args);
+}
+
+export function gitControlStashPop(workspaceId: string, ref?: string): Promise<{ output: string }> {
+	const args = ref ? ["stash", "pop", assertStashRef(ref)] : ["stash", "pop"];
+	return localOutput(workspaceId, args);
+}
+
+export function gitControlStashDrop(workspaceId: string, ref: string): Promise<{ output: string }> {
+	return localOutput(workspaceId, ["stash", "drop", assertStashRef(ref)]);
 }

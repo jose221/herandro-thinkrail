@@ -3494,10 +3494,21 @@ export const SYSTEM_MONITOR_LIMITS = {
 	suspectGrowthPercent: 20,
 } as const;
 
+export interface GitControlWorktree {
+	path: string;
+	branch: string;
+	head: string;
+	isCurrent: boolean;
+	detached: boolean;
+	workspaceId?: string;
+	workspaceName?: string;
+}
+
 export interface GitControlBranches {
 	current: string;
 	local: string[];
 	remote: string[];
+	worktrees?: GitControlWorktree[];
 }
 
 export interface GitControlFile {
@@ -3510,6 +3521,21 @@ export interface GitControlFile {
 export interface GitControlStatus {
 	branch: string;
 	files: GitControlFile[];
+	ahead?: number;
+	behind?: number;
+	upstream?: string;
+	inProgress?: "merge" | "revert" | "cherry-pick" | "rebase";
+}
+
+export interface GitControlStashEntry {
+	ref: string;
+	message: string;
+	branch: string;
+}
+
+export interface GitControlOperationResult {
+	output: string;
+	conflicts?: boolean;
 }
 
 export interface GitControlLogEntry {

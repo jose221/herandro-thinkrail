@@ -46,6 +46,8 @@ import type {
 	GitControlCommitResult,
 	GitControlDiff,
 	GitControlLogEntry,
+	GitControlOperationResult,
+	GitControlStashEntry,
 	GitControlStatus,
 	GitDiffScope,
 	GithubAuthStatus,
@@ -785,6 +787,17 @@ export const WS_METHODS = {
 	gitControlCreateBranch: "git.control.createBranch",
 	gitControlSwitchBranch: "git.control.switchBranch",
 	gitControlShowCommit: "git.control.showCommit",
+	gitControlMerge: "git.control.merge",
+	gitControlAbort: "git.control.abort",
+	gitControlRevert: "git.control.revert",
+	gitControlCherryPick: "git.control.cherryPick",
+	gitControlDiscard: "git.control.discard",
+	gitControlDeleteBranch: "git.control.deleteBranch",
+	gitControlResetSoft: "git.control.resetSoft",
+	gitControlStashList: "git.control.stashList",
+	gitControlStashPush: "git.control.stashPush",
+	gitControlStashPop: "git.control.stashPop",
+	gitControlStashDrop: "git.control.stashDrop",
 	acpSessionList: "acp.session.list",
 	acpSessionGet: "acp.session.get",
 	acpSessionCreate: "acp.session.create",
@@ -2115,7 +2128,7 @@ export interface WsMethodMap {
 		result: GitControlStatus;
 	};
 	"git.control.commit": {
-		params: { workspaceId: string; message: string };
+		params: { workspaceId: string; message: string; amend?: boolean };
 		result: GitControlCommitResult;
 	};
 	"git.control.fetch": {
@@ -2141,6 +2154,50 @@ export interface WsMethodMap {
 	"git.control.showCommit": {
 		params: { workspaceId: string; sha: string };
 		result: { output: string; truncated: boolean; files: GitControlCommitFile[] };
+	};
+	"git.control.merge": {
+		params: { workspaceId: string; branch: string };
+		result: GitControlOperationResult;
+	};
+	"git.control.abort": {
+		params: { workspaceId: string };
+		result: { output: string };
+	};
+	"git.control.revert": {
+		params: { workspaceId: string; sha: string };
+		result: GitControlOperationResult;
+	};
+	"git.control.cherryPick": {
+		params: { workspaceId: string; sha: string };
+		result: GitControlOperationResult;
+	};
+	"git.control.discard": {
+		params: { workspaceId: string; paths: string[] };
+		result: GitControlStatus;
+	};
+	"git.control.deleteBranch": {
+		params: { workspaceId: string; name: string; force?: boolean };
+		result: { output: string };
+	};
+	"git.control.resetSoft": {
+		params: { workspaceId: string };
+		result: { output: string };
+	};
+	"git.control.stashList": {
+		params: { workspaceId: string };
+		result: GitControlStashEntry[];
+	};
+	"git.control.stashPush": {
+		params: { workspaceId: string; message?: string };
+		result: { output: string };
+	};
+	"git.control.stashPop": {
+		params: { workspaceId: string; ref?: string };
+		result: { output: string };
+	};
+	"git.control.stashDrop": {
+		params: { workspaceId: string; ref: string };
+		result: { output: string };
 	};
 	"acp.session.list": { params: { workspaceId: string }; result: AcpSessionSummary[] };
 	"acp.session.get": {

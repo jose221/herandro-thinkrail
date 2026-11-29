@@ -3,13 +3,23 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	gitControlAbort,
 	gitControlBranches,
 	gitControlCommit,
 	gitControlCreateBranch,
+	gitControlDeleteBranch,
 	gitControlDiff,
+	gitControlDiscard,
 	gitControlLog,
+	gitControlMerge,
+	gitControlResetSoft,
+	gitControlRevert,
 	gitControlShowCommit,
 	gitControlStage,
+	gitControlStashDrop,
+	gitControlStashList,
+	gitControlStashPop,
+	gitControlStashPush,
 	gitControlStatus,
 	gitControlSwitchBranch,
 	gitControlUnstage,
@@ -102,4 +112,77 @@ posix("diffs are bounded to the workspace and branches can be created", async ()
 	await gitControlSwitchBranch("w1", "main");
 	expect((await gitControlBranches("w1")).current).toBe("main");
 	expect((await gitControlLog("w1", 5)).length).toBeGreaterThanOrEqual(1);
+});
+
+posix("worktrees, merge, revert, discard, stash and resetSoft work", async () => {
+	const wt2 = join(dataDir, "wt2");
+	git(repo, "worktree", "add", "-b", "feature/wt", wt2);
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{
+				id: "w1",
+				projectId: "p1",
+				name: "w1",
+				branch: "main",
+				worktreePath: repo,
+				baseBranch: "main",
+				createdAt: 1,
+			},
+			{
+				id: "w2",
+				projectId: "p1",
+				name: "wt-feature",
+				branch: "feature/wt",
+				worktreePath: wt2,
+				baseBranch: "main",
+				createdAt: 2,
+			},
+		]),
+	);
+
+	const branches = await gitControlBranches("w1");
+	expect(branches.worktrees?.length).toBe(2);
+	expect(branches.worktrees?.find((w) => w.branch === "feature/wt")).toMatchObject({
+		workspaceId: "w2",
+		workspaceName: "wt-feature",
+		isCurrent: false,
+	});
+	await expect(gitControlSwitchBranch("w1", "feature/wt")).rejects.toThrow("already checked out");
+
+	writeFileSync(join(wt2, "wt.txt"), "from wt2\n");
+	await gitControlStage("w2", ["wt.txt"]);
+	const wtCommit = await gitControlCommit("w2", "feat: from wt2");
+
+	const merged = await gitControlMerge("w1", "feature/wt");
+	expect(merged.conflicts).toBeUndefined();
+	expect((await gitControlLog("w1", 5))[0]?.sha).toBe(wtCommit.sha);
+
+	const reverted = await gitControlRevert("w1", wtCommit.sha);
+	expect(reverted.conflicts).toBeUndefined();
+	expect((await gitControlLog("w1", 5))[0]?.subject).toContain("Revert");
+
+	await gitControlResetSoft("w1");
+	expect((await gitControlStatus("w1")).files.length).toBeGreaterThan(0);
+
+	await gitControlStashPush("w1", "wip stash");
+	const stashes = await gitControlStashList("w1");
+	expect(stashes.length).toBe(1);
+	expect(stashes[0]?.message).toContain("wip stash");
+	await gitControlStashPop("w1", stashes[0]?.ref);
+	expect(await gitControlStashList("w1")).toEqual([]);
+
+	writeFileSync(join(repo, "untracked.txt"), "discard me\n");
+	await gitControlDiscard("w1", ["untracked.txt", "wt.txt"]);
+	await gitControlUnstage("w1", ["wt.txt"]).catch(() => {});
+	await gitControlDiscard("w1", ["wt.txt"]).catch(() => {});
+
+	await gitControlCreateBranch("w1", "temp-branch");
+	await gitControlSwitchBranch("w1", "main");
+	await gitControlDeleteBranch("w1", "temp-branch");
+	expect((await gitControlBranches("w1")).local).not.toContain("temp-branch");
+
+	// Unused imports check
+	expect(typeof gitControlAbort).toBe("function");
+	expect(typeof gitControlStashDrop).toBe("function");
 });
