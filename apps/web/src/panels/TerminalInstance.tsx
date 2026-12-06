@@ -17,22 +17,21 @@ import { Button } from "@thinkrail/ui/button";
 import { type ResolvedFont, resolveFont, watchFont } from "@thinkrail/ui/fonts";
 import { onThemeSwap } from "@thinkrail/ui/theme";
 import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrollArea";
-import { copyText, cssColorToHex, platformFamily } from "@/lib";
-import { SettingsSection, useAppStore } from "../store";
-import { errorText, getTransport } from "../transport";
+import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/lib";
+import { SettingsSection, toast, useAppStore } from "../store";
+import { errorText, getTransport, wsErrorCode } from "../transport";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
+import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
 import { createTerminalImeBridge } from "./terminalImeBridge";
 import { terminalKeyDecision } from "./terminalKeys";
+import { openTerminalLink, resolveTerminalPaths } from "./terminalLinkActions";
+import { createTerminalLinkProvider } from "./terminalLinks";
 import { createTerminalPrebindBuffer } from "./terminalPrebindBuffer";
 
 const RESIZE_DEBOUNCE_MS = 60;
 
 const RELAYOUT_TIMEOUT_MS = 4000;
-
-function sendTerminalWrite(send: Promise<unknown>): void {
-	void send.catch(() => {});
-}
 
 function cssVar(name: string): string | undefined {
 	return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || undefined;
@@ -94,6 +93,26 @@ function tryLoad(fn: () => void): void {
 	} catch {}
 }
 
+function showLinkHint(element: HTMLElement | undefined, visible: boolean, target?: string): void {
+	if (!element) return;
+	if (!visible) {
+		element.removeAttribute("title");
+		return;
+	}
+	const apple = platformFamily() === "apple";
+	element.title =
+		target === undefined
+			? i18n.t(
+					apple ? "panels.terminalInstance.linkHintApple" : "panels.terminalInstance.linkHintOther",
+				)
+			: i18n.t(
+					apple
+						? "panels.terminalInstance.linkTargetHintApple"
+						: "panels.terminalInstance.linkTargetHintOther",
+					{ url: target },
+				);
+}
+
 interface Props {
 	tabKey: string;
 	workspaceId: string;
@@ -129,7 +148,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const focusedTab =
 			initialFocusTarget instanceof Element ? initialFocusTarget.closest('[role="tab"]') : null;
 		const initialFocusRequestsTerminal = focusedTab?.parentElement?.dataset.kind === "terminal";
-		const font = resolveFont("tr-code-block");
+		const font = resolveFont("tr-code-terminal");
 		const term = new XTerm({
 			allowProposedApi: true,
 			cursorBlink: true,
@@ -151,6 +170,57 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		tryLoad(() => term.loadAddon(webFonts));
 		termRef.current = term;
 		term.open(host);
+		let removalNoticed = false;
+		const sendTerminalWrite = (id: string, data: string): void => {
+			void getTransport()
+				.request("terminal.write", { id, data })
+				.then(
+					() => {
+						removalNoticed = false;
+					},
+					(error: unknown) => {
+						if (removalNoticed || wsErrorCode(error) !== "WORKSPACE_REMOVING") return;
+						removalNoticed = true;
+						term.write(`\r\n${i18n.t("panels.terminalInstance.workspaceRemoving")}\r\n`);
+					},
+				);
+		};
+		const selectionCopy = createTerminalCopyOnSelect({
+			getSelection: () => term.getSelection(),
+			enabled: () => useAppStore.getState().terminalCopyOnSelect,
+			copy: copyText,
+			onCopyFailed: () => toast.error(t("settings.terminal.copyOnSelect.copyFailed")),
+		});
+		const onSelectionChange = term.onSelectionChange(selectionCopy.selectionChanged);
+		const onSelectionStart = (event: MouseEvent) => {
+			if (event.button === 0) selectionCopy.startSelection();
+			else if (event.button === 2) selectionCopy.openContextMenu();
+		};
+		const onSelectionEnd = (event: MouseEvent) => {
+			if (event.button === 0) selectionCopy.endSelection();
+		};
+		host.addEventListener("mousedown", onSelectionStart, true);
+		host.addEventListener("contextmenu", selectionCopy.openContextMenu, true);
+		document.addEventListener("mouseup", onSelectionEnd, true);
+		window.addEventListener("blur", selectionCopy.cancel);
+		const opensLink = (event: MouseEvent) =>
+			event.button === 0 && hasPlatformModifier(event) && !term.hasSelection();
+		term.options.linkHandler = {
+			activate: (event, url) => {
+				if (opensLink(event)) openTerminalLink(workspaceId, { kind: "url", url });
+			},
+			hover: (_event, url) => showLinkHint(term.element, true, url),
+			leave: () => showLinkHint(term.element, false),
+		};
+		const linkProvider = term.registerLinkProvider(
+			createTerminalLinkProvider({
+				buffer: () => term.buffer.active,
+				resolve: (candidates) => resolveTerminalPaths(serverIdRef.current, candidates),
+				open: (target) => openTerminalLink(workspaceId, target),
+				isActivation: opensLink,
+				showHint: (visible) => showLinkHint(term.element, visible),
+			}),
+		);
 		// WebKit feeds the macOS Korean IME to xterm as insertText + insertReplacementText (upstream #5704) — see panels/SPEC.md.
 		const imeBridge = createTerminalImeBridge((data) => term.input(data, true));
 		const onImeInput = (event: Event): void => {
@@ -188,7 +258,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			if (typeof decision === "object") {
 				const id = serverIdRef.current;
 				const data = decision.write;
-				if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data }));
+				if (id) sendTerminalWrite(id, data);
 				return false;
 			}
 			event.preventDefault();
@@ -234,7 +304,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		});
 		const onData = term.onData((data) => {
 			const id = serverIdRef.current;
-			if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data }));
+			if (id) sendTerminalWrite(id, data);
 		});
 
 		let attachGeneration = 0;
@@ -316,12 +386,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 						if (buffered.exit) handleExit(buffered.exit);
 						applyFit();
 						if (created && serverIdRef.current === id && initialCommandRef.current) {
-							sendTerminalWrite(
-								getTransport().request("terminal.write", {
-									id,
-									data: `${initialCommandRef.current}\r`,
-								}),
-							);
+							sendTerminalWrite(id, `${initialCommandRef.current}\r`);
 							initialCommandRef.current = undefined;
 							useAppStore.getState().consumeTerminalInitialCommand(workspaceId, tabKey);
 						}
@@ -351,7 +416,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			() => webFonts.relayout(),
 			() => {
 				if (disposed) return;
-				const latest = resolveFont("tr-code-block");
+				const latest = resolveFont("tr-code-terminal");
 				const { fontFamily, fontSize, fontWeight } = term.options;
 				if (
 					fontFamily !== latest.family ||
@@ -375,7 +440,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			term.options.theme = readTheme();
 			term.options.minimumContrastRatio = contrastFloor();
 		});
-		const stopFontsWatch = watchFont("tr-code-block", ["family", "size", "weight"], (next) => {
+		const stopFontsWatch = watchFont("tr-code-terminal", ["family", "size", "weight"], (next) => {
 			if (disposed) return;
 			applyFont(next);
 			applyFit();
@@ -390,10 +455,17 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			resizeObserver.disconnect();
 			stopThemeWatch();
 			stopFontsWatch();
+			selectionCopy.dispose();
+			onSelectionChange.dispose();
+			host.removeEventListener("mousedown", onSelectionStart, true);
+			host.removeEventListener("contextmenu", selectionCopy.openContextMenu, true);
+			document.removeEventListener("mouseup", onSelectionEnd, true);
+			window.removeEventListener("blur", selectionCopy.cancel);
 			onData.dispose();
 			onViewportScroll.dispose();
 			onBufferWrite.dispose();
 			onTerminalResize.dispose();
+			linkProvider.dispose();
 			unsubscribe();
 			unsubscribeExit();
 			unsubscribeDetached();

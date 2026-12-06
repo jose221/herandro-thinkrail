@@ -38,6 +38,7 @@ import {
 	RiMailUnreadLine,
 	RiNodeTree,
 	RiPushpinLine,
+	RiQuestionLine,
 	RiResetLeftLine,
 	RiSearchEyeLine,
 	RiSendPlaneLine,
@@ -115,6 +116,7 @@ export interface PaletteCatalogDeps {
 	readonly canSettle: boolean;
 	readonly settled: boolean;
 	readonly settleBlocked: boolean;
+	readonly settledRemovalReviewable: boolean;
 	readonly settingsGroups: readonly SettingsNavGroup[];
 	readonly settingEntries: readonly SettingEntry[];
 	readonly tabActions: readonly TabAction[];
@@ -151,11 +153,14 @@ export interface PaletteCatalogActions {
 	readonly markUnread: (workspaceId: string) => void;
 	readonly settle: (workspaceId: string) => void;
 	readonly unsettle: (workspaceId: string) => void;
+	readonly reviewSettledRemoval: (projectId: string) => void;
 	readonly reveal: (workspace: Workspace) => void;
 	readonly copyPath: (workspace: Workspace) => void;
 	readonly openIn: (workspace: Workspace, editor: EditorInfo) => void;
 	readonly openSettings: (section?: SettingsSection, settingId?: string) => void;
 	readonly openShortcuts: () => void;
+	readonly setupThinkrail: () => void;
+	readonly aboutThinkrail: () => void;
 	readonly runTabAction: (actionId: string) => void;
 }
 
@@ -509,6 +514,49 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 			run: actions.openShortcuts,
 		},
 	);
+	if (deps.canStartChat) {
+		commands.push(
+			{
+				id: "help.setupThinkrail",
+				title: t("commands.help.setupThinkrail"),
+				group: "settings",
+				icon: RiSparkling2Line,
+				keywords: [
+					"setup",
+					"configure",
+					"onboarding",
+					"wizard",
+					"health",
+					"check",
+					"help",
+					"getting started",
+					"thinkrail",
+				],
+				mutates: true,
+				run: actions.setupThinkrail,
+			},
+			{
+				id: "help.aboutThinkrail",
+				title: t("commands.help.aboutThinkrail"),
+				group: "settings",
+				icon: RiQuestionLine,
+				keywords: [
+					"about",
+					"help",
+					"guide",
+					"docs",
+					"learn",
+					"features",
+					"shortcuts",
+					"how to",
+					"what is",
+					"thinkrail",
+				],
+				mutates: true,
+				run: actions.aboutThinkrail,
+			},
+		);
+	}
 	return commands;
 }
 
@@ -563,6 +611,16 @@ function workspaceCommands(deps: PaletteCatalogDeps): Command[] {
 					},
 		);
 	}
+	if (deps.settledRemovalReviewable) {
+		commands.push({
+			id: "workspace.reviewSettledRemoval",
+			title: t("commands.workspace.reviewSettledRemoval"),
+			group: "workspace",
+			icon: RiDeleteBinLine,
+			keywords: ["remove", "delete", "clean up", "settled", "shelf", "worktree"],
+			run: () => actions.reviewSettledRemoval(activeWorkspace.projectId),
+		});
+	}
 	commands.push(
 		{
 			id: "workspace.reveal",
@@ -613,7 +671,8 @@ const HIDE_ICONS = {
 	bottom: RiLayoutBottomLine,
 } as const;
 
-function tabActionIcon({ effect, section }: TabAction): RemixiconComponentType {
+function tabActionIcon({ id, effect, section }: TabAction): RemixiconComponentType {
+	if (id === "tab.revealInFileManager") return RiFolderOpenLine;
 	switch (effect.kind) {
 		case "close":
 			return RiCloseLine;
@@ -642,7 +701,11 @@ function tabCommands(deps: PaletteCatalogDeps): Command[] {
 				title: action.id === "tab.close" ? t("commands.tab.close") : action.label,
 				group: "tab",
 				icon: tabActionIcon(action),
-				keywords: ["tab", "editor", "group", "pane"],
+				keywords:
+					action.id === "tab.revealInFileManager"
+						? ["tab", "file", "reveal", "show", "finder", "explorer", "file manager"]
+						: ["tab", "editor", "group", "pane"],
+				...(action.id === "tab.revealInFileManager" ? { mutates: true } : {}),
 				...(isKeybindingId(action.id) ? shortcutOf(deps, action.id) : {}),
 				run: () => actions.runTabAction(action.id),
 			}),

@@ -57,6 +57,7 @@ export {
 	readBlobStreamAtAsync,
 	readCommitSubject,
 	readPathModeAtAsync,
+	readWorktreeEntryBytes,
 	remoteRefOid,
 	remoteRefOidAsync,
 	resolveDefaultBranch,

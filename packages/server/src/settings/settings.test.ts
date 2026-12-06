@@ -423,6 +423,25 @@ test("reviewAutoFix defaults off; an old config without it loads the default; to
 	expect(getConfig().reviewAutoFix).toBe(true);
 });
 
+test("reviewAutoFixRounds defaults to 3; an old or malformed value loads the default; out-of-range updates reject", () => {
+	expect(DEFAULT_CONFIG.reviewAutoFixRounds).toBe(3);
+	writeFileSync(
+		join(dataDir, "config.json"),
+		JSON.stringify({ theme: "dark", reviewAutoFixRounds: 99 }),
+	);
+	resetConfigCache();
+	expect(getConfig().reviewAutoFixRounds).toBe(3);
+	expect(updateConfig({ reviewAutoFixRounds: 5 }).reviewAutoFixRounds).toBe(5);
+	resetConfigCache();
+	expect(getConfig().reviewAutoFixRounds).toBe(5);
+	for (const bad of [0, 11, 2.5, "3"]) {
+		expect(() => updateConfig({ reviewAutoFixRounds: bad as number })).toThrow(
+			"reviewAutoFixRounds",
+		);
+	}
+	expect(getConfig().reviewAutoFixRounds).toBe(5);
+});
+
 test("agentReviewEnabled defaults off; an old config loads the default; toggling on round-trips; non-boolean rejected", () => {
 	expect(DEFAULT_CONFIG.agentReviewEnabled).toBe(false);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
@@ -1234,6 +1253,35 @@ test("stored favorites and recents survive reload while malformed ones fall back
 	expect(getConfig().favoriteModels.map((m) => m.id)).toEqual(["ok"]);
 });
 
+test("the worktree directory is unset by default, takes a trimmed absolute folder, and clears with null", () => {
+	for (const stored of ["", "  ", "relative/worktrees", "~/worktrees", 7]) {
+		writeFileSync(join(dataDir, "config.json"), JSON.stringify({ worktreeDirectory: stored }));
+		resetConfigCache();
+		expect(getConfig().worktreeDirectory).toBeUndefined();
+	}
+
+	const before = getConfig();
+	for (const invalid of ["", " ", "../worktrees", "~/worktrees", 7 as unknown as string]) {
+		expect(() => updateConfig({ worktreeDirectory: invalid })).toThrow(
+			"worktreeDirectory must be an absolute host folder or null",
+		);
+	}
+	if (process.platform !== "win32") {
+		expect(() => updateConfig({ worktreeDirectory: "C:\\worktrees" })).toThrow(
+			"worktreeDirectory must be",
+		);
+	}
+	expect(getConfig()).toEqual(before);
+
+	const directory = join(dataDir, "nearby-worktrees");
+	expect(updateConfig({ worktreeDirectory: ` ${directory} ` }).worktreeDirectory).toBe(directory);
+	resetConfigCache();
+	expect(getConfig().worktreeDirectory).toBe(directory);
+	expect(updateConfig({ worktreeDirectory: null }).worktreeDirectory).toBeUndefined();
+	resetConfigCache();
+	expect(getConfig().worktreeDirectory).toBeUndefined();
+});
+
 test("the settle idle window defaults to 7 days, accepts null for never, and rejects fractions", () => {
 	expect(DEFAULT_CONFIG.settleIdleDays).toBe(7);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settleIdleDays: "soon" }));
@@ -1251,6 +1299,22 @@ test("the settle idle window defaults to 7 days, accepts null for never, and rej
 	expect(updateConfig({ settleIdleDays: null }).settleIdleDays).toBeNull();
 	resetConfigCache();
 	expect(getConfig().settleIdleDays).toBeNull();
+});
+
+test("settled-removal suggestions are off by default and accept 1 to 365 days", () => {
+	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settledRemovalDays: "later" }));
+	resetConfigCache();
+	expect(getConfig().settledRemovalDays).toBeNull();
+
+	expect(() => updateConfig({ settledRemovalDays: 0 })).toThrow(
+		"settledRemovalDays must be a whole number of days from 1 to 365, or null",
+	);
+	expect(() => updateConfig({ settledRemovalDays: 366 })).toThrow("settledRemovalDays must be");
+	expect(updateConfig({ settledRemovalDays: 30 }).settledRemovalDays).toBe(30);
+	expect(updateConfig({ settledRemovalDays: 365 }).settledRemovalDays).toBe(365);
+	resetConfigCache();
+	expect(getConfig().settledRemovalDays).toBe(365);
 });
 
 test("the projects folder defaults to ~/thinkrail, is trimmed, and rejects blank or relative paths", () => {
@@ -1357,6 +1421,10 @@ test("invalid font updates are rejected before persistence or broadcast", () => 
 		],
 		[{ interfaceFont: { family: null } }, "interfaceFont must be a font family"],
 		[{ codeFontSize: 9 }, "codeFontSize must be a whole number from 10 to 24"],
+		[{ terminalFontSize: 9 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ terminalFontSize: 25 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ terminalFontSize: 13.5 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ terminalFontSize: "18" }, "terminalFontSize must be a whole number from 10 to 24, or null"],
 		[{ fontWeightOffset: 25 }, "fontWeightOffset must be a multiple of 10 from -70 to 130"],
 		[{ codeLigatures: "on" }, "codeLigatures must be a boolean"],
 	] as const) {
@@ -1365,6 +1433,39 @@ test("invalid font updates are rejected before persistence or broadcast", () => 
 	expect(getConfig()).toEqual(before);
 	expect(published).toEqual([]);
 	expect(existsSync(join(dataDir, "config.json"))).toBe(false);
+});
+
+test("the terminal size follows the code size by default, round-trips, and clears back with null", () => {
+	expect(getConfig().terminalFontSize).toBeNull();
+	expect(updateConfig({ terminalFontSize: 18 }).terminalFontSize).toBe(18);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 18 });
+
+	expect(updateConfig({ terminalFontSize: null }).terminalFontSize).toBeNull();
+	resetConfigCache();
+	expect(getConfig().terminalFontSize).toBeNull();
+	expect(JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))).toMatchObject({
+		terminalFontSize: null,
+	});
+
+	for (const stored of [25, "18", { size: 18 }]) {
+		writeFileSync(
+			join(dataDir, "config.json"),
+			JSON.stringify({ codeFontSize: 15, terminalFontSize: stored }),
+		);
+		resetConfigCache();
+		expect(getConfig()).toMatchObject({ codeFontSize: 15, terminalFontSize: null });
+	}
+});
+
+test("an older client's saves, which never name the terminal size, leave a stored one alone", () => {
+	updateConfig({ terminalFontSize: 20 });
+	updateConfig({ codeFontSize: 16 });
+	updateConfig({ codeLigatures: true, fontWeightOffset: 30 });
+	updateConfig({ codeFontSize: DEFAULT_CONFIG.codeFontSize });
+	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 20 });
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 20 });
 });
 
 test("per-name subagent intents merge against live state, retain unknown names and persist", async () => {

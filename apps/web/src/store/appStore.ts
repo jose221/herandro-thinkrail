@@ -71,11 +71,14 @@ import {
 	isProjectsFolder,
 	isPullRequestFilter,
 	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentCompletionMessage,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -193,6 +196,8 @@ export interface FileClipboard {
 }
 
 export type ArtifactsView = "outputs" | "smart" | "list" | "tree";
+
+export type PanelSectionId = "chats" | "projects";
 
 export interface ArtifactsPreferences {
 	seen: Record<string, number>;
@@ -393,6 +398,8 @@ export interface LocalLayoutStatePayload {
 	attentionByWorkspace: Record<string, LayoutAttention>;
 	preferences: LocalLayoutPreferences;
 	panelsToRestore?: readonly LayoutAuxiliaryRegion[];
+	/** Extension tabs' saved views by workspace and tab identity, restored with the layout. */
+	panelViewsByWorkspace?: Record<string, Record<string, unknown>>;
 }
 
 export interface CenterNavigationStamp {
@@ -521,9 +528,11 @@ export const RETIRED_SETTINGS_SECTIONS: Readonly<
 export const CLIENT_PREFERENCE_DEFAULTS = {
 	doubleShiftSearch: true,
 	markdownOutlineSide: "right",
+	terminalCopyOnSelect: false,
 } as const satisfies {
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
+	terminalCopyOnSelect: boolean;
 };
 
 export interface CreationChatHandoff {
@@ -575,35 +584,7 @@ export interface ChatLocationRequest {
 	toolCallId?: string;
 	/** The message is the nearest shown ancestor of the requested entry; the chat says so. */
 	approximate?: boolean;
-	/** Reveal and highlight in place, leaving focus where it is. */
-	focus?: false;
 	navigation?: CenterNavigationStamp | null;
-}
-
-export interface ChatPanePanel {
-	readonly extension: string;
-	readonly panel: string;
-	readonly params: Readonly<Record<string, string>>;
-}
-
-export interface ChatPane extends ChatPanePanel {
-	readonly open: boolean;
-	/** The pane's share of the chat's tab, in percent; `null` until it first lays out. */
-	readonly width: number | null;
-}
-
-/** A panel's saved view; `epoch` counts the times another placement handed it over (`transferPanelViewState`). */
-export interface PanelViewEntry {
-	readonly state: unknown;
-	readonly epoch: number;
-}
-
-export function chatPaneViewKey(sessionId: string, extension: string, panel: string): string {
-	return tupleKey("chat-pane", sessionId, extension, panel);
-}
-
-function chatPaneViewPrefix(sessionId: string): string {
-	return tupleKey("chat-pane", sessionId);
 }
 
 export interface PendingMarkUnread {
@@ -636,6 +617,8 @@ export interface SessionRuntime {
 	currentAssistantId: string | null;
 	attemptAssistantId: string | null;
 	isStreaming: boolean;
+	runStartedAt: number | null;
+	idleTurnCount: number | null;
 	settlementTick: number;
 	statsRefreshTick: number;
 	queue: SessionQueueState;
@@ -674,6 +657,8 @@ function newRuntime(
 		currentAssistantId: null,
 		attemptAssistantId: null,
 		isStreaming: false,
+		runStartedAt: null,
+		idleTurnCount: null,
 		settlementTick: 0,
 		statsRefreshTick: 0,
 		queue: EMPTY_QUEUE,
@@ -835,6 +820,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				...rt,
 				turns: consumeFailureRecoveries(rt.turns),
 				isStreaming: true,
+				runStartedAt: rt.isStreaming && rt.runStartedAt !== null ? rt.runStartedAt : Date.now(),
 				attemptAssistantId: null,
 			};
 		case "queue_update":
@@ -1029,15 +1015,18 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 						recovery: "try-again",
 					}
 				: { kind: "system", id: randomUuid(), endedAt: Date.now() };
+			const turns = insertRoundCloser(
+				clearCompactionResuming(clearTurnStreaming(rt.turns)).filter(
+					(turn) => turn.kind !== "retry",
+				),
+				closer,
+			);
 			return {
 				...rt,
-				turns: insertRoundCloser(
-					clearCompactionResuming(clearTurnStreaming(rt.turns)).filter(
-						(turn) => turn.kind !== "retry",
-					),
-					closer,
-				),
+				turns,
 				isStreaming: false,
+				runStartedAt: null,
+				idleTurnCount: turns.length,
 				settlementTick: rt.settlementTick + 1,
 				currentAssistantId: null,
 				attemptAssistantId: null,
@@ -1203,9 +1192,12 @@ interface AppState {
 	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
 	initiatedContinuations: Record<string, true>;
 	expandedProjectIds: Record<string, true>;
+	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
+	/** The open settled-removal review: one project's candidates, or every loaded project's (`null`). */
+	settledRemovalReview: { projectId: string | null } | null;
 	selectedProjectId: string | null;
 	activeWorkspaceId: string | null;
 	/** The active workspace counts as live while this holds, whatever the idle window says. */
@@ -1272,6 +1264,7 @@ interface AppState {
 		line?: number;
 		navigation: CenterNavigationStamp | null;
 	} | null;
+	filesRevealRequest: { workspaceId: string; path: string } | null;
 	specsByWorkspace: Record<string, SpecGraphNode[]>;
 	artifactsByWorkspace: Record<string, WorkspaceArtifactsSnapshot>;
 	artifactsTickByWorkspace: Record<string, number>;
@@ -1313,10 +1306,13 @@ interface AppState {
 	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
 	settleIdleDays: number | null;
+	worktreeDirectory: string | undefined;
+	settledRemovalDays: number | null;
 	projectsFolder: string;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
 	terminalReplayKb: number;
+	terminalCopyOnSelect: boolean;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	questionPanelHeight: number;
@@ -1326,6 +1322,7 @@ interface AppState {
 	fileLineWidthBounded: boolean;
 	voiceInputEnabled: boolean;
 	chatMessageOrder: ChatMessageOrder;
+	diffWrapLines: boolean;
 	markdownOutlineVisible: boolean | null;
 	markdownOutlineSide: MarkdownOutlineSide;
 	defaultModel: WireModel | undefined;
@@ -1335,7 +1332,9 @@ interface AppState {
 	favoriteModels: WireModel[];
 	recentModels: WireModel[];
 	reviewAutoFix: boolean;
+	reviewAutoFixRounds: number;
 	agentReviewEnabled: boolean;
+	repeatHints: boolean;
 	disabledExtensions: string[];
 	acpClients: AcpClientConfig[];
 	acpStartTimeoutMs: number;
@@ -1352,6 +1351,7 @@ interface AppState {
 	interfaceFont: FontChoice;
 	codeFont: FontChoice;
 	codeFontSize: number;
+	terminalFontSize: number | null;
 	codeLigatures: boolean;
 	fontWeightOffset: number;
 	userFonts: UserFontsSnapshot | null;
@@ -1378,7 +1378,12 @@ interface AppState {
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
 	applyProjectUpdated: (project: Project) => void;
-	setWorkspaces: (projectId: string, workspaces: Workspace[]) => void;
+	setWorkspaces: (
+		projectId: string,
+		workspaces: Workspace[],
+		options?: { withoutStats?: boolean },
+	) => void;
+	mergeWorkspaceDiffStats: (projectId: string, workspaces: readonly Workspace[]) => void;
 	addWorkspace: (workspace: Workspace) => void;
 	updateWorkspace: (workspace: Workspace) => void;
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
@@ -1390,8 +1395,12 @@ interface AppState {
 	toggleProjectExpanded: (projectId: string) => void;
 	toggleSettledShelf: (projectId: string, expanded?: boolean) => void;
 	showMoreSettled: (projectId: string, count: number) => void;
+	setSettledRemovalReview: (review: { projectId: string | null } | null) => void;
 	expandProject: (projectId: string) => void;
 	hydrateExpandedProjects: (projectIds: readonly string[]) => void;
+	togglePanelSection: (section: PanelSectionId) => void;
+	expandPanelSection: (section: PanelSectionId) => void;
+	hydrateCollapsedPanelSections: (sections: readonly PanelSectionId[]) => void;
 	selectMain: () => void;
 	activateWorkspace: (workspace: Pick<Workspace, "id" | "projectId">) => void;
 	activateWorkspaceFromRoute: (
@@ -1514,6 +1523,8 @@ interface AppState {
 	setFilesTreeExpanded: (workspaceId: string, paths: readonly string[], expanded: boolean) => void;
 	collapseAllFiles: (workspaceId: string) => void;
 	revealInFiles: (workspaceId: string, path: string) => void;
+	revealFolderInFiles: (workspaceId: string, path: string) => void;
+	clearFilesRevealRequest: () => void;
 	setChangedTreeCollapsed: (
 		workspaceId: string,
 		paths: readonly string[],
@@ -1529,15 +1540,10 @@ interface AppState {
 	setChangesLayout: (layout: ChangesLayout) => void;
 	diffScopeByWorkspace: Record<string, GitDiffScope>;
 	setDiffScope: (workspaceId: string, scope: GitDiffScope) => void;
-	chatPanesByWorkspace: Record<string, Record<string, ChatPane>>;
-	openChatPane: (workspaceId: string, sessionId: string, panel: ChatPanePanel) => void;
-	closeChatPane: (workspaceId: string, sessionId: string) => void;
-	setChatPaneWidth: (workspaceId: string, sessionId: string, width: number) => void;
-	panelViewStatesByWorkspace: Record<string, Record<string, PanelViewEntry>>;
+	/** Each extension tab's saved view, keyed by the tab's resource identity. */
+	panelViewStatesByWorkspace: Record<string, Record<string, unknown>>;
 	savePanelViewState: (workspaceId: string, key: string, state: unknown) => void;
-	/** Saves a view another placement hands over and bumps its epoch, so a mounted panel remounts on it. */
-	transferPanelViewState: (workspaceId: string, key: string, state: unknown) => void;
-	/** Forgets a closed tab's view, epoch included, whether or not the tab had a cache. */
+	/** Forgets a closed tab's view, whether or not the tab had a cache. */
 	dropPanelViewState: (workspaceId: string, key: string) => void;
 	noteFsChanged: (payload: WorkspaceFsChangedPayload) => void;
 	turnsByWorkspace: Record<string, TurnChangeSet[]>;
@@ -1711,7 +1717,9 @@ interface AppState {
 	openShortcuts: () => void;
 	closeShortcuts: () => void;
 	setDoubleShiftSearch: (enabled: boolean) => void;
+	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
+	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
 	applyConfig: (config: AppConfig) => void;
@@ -1785,6 +1793,12 @@ function configPatch(config: AppConfig) {
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
+		worktreeDirectory: isWorktreeDirectory(config.worktreeDirectory)
+			? config.worktreeDirectory
+			: undefined,
+		settledRemovalDays: isSettledRemovalDays(config.settledRemovalDays)
+			? config.settledRemovalDays
+			: DEFAULT_CONFIG.settledRemovalDays,
 		projectsFolder: isProjectsFolder(config.projectsFolder)
 			? config.projectsFolder
 			: DEFAULT_CONFIG.projectsFolder,
@@ -1825,7 +1839,11 @@ function configPatch(config: AppConfig) {
 		favoriteModels: config.favoriteModels ?? DEFAULT_CONFIG.favoriteModels,
 		recentModels: config.recentModels ?? DEFAULT_CONFIG.recentModels,
 		reviewAutoFix: config.reviewAutoFix ?? DEFAULT_CONFIG.reviewAutoFix,
+		reviewAutoFixRounds: isReviewAutoFixRounds(config.reviewAutoFixRounds)
+			? config.reviewAutoFixRounds
+			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled: config.agentReviewEnabled ?? DEFAULT_CONFIG.agentReviewEnabled,
+		repeatHints: config.repeatHints ?? DEFAULT_CONFIG.repeatHints,
 		disabledExtensions: Array.isArray(config.disabledExtensions)
 			? config.disabledExtensions
 			: DEFAULT_CONFIG.disabledExtensions,
@@ -1996,9 +2014,10 @@ function withPathMembership(
 	return list.filter((path) => !removed.has(path));
 }
 
-function revealChangedFilesPatch(
+function revealFilesPatch(
 	state: Pick<AppState, "layoutIntents">,
 	workspaceId: string,
+	filesMode: FilesMode,
 ): Pick<AppState, "layoutIntents" | "filesMode"> {
 	return {
 		layoutIntents: appendLayoutIntent(state.layoutIntents, {
@@ -2006,7 +2025,7 @@ function revealChangedFilesPatch(
 			workspaceId,
 			tool: "files",
 		}),
-		filesMode: "changed",
+		filesMode,
 	};
 }
 
@@ -2027,27 +2046,15 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
 	return rest;
 }
 
-function patchChatPane(
-	state: Pick<AppState, "chatPanesByWorkspace">,
-	workspaceId: string,
-	sessionId: string,
-	pane: ChatPane,
-): Pick<AppState, "chatPanesByWorkspace"> {
-	return {
-		chatPanesByWorkspace: {
-			...state.chatPanesByWorkspace,
-			[workspaceId]: { ...state.chatPanesByWorkspace[workspaceId], [sessionId]: pane },
-		},
-	};
-}
-
-/** A panel view's owner is still there: a tab of that identity in the workspace's view, or a live chat's pane. */
-function panelViewOwned(s: AppState, workspaceId: string, key: string): boolean {
-	if (selectLayoutIdentityPlacement(s, workspaceId, key) !== null) return true;
-	return Object.keys(s.chatPanesByWorkspace[workspaceId] ?? {}).some(
-		(sessionId) =>
-			key.startsWith(chatPaneViewPrefix(sessionId)) && !isSessionDeleted(s, workspaceId, sessionId),
-	);
+function hydratedPanelViews(
+	current: AppState["panelViewStatesByWorkspace"],
+	restored: Record<string, Record<string, unknown>>,
+): AppState["panelViewStatesByWorkspace"] {
+	const next = { ...current };
+	for (const [workspaceId, views] of Object.entries(restored)) {
+		next[workspaceId] = { ...views, ...current[workspaceId] };
+	}
+	return next;
 }
 
 function withoutPanelViewStates(
@@ -2331,11 +2338,6 @@ function withoutChat(
 	const hasRenderedCompletion = Object.hasOwn(s.renderedCompletionBySession, sessionId);
 	const isObscured = Boolean(s.obscuredChatSessions[sessionId]);
 	const hasSkillBaseline = Object.hasOwn(s.skillsSyncedTickBySession, sessionId);
-	const hasChatPane = s.chatPanesByWorkspace[workspaceId]?.[sessionId] !== undefined;
-	const paneViewPrefix = chatPaneViewPrefix(sessionId);
-	const panelViewStates = withoutPanelViewStates(s.panelViewStatesByWorkspace, workspaceId, (key) =>
-		key.startsWith(paneViewPrefix),
-	);
 	const targetsLocation =
 		s.chatLocationRequest?.workspaceId === workspaceId &&
 		s.chatLocationRequest.sessionId === sessionId;
@@ -2356,8 +2358,6 @@ function withoutChat(
 		!hasRenderedCompletion &&
 		!isObscured &&
 		!hasSkillBaseline &&
-		!hasChatPane &&
-		panelViewStates === s.panelViewStatesByWorkspace &&
 		!targetsLocation &&
 		!targetsRoute &&
 		!targetsHistory &&
@@ -2446,15 +2446,6 @@ function withoutChat(
 		...(hasSkillBaseline
 			? { skillsSyncedTickBySession: omitKey(s.skillsSyncedTickBySession, sessionId) }
 			: {}),
-		...(hasChatPane
-			? {
-					chatPanesByWorkspace: {
-						...s.chatPanesByWorkspace,
-						[workspaceId]: omitKey(s.chatPanesByWorkspace[workspaceId] ?? {}, sessionId),
-					},
-				}
-			: {}),
-		panelViewStatesByWorkspace: panelViewStates,
 		...(targetsLocation ? { chatLocationRequest: null } : {}),
 		...(targetsRoute ? { routeChatTarget: null } : {}),
 		...(targetsHistory ? { historyOpenRequest: null } : {}),
@@ -2722,9 +2713,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 	chatContinuations: {},
 	initiatedContinuations: {},
 	expandedProjectIds: nullProto<Record<string, true>>(),
+	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
+	settledRemovalReview: null,
 	selectedProjectId: null,
 	activeWorkspaceId: null,
 	activeWorkspaceLiveLatch: false,
@@ -2776,6 +2769,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	modelsFresh: false,
 	changesRequest: null,
 	specRequest: null,
+	filesRevealRequest: null,
 	specsByWorkspace: {},
 	artifactsByWorkspace: {},
 	artifactsTickByWorkspace: {},
@@ -2791,7 +2785,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 	filesTreeByWorkspace: {},
 	changesLayout: "stacked",
 	diffScopeByWorkspace: {},
-	chatPanesByWorkspace: {},
 	panelViewStatesByWorkspace: {},
 	chatLocationRequest: null,
 	historyOpenRequest: null,
@@ -2823,10 +2816,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
+	worktreeDirectory: undefined,
+	settledRemovalDays: DEFAULT_CONFIG.settledRemovalDays,
 	projectsFolder: DEFAULT_CONFIG.projectsFolder,
 	jbcentralQuotaEnabled: DEFAULT_CONFIG.jbcentralQuotaEnabled,
 	jbcentralQuotaRefreshSeconds: DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
+	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	questionPanelHeight: DEFAULT_CONFIG.questionPanelHeight,
@@ -2836,6 +2832,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	fileLineWidthBounded: DEFAULT_CONFIG.fileLineWidthBounded,
 	voiceInputEnabled: DEFAULT_CONFIG.voiceInputEnabled,
 	chatMessageOrder: "oldest-first",
+	diffWrapLines: false,
 	markdownOutlineVisible: null,
 	markdownOutlineSide: CLIENT_PREFERENCE_DEFAULTS.markdownOutlineSide,
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
@@ -2846,7 +2843,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 	favoriteModels: DEFAULT_CONFIG.favoriteModels,
 	recentModels: DEFAULT_CONFIG.recentModels,
 	reviewAutoFix: DEFAULT_CONFIG.reviewAutoFix,
+	reviewAutoFixRounds: DEFAULT_CONFIG.reviewAutoFixRounds,
 	agentReviewEnabled: DEFAULT_CONFIG.agentReviewEnabled,
+	repeatHints: DEFAULT_CONFIG.repeatHints,
 	disabledExtensions: DEFAULT_CONFIG.disabledExtensions,
 	acpClients: DEFAULT_CONFIG.acpClients.map((client) => ({ ...client, args: [...client.args] })),
 	acpStartTimeoutMs: DEFAULT_CONFIG.acpStartTimeoutMs,
@@ -2863,6 +2862,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	interfaceFont: DEFAULT_CONFIG.interfaceFont,
 	codeFont: DEFAULT_CONFIG.codeFont,
 	codeFontSize: DEFAULT_CONFIG.codeFontSize,
+	terminalFontSize: DEFAULT_CONFIG.terminalFontSize,
 	codeLigatures: DEFAULT_CONFIG.codeLigatures,
 	fontWeightOffset: DEFAULT_CONFIG.fontWeightOffset,
 	userFonts: null,
@@ -3100,13 +3100,41 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...pruneExpandedProjects(state, projects),
 			};
 		}),
-	setWorkspaces: (projectId, workspaces) =>
-		set((s) => ({
-			workspaces: {
-				...s.workspaces,
-				[projectId]: workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]),
-			},
-		})),
+	setWorkspaces: (projectId, workspaces, options) =>
+		set((s) => {
+			const held = new Map(s.workspaces[projectId]?.map((workspace) => [workspace.id, workspace]));
+			const listed = workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]);
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: options?.withoutStats
+						? listed.map((workspace) => {
+								const diffStats = held.get(workspace.id)?.diffStats;
+								return diffStats ? { ...workspace, diffStats } : workspace;
+							})
+						: listed,
+				},
+			};
+		}),
+	mergeWorkspaceDiffStats: (projectId, workspaces) =>
+		set((s) => {
+			const list = s.workspaces[projectId];
+			if (!list) return {};
+			const replied = new Map(workspaces.map((workspace) => [workspace.id, workspace.diffStats]));
+			if (!list.some((workspace) => replied.has(workspace.id))) return {};
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: list.map((workspace) => {
+						if (!replied.has(workspace.id)) return workspace;
+						const diffStats = replied.get(workspace.id);
+						if (diffStats) return { ...workspace, diffStats };
+						const { diffStats: _omitted, ...rest } = workspace;
+						return rest;
+					}),
+				},
+			};
+		}),
 	addWorkspace: (workspace) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspace.id]) return {};
@@ -3188,7 +3216,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 					workspaceId,
 				),
 				diffScopeByWorkspace: omitKey(state.diffScopeByWorkspace, workspaceId),
-				chatPanesByWorkspace: omitKey(state.chatPanesByWorkspace, workspaceId),
 				panelViewStatesByWorkspace: omitKey(state.panelViewStatesByWorkspace, workspaceId),
 				filesTreeByWorkspace: omitKey(state.filesTreeByWorkspace, workspaceId),
 				fileClipboard:
@@ -3197,6 +3224,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				changesRequest:
 					state.changesRequest?.workspaceId === workspaceId ? null : state.changesRequest,
 				specRequest: state.specRequest?.workspaceId === workspaceId ? null : state.specRequest,
+				filesRevealRequest:
+					state.filesRevealRequest?.workspaceId === workspaceId ? null : state.filesRevealRequest,
 				chatLocationRequest:
 					state.chatLocationRequest?.workspaceId === workspaceId ? null : state.chatLocationRequest,
 				routeChatTarget:
@@ -3227,7 +3256,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 			activeWorkspaceId: null,
 			activeCreationId: null,
 			...(opts?.reveal
-				? { expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId) }
+				? {
+						expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId),
+						collapsedPanelSections: state.collapsedPanelSections.projects
+							? omitKey(state.collapsedPanelSections, "projects")
+							: state.collapsedPanelSections,
+					}
 				: {}),
 		})),
 	toggleProjectExpanded: (projectId) =>
@@ -3257,9 +3291,28 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (shown === (state.settledShelfShown[projectId] ?? SETTLED_SHELF_PAGE)) return {};
 			return { settledShelfShown: { ...state.settledShelfShown, [projectId]: shown } };
 		}),
+	setSettledRemovalReview: (review) => set(() => ({ settledRemovalReview: review })),
 	hydrateExpandedProjects: (projectIds) =>
 		set(() => ({
 			expandedProjectIds: Object.fromEntries(projectIds.map((id) => [id, true as const])),
+		})),
+	togglePanelSection: (section) =>
+		set((state) => ({
+			collapsedPanelSections: state.collapsedPanelSections[section]
+				? omitKey(state.collapsedPanelSections, section)
+				: { ...state.collapsedPanelSections, [section]: true as const },
+		})),
+	expandPanelSection: (section) =>
+		set((state) =>
+			state.collapsedPanelSections[section]
+				? { collapsedPanelSections: omitKey(state.collapsedPanelSections, section) }
+				: {},
+		),
+	hydrateCollapsedPanelSections: (sections) =>
+		set(() => ({
+			collapsedPanelSections: Object.fromEntries(
+				sections.map((section) => [section, true as const]),
+			),
 		})),
 	selectMain: () =>
 		set({
@@ -3332,6 +3385,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 						layoutAttentionByWorkspace: payload.attentionByWorkspace,
 						localLayoutPreferences: payload.preferences,
 						layoutStateReady: true,
+						...(payload.panelViewsByWorkspace
+							? {
+									panelViewStatesByWorkspace: hydratedPanelViews(
+										state.panelViewStatesByWorkspace,
+										payload.panelViewsByWorkspace,
+									),
+								}
+							: {}),
 					},
 		);
 	},
@@ -3813,6 +3874,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 					: { ...view, expanded, seenActivePath: path };
 			}),
 		),
+	revealFolderInFiles: (workspaceId, path) =>
+		set((s) => {
+			if (s.removedWorkspaceIds[workspaceId]) return {};
+			return {
+				...patchFilesTreeView(s, workspaceId, (view) => {
+					const expanded = withPathMembership(view.expanded, [...ancestorPaths(path), path], true);
+					return expanded === view.expanded ? view : { ...view, expanded };
+				}),
+				...revealFilesPatch(s, workspaceId, "all"),
+				filesRevealRequest: { workspaceId, path },
+			};
+		}),
+	clearFilesRevealRequest: () => set({ filesRevealRequest: null }),
 	collapseAllFiles: (workspaceId) =>
 		set((s) =>
 			patchFilesTreeView(s, workspaceId, (view) =>
@@ -3841,56 +3915,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 				? {}
 				: { diffScopeByWorkspace: { ...s.diffScopeByWorkspace, [workspaceId]: scope } },
 		),
-	openChatPane: (workspaceId, sessionId, { extension, panel, params }) =>
-		set((s) => {
-			if (s.removedWorkspaceIds[workspaceId]) return {};
-			const width = s.chatPanesByWorkspace[workspaceId]?.[sessionId]?.width ?? null;
-			return patchChatPane(s, workspaceId, sessionId, {
-				extension,
-				panel,
-				params: { ...params },
-				open: true,
-				width,
-			});
-		}),
-	closeChatPane: (workspaceId, sessionId) =>
-		set((s) => {
-			const pane = s.chatPanesByWorkspace[workspaceId]?.[sessionId];
-			return pane?.open ? patchChatPane(s, workspaceId, sessionId, { ...pane, open: false }) : {};
-		}),
-	setChatPaneWidth: (workspaceId, sessionId, width) =>
-		set((s) => {
-			const pane = s.chatPanesByWorkspace[workspaceId]?.[sessionId];
-			return pane && pane.width !== width
-				? patchChatPane(s, workspaceId, sessionId, { ...pane, width })
-				: {};
-		}),
 	savePanelViewState: (workspaceId, key, state) =>
 		set((s) => {
-			if (s.removedWorkspaceIds[workspaceId] || !panelViewOwned(s, workspaceId, key)) return {};
-			const current = s.panelViewStatesByWorkspace[workspaceId] ?? {};
-			const entry = current[key];
-			if (state === undefined && entry?.state === undefined) return {};
-			const epoch = entry?.epoch ?? 0;
-			return {
-				panelViewStatesByWorkspace: {
-					...s.panelViewStatesByWorkspace,
-					[workspaceId]:
-						state === undefined && epoch === 0
-							? omitKey(current, key)
-							: { ...current, [key]: { state, epoch } },
-				},
-			};
-		}),
-	transferPanelViewState: (workspaceId, key, state) =>
-		set((s) => {
 			if (s.removedWorkspaceIds[workspaceId]) return {};
+			if (selectLayoutIdentityPlacement(s, workspaceId, key) === null) return {};
 			const current = s.panelViewStatesByWorkspace[workspaceId] ?? {};
-			const epoch = (current[key]?.epoch ?? 0) + 1;
+			if (state === undefined && current[key] === undefined) return {};
 			return {
 				panelViewStatesByWorkspace: {
 					...s.panelViewStatesByWorkspace,
-					[workspaceId]: { ...current, [key]: { state, epoch } },
+					[workspaceId]: state === undefined ? omitKey(current, key) : { ...current, [key]: state },
 				},
 			};
 		}),
@@ -4793,6 +4827,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				toolResults: hydrated.toolResults,
 				toolResponses: hydrated.toolResponses,
 				isStreaming: summary.isStreaming,
+				idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
 				hostState:
 					summary.state ??
 					s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
@@ -4880,14 +4915,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			const { turnIdByMessageIndex: _previousMessageIndex, ...preserved } = current;
 			void _previousMessageIndex;
+			const turns = reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming);
 			const runtime: SessionRuntime = {
 				...preserved,
-				turns: reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming),
+				turns,
 				toolResults: hydrated.toolResults,
 				toolResponses: hydrated.toolResponses,
 				currentAssistantId: null,
 				attemptAssistantId: null,
 				isStreaming: summary.isStreaming,
+				runStartedAt: summary.isStreaming ? current.runStartedAt : null,
+				idleTurnCount: summary.isStreaming ? null : turns.length,
 				queue: summary.queue ?? EMPTY_QUEUE,
 				model: summary.model,
 				thinkingLevel: summary.thinkingLevel,
@@ -5199,8 +5237,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 	closeSurveyWindow: () => set({ surveyWindowOpen: false }),
 	setInAppSurvey: (survey) => set({ inAppSurvey: survey }),
 	setChatMessageOrder: (chatMessageOrder) => set({ chatMessageOrder }),
+	setDiffWrapLines: (diffWrapLines) => set({ diffWrapLines }),
 	setMarkdownOutlineVisible: (markdownOutlineVisible) => set({ markdownOutlineVisible }),
 	setMarkdownOutlineSide: (markdownOutlineSide) => set({ markdownOutlineSide }),
+	setTerminalCopyOnSelect: (terminalCopyOnSelect) =>
+		set((state) =>
+			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
+		),
 	applyConfig: (config) => set(configPatch(config)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>
@@ -5219,7 +5262,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (s.removedWorkspaceIds[workspaceId]) return {};
 			const advanced = advanceCenterNavigation(s, workspaceId);
 			return {
-				...revealChangedFilesPatch(s, workspaceId),
+				...revealFilesPatch(s, workspaceId, "changed"),
 				changesRequest: {
 					workspaceId,
 					path,
@@ -5233,7 +5276,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	revealChanges: (workspaceId) =>
-		set((s) => (s.removedWorkspaceIds[workspaceId] ? {} : revealChangedFilesPatch(s, workspaceId))),
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId] ? {} : revealFilesPatch(s, workspaceId, "changed"),
+		),
 	clearChangesRequest: () => set({ changesRequest: null }),
 	requestChatLocation: (req) =>
 		set((state) => {
@@ -5457,6 +5502,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 			s.toasts.some((t) => t.id === id) ? { toasts: s.toasts.filter((t) => t.id !== id) } : {},
 		),
 }));
+
+useAppStore.subscribe((state, previous) => {
+	const request = state.filesRevealRequest;
+	if (
+		request !== null &&
+		state.activeWorkspaceId !== previous.activeWorkspaceId &&
+		request.workspaceId !== state.activeWorkspaceId
+	) {
+		state.clearFilesRevealRequest();
+	}
+});
 
 useAppStore.subscribe((state) => {
 	const unattended =

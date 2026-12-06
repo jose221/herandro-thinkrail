@@ -42,7 +42,7 @@ import { locateChatRow, locateToolItem } from "./chatLocation";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { refreshContinuation, requestContinuation } from "./continuations";
 import { PendingExtUiContext, PendingExtUiPrompt } from "./ExtUiPrompt";
-import { workspaceFileTarget } from "./fileTargets";
+import { type OpenChatFile, workspaceFileTarget } from "./fileTargets";
 import { expandFolds, FoldGeometryProvider } from "./foldState";
 import {
 	awaitingToolCallIdOf,
@@ -59,6 +59,7 @@ import { estimateChatRowHeights } from "./rowHeightEstimates";
 import {
 	type ChatRow,
 	deriveRows,
+	liveRunStartMs,
 	projectRows,
 	rowsHaveToolCall,
 	sessionRoundArtifacts,
@@ -222,7 +223,7 @@ const ChatTranscript = forwardRef<
 	{
 		sessionId: string;
 		workspaceId: string;
-		onOpenFile?: ((path: string) => void) | undefined;
+		onOpenFile?: OpenChatFile | undefined;
 		workspaceRoot: string | undefined;
 		focusComposer: () => void;
 		waitingQuestion: () => HTMLElement | null;
@@ -281,6 +282,8 @@ const ChatTranscript = forwardRef<
 				turns: rt.turns,
 				toolResults: rt.toolResults,
 				isStreaming: rt.isStreaming,
+				runStartedAt: rt.runStartedAt,
+				idleTurnCount: rt.idleTurnCount,
 				settlementTick: rt.settlementTick,
 				currentAssistantId: rt.currentAssistantId,
 				toolResponses: rt.toolResponses,
@@ -306,7 +309,15 @@ const ChatTranscript = forwardRef<
 	const specNodes = useAppStore((s) => s.specsByWorkspace[workspaceId]);
 	const isSpec = useMemo(() => specPathMatcher(specNodes ?? []), [specNodes]);
 
-	const { turns, toolResults, isStreaming, settlementTick, currentAssistantId } = runtime;
+	const {
+		turns,
+		toolResults,
+		isStreaming,
+		runStartedAt,
+		idleTurnCount,
+		settlementTick,
+		currentAssistantId,
+	} = runtime;
 
 	const workspaceTurns = useAppStore((state) => state.turnsByWorkspace[workspaceId]);
 	const agentTurns = useMemo(
@@ -377,10 +388,14 @@ const ChatTranscript = forwardRef<
 		[chronologicalRows, isStreaming, toolRegistry],
 	);
 
-	const currentStreamStatus = useMemo<StreamStatus | null>(
-		() => (isStreaming ? streamStatus(turns, currentAssistantId) : null),
-		[turns, isStreaming, currentAssistantId],
-	);
+	const currentStreamStatus = useMemo<StreamStatus | null>(() => {
+		if (!isStreaming) return null;
+		const startedAt = liveRunStartMs(turns, runStartedAt, idleTurnCount);
+		return {
+			...streamStatus(turns, currentAssistantId),
+			...(startedAt !== null ? { startedAt } : {}),
+		};
+	}, [turns, isStreaming, runStartedAt, idleTurnCount, currentAssistantId]);
 
 	const latestDividerRowId = useMemo(
 		() => chronologicalRows.findLast((candidate) => candidate.kind === "divider")?.id ?? null,
@@ -604,7 +619,6 @@ const ChatTranscript = forwardRef<
 			? locateToolItem(row, chatLocationRequest.toolCallId)
 			: null;
 		if (toolItem) expandFolds(toolItem.folds);
-		const keepsFocus = chatLocationRequest.focus === false;
 		const revealClaim = {};
 		chatLocationRevealClaims.set(chatLocationRequest, revealClaim);
 		activeChatLocationReveal.current = chatLocationRequest;
@@ -619,7 +633,7 @@ const ChatTranscript = forwardRef<
 				if (result === "found") {
 					setFlashItemId(toolItem?.itemId ?? rowId);
 					if (toolItem) revealToolItem(toolItem.itemId);
-					if (!keepsFocus) navigation.focusRow(rowId);
+					navigation.focusRow(rowId);
 					if (nearest) toast.info(translate("chat.transcript.locatedNearest"));
 				} else if (result === "missing") toast.error(translate("chat.transcript.locateFailed"));
 				useAppStore.getState().clearChatLocation();

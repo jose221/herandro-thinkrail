@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { KEYBINDINGS_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { REVIEW_SURFACE_COMMANDS } from "@thinkrail/resource-renderers";
-import { isApplePlatform } from "@thinkrail/ui/keyboard";
 import {
 	keybindingLabel,
 	keybindingList,
@@ -14,20 +13,32 @@ import { commandTitle, LOCAL_SETS, selectKeybindings, selectLocalKeymap } from "
 
 const overrides = { "search.open": ["Mod+Alt+KeyS"] };
 
+function onPlatform(platform: string, run: () => void): void {
+	const own = Object.getOwnPropertyDescriptor(navigator, "platform");
+	Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+	try {
+		run();
+	} finally {
+		if (own) Object.defineProperty(navigator, "platform", own);
+		else Reflect.deleteProperty(navigator, "platform");
+	}
+}
+
 test("an older host's stored overrides are ignored: the client runs the defaults", () => {
-	const older = selectKeybindings({
-		protocolVersion: KEYBINDINGS_PROTOCOL_VERSION - 1,
-		keybindingOverrides: overrides,
-		disabledExtensions: [],
+	onPlatform("Linux x86_64", () => {
+		const older = selectKeybindings({
+			protocolVersion: KEYBINDINGS_PROTOCOL_VERSION - 1,
+			keybindingOverrides: overrides,
+			disabledExtensions: [],
+		});
+		expect(keybindingLabel(older, "search.open")).toBe("Ctrl+K");
+		const current = selectKeybindings({
+			protocolVersion: KEYBINDINGS_PROTOCOL_VERSION,
+			keybindingOverrides: overrides,
+			disabledExtensions: [],
+		});
+		expect(keybindingLabel(current, "search.open")).toBe("Ctrl+Alt+S");
 	});
-	const apple = isApplePlatform();
-	expect(keybindingLabel(older, "search.open")).toBe(apple ? "⌘K" : "Ctrl+K");
-	const current = selectKeybindings({
-		protocolVersion: KEYBINDINGS_PROTOCOL_VERSION,
-		keybindingOverrides: overrides,
-		disabledExtensions: [],
-	});
-	expect(keybindingLabel(current, "search.open")).toBe(apple ? "⌥⌘S" : "Ctrl+Alt+S");
 });
 
 test("a winner the browser's list lacks, a desktop row, is still named by its catalog title", () => {

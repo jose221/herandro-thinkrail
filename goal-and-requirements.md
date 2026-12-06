@@ -113,19 +113,22 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   ([[module-ext-hint-mode]]); sidebar trees search their rows on `S`.
 - **Chats** — concurrent `pi` sessions per workspace, each with its own model, pi-reported token/cost,
   steering and follow-ups mid-run, skill and prompt-template autocomplete, and history search
-  ([[submodule-web-chat]], [[submodule-server-agent]]).
+  ([[submodule-web-chat]], [[submodule-server-agent]]); an opt-in, never-blocking hint offers to save a
+  prompt the user keeps sending across sessions as a skill, a template or an `AGENTS.md` rule
+  ([[submodule-server-history]], [[submodule-server-authoring]]).
 - **ACP chats** — separate workspace chats with configured ACP agents, initially Factory Droid and
   Google Antigravity through its ACP adapter; custom agents use the same validated command/argument
   configuration. ACP process, transcript, permissions, and lifecycle stay separate from Pi
   ([[submodule-web-acp]], [[submodule-server-acp]]).
-- **Session insights** — a local, on-demand breakdown of past sessions per project: a list with
+- **Insights** (session insights) — a local, on-demand breakdown of past sessions per project, in one
+  tab per workspace that holds the project's views, the sessions the user opened (from the list, a
+  finding, a search hit or a chat) and their comparisons, kept across reloads, landing on a project
+  overview of cards, with the count of findings to look at on its rail icon and a chat's Insights link: a list with
   pi-recorded tokens/cost, tool calls, errors, subagents and outcomes, every number with its origin, and
   per session an overview, a trace of its turns, model and tool calls on a shared timeline with redacted
-  call details and a jump into the chat — opened beside the chat it analyses when that chat is open,
-  where a picked call shows in place, and in its own tab otherwise and from the list —, each call's
-  context and cache with a read-only diff of adjacent requests, why it was expensive, and the files it
-  touched; across sessions, rule-based "what to do" findings with their
-  evidence, usage and cost by day, model, project, tool and skill, file hotspots with one action each,
+  call details and a jump into the chat, each call's context and cache with a read-only diff of
+  adjacent requests, why it was expensive, and the files it touched; across sessions, rule-based "what
+  to do" findings with their evidence, usage and cost by day, model, project, tool and skill, file hotspots with one action each,
   action sequences (a transition matrix, a process map, what follows a failed call), two slices compared
   with bootstrap intervals, two sessions' calls aligned step by step, and faceted search of events
   across sessions that opens the analysis at a hit; the user's labels and notes on sessions (kept by
@@ -174,8 +177,10 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   sections that answer a question by words with one engine, and the palette hands a question that shares
   no words with the specs to the agent ([[module-spec-graph]], [[submodule-server-spec]],
   [[submodule-web-search]]).
-- **Workflows** — bundled workflow skills for project setup, design brainstorming, and shipping a PR
-  ([[module-thinkrail-workflow]]).
+- **Workflows & built-in guidance** — bundled workflow skills for project setup, design brainstorming,
+  and shipping a PR ([[module-thinkrail-workflow]]), plus ThinkRail-only host skills for learning the
+  app (`about-thinkrail`) and running a post-wizard tune-up (`configuring-thinkrail`), reachable from
+  Welcome and the command palette ([[submodule-server-agent]], [[submodule-web-panels]]).
 - **Providers** — in-app sign-in and API keys through pi's auth, JetBrains AI through the user's
   `central` CLI, and the user's own OpenAI-compatible servers (a company gateway or a local model server)
   added from Settings into pi's `models.json` ([[submodule-server-auth]], [[central-integration]],
@@ -219,9 +224,9 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   colours in `~/.thinkrail/themes`, live on save ([[submodule-web-themes]]).
 - **Fonts** — the interface and code fonts are the user's choice among the bundled faces, the fonts
   installed on the host machine, and font files added in Settings (kept in `~/.thinkrail/fonts`), with
-  fallback fonts, a code size, code ligatures and one text-weight knob; one choice per host, applied at
-  once in every window, and a font missing on a device falls back to the bundled face with a warning
-  ([[submodule-web-fonts]], [[submodule-server-fonts]]).
+  fallback fonts, a code size (the terminal's own size optional), code ligatures and one text-weight knob;
+  one choice per host, applied at once in every window, and a font missing on a device falls back to the
+  bundled face with a warning ([[submodule-web-fonts]], [[submodule-server-fonts]]).
 - **Brand** — ThinkRail green accent (bright on dark themes, deepened on light ones so it clears AA on
   both), a Darcula-family dark background, Orbitron for the brand display role, Geist and JetBrains Mono
   as the default UI and code faces ([[submodule-web-themes]], [[web-typography]]).

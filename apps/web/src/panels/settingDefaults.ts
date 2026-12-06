@@ -11,6 +11,7 @@ export const CLEARABLE_CONFIG_KEYS = [
 	"defaultEffort",
 	"reviewModel",
 	"reviewEffort",
+	"worktreeDirectory",
 ] as const;
 
 type ClearableConfigKey = (typeof CLEARABLE_CONFIG_KEYS)[number];
@@ -31,17 +32,21 @@ export type ValueConfigKey = Extract<
 	| "fileLineWidthBounded"
 	| "voiceInputEnabled"
 	| "reviewAutoFix"
+	| "reviewAutoFixRounds"
 	| "agentReviewEnabled"
+	| "repeatHints"
 	| "subagentsEnabled"
 	| "subagentMaxConcurrent"
 	| "jbcentralQuotaEnabled"
 	| "jbcentralQuotaRefreshSeconds"
 	| "settleIdleDays"
+	| "settledRemovalDays"
 	| "projectsFolder"
 	| "locale"
 	| "interfaceFont"
 	| "codeFont"
 	| "codeFontSize"
+	| "terminalFontSize"
 	| "codeLigatures"
 	| "fontWeightOffset"
 >;
@@ -99,7 +104,9 @@ export type ClientPreferenceKey = keyof typeof CLIENT_DEFAULTS;
 function resetClientPreference(key: ClientPreferenceKey): void {
 	const state = useAppStore.getState();
 	if (key === "doubleShiftSearch") state.setDoubleShiftSearch(CLIENT_DEFAULTS.doubleShiftSearch);
-	else if (key === "markdownOutlineSide") {
+	else if (key === "terminalCopyOnSelect") {
+		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect);
+	} else if (key === "markdownOutlineSide") {
 		state.setMarkdownOutlineSide(CLIENT_DEFAULTS.markdownOutlineSide);
 	} else state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder);
 }

@@ -31,9 +31,12 @@ import {
 	isProjectsFolder,
 	isPullRequestFilter,
 	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -600,6 +603,7 @@ export type CreationOrigin = "agent";
 
 export type WorkspaceCreationRecord = Omit<WorkspaceCreation, "kickoff"> & {
 	worktreePath: string;
+	managedRoot: string;
 	renamed?: true;
 	baseOid?: string;
 	kickoff?: WorkspaceKickoff;
@@ -611,12 +615,41 @@ export function loadWorkspaceCreations(): WorkspaceCreationRecord[] {
 		(creation) => ({
 			...creation,
 			worktreePath: storedDirectory(creation.worktreePath),
+			managedRoot: isAbsolutePath(creation.managedRoot)
+				? creation.managedRoot
+				: join(dataDir(), "worktrees"),
 		}),
 	);
 }
 
 export function saveWorkspaceCreations(creations: WorkspaceCreationRecord[]): void {
 	writeJsonAtomic("workspace-creations.json", creations);
+}
+
+export interface PersistedMutedRepeat {
+	fingerprint: string;
+	shingles: number[];
+}
+
+export const REPEAT_HINT_MUTED_LIMIT = 500;
+
+function isMutedRepeat(value: unknown): value is PersistedMutedRepeat {
+	if (!isRecord(value)) return false;
+	const { fingerprint, shingles } = value as Record<string, unknown>;
+	return (
+		typeof fingerprint === "string" &&
+		Array.isArray(shingles) &&
+		shingles.every((hash) => typeof hash === "number" && Number.isInteger(hash))
+	);
+}
+
+export function loadRepeatHintMuted(): PersistedMutedRepeat[] {
+	const raw = readJson<{ muted?: unknown }>("repeat-hints.json", {}, isRecord);
+	return Array.isArray(raw.muted) ? raw.muted.filter(isMutedRepeat) : [];
+}
+
+export function saveRepeatHintMuted(muted: readonly PersistedMutedRepeat[]): void {
+	writeJsonAtomic("repeat-hints.json", { muted: muted.slice(-REPEAT_HINT_MUTED_LIMIT) });
 }
 
 export interface PersistedTerminalTab {
@@ -710,6 +743,7 @@ export function loadConfig(): AppConfig {
 	delete extensions.layout;
 	delete extensions.themeMode;
 	delete extensions.systemThemePair;
+	delete extensions.worktreeDirectory;
 	return {
 		...extensions,
 		...normalizeThemePreference(value),
@@ -750,6 +784,9 @@ export function loadConfig(): AppConfig {
 				: DEFAULT_CONFIG.voiceInputEnabled,
 		reviewAutoFix:
 			typeof value.reviewAutoFix === "boolean" ? value.reviewAutoFix : DEFAULT_CONFIG.reviewAutoFix,
+		reviewAutoFixRounds: isReviewAutoFixRounds(value.reviewAutoFixRounds)
+			? value.reviewAutoFixRounds
+			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled:
 			typeof value.agentReviewEnabled === "boolean"
 				? value.agentReviewEnabled
@@ -779,6 +816,12 @@ export function loadConfig(): AppConfig {
 		settleIdleDays: isSettleIdleDays(value.settleIdleDays)
 			? value.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
+		...(isWorktreeDirectory(value.worktreeDirectory)
+			? { worktreeDirectory: value.worktreeDirectory.trim() }
+			: {}),
+		settledRemovalDays: isSettledRemovalDays(value.settledRemovalDays)
+			? value.settledRemovalDays
+			: DEFAULT_CONFIG.settledRemovalDays,
 		projectsFolder: isProjectsFolder(value.projectsFolder)
 			? value.projectsFolder.trim()
 			: DEFAULT_CONFIG.projectsFolder,
@@ -793,6 +836,8 @@ export function loadConfig(): AppConfig {
 			: DEFAULT_CONFIG.acpStartTimeoutMs,
 		extensionSettings: storedExtensionSettings(value.extensionSettings),
 		otherAgentSkills: typeof value.otherAgentSkills === "boolean" ? value.otherAgentSkills : true,
+		repeatHints:
+			typeof value.repeatHints === "boolean" ? value.repeatHints : DEFAULT_CONFIG.repeatHints,
 		disabledPackages: storedNameList(value.disabledPackages),
 		locale: isLocalePreference(value.locale) ? value.locale : DEFAULT_CONFIG.locale,
 		onboardingDismissed: value.onboardingDismissed === true,

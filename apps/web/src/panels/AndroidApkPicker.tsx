@@ -146,7 +146,7 @@ export function AndroidApkPicker({
 					{!loading && !failed && apks.length === 0 ? (
 						<p className="text-text-muted tr-text-metadata">{t("androidEmulator.noApkFiles")}</p>
 					) : null}
-					<Command className="min-h-0 bg-transparent">
+					<Command label={t("androidEmulator.searchFiles")} className="min-h-0 bg-transparent">
 						<CommandInput
 							aria-label={t("androidEmulator.searchFiles")}
 							placeholder={t("androidEmulator.searchFiles")}

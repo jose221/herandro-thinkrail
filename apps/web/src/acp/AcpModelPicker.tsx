@@ -155,7 +155,7 @@ export function AcpModelPicker({ workspaceId }: { workspaceId: string }) {
 				className="w-[min(24rem,calc(100vw-16px))] p-0"
 				data-testid="acp-model-picker"
 			>
-				<Command className="min-h-0 bg-transparent">
+				<Command label={t("chat.acpPicker.search")} className="min-h-0 bg-transparent">
 					<CommandInput placeholder={t("chat.acpPicker.search")} />
 					<CommandList className="max-h-[min(50dvh,24rem)]">
 						<CommandEmpty>{t("chat.acpPicker.noMatches")}</CommandEmpty>

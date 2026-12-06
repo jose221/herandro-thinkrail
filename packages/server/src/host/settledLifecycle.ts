@@ -1,21 +1,26 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionStateRecord, Workspace } from "@thinkrail/contracts";
+import type { SessionStateRecord, Workspace, WorkspaceRemovalCheck } from "@thinkrail/contracts";
 import { listSessions } from "../agent";
-import { findBranchReviewOutcome } from "../branch-review";
+import { type BranchReviewOutcome, findBranchReviewOutcome } from "../branch-review";
 import { logger } from "../log";
 import { onBaseBranch } from "../pr";
 import { listProjects } from "../projects";
 import { getConfig } from "../settings";
 import {
 	backfillWorkspaceActivity,
+	checkWorkspaceRemoval,
 	isChatsContainer,
 	isChatsContainerId,
 	isChatWorkspace,
+	isChatWorkspaceId,
+	listAllWorkspaceRecords,
 	listWorkspaceRecords,
 	recordWorkspaceActivity,
 	setWorkspaceReview,
+	syncWorkspaceBranch,
 } from "../workspaces";
+import { trailingSingleFlight } from "./sessionStateList";
 
 const log = logger("settled-lifecycle");
 
@@ -28,6 +33,11 @@ const IDLE_REVIEW_REFRESH_MS = 30 * 60_000;
 const passesInFlight = new Map<string, Promise<void>>();
 type ReviewRefreshStamp = { branch: string; at: number };
 const reviewRefreshedAt = new Map<string, ReviewRefreshStamp>();
+type ReviewRefreshQueue = {
+	run: () => Promise<void>;
+	latest: Promise<void> | null;
+};
+const settledReviewRefreshes = new Map<string, ReviewRefreshQueue>();
 
 export function stampSessionActivity(record: SessionStateRecord): void {
 	if (record.state.execution !== "running") return;
@@ -49,12 +59,6 @@ export function stampTerminalActivity(workspaceId: string | null, data: string):
 	}
 }
 
-/**
- * Rows whose review state can still change the partition: live rows every pass, idle-settled rows at
- * most every 30 minutes (a PR opened from outside ThinkRail must still surface), parked and complete
- * merged/closed rows never — the override wins regardless, incomplete terminal facts retry, and a reopened
- * complete review is caught on activation.
- */
 export function reviewRefreshRows(
 	rows: readonly Workspace[],
 	now = Date.now(),
@@ -62,13 +66,17 @@ export function reviewRefreshRows(
 ): Workspace[] {
 	const idleDays = getConfig().settleIdleDays;
 	return rows.filter((row) => {
-		if (row.kind === "default" || isChatWorkspace(row)) return false;
-		if (row.settledOverride === "settled") return false;
-		if (
-			(row.review?.state === "merged" || row.review?.state === "closed") &&
-			row.review.changedAt !== undefined
-		)
-			return false;
+		if (isChatWorkspace(row)) return false;
+		if (row.kind === "default") {
+			if (onBaseBranch(row)) return false;
+		} else {
+			if (row.settledOverride === "settled") return false;
+			if (
+				(row.review?.state === "merged" || row.review?.state === "closed") &&
+				row.review.changedAt !== undefined
+			)
+				return false;
+		}
 		if (row.settledOverride === "active" || row.review?.state === "open") return true;
 		const idle =
 			idleDays !== null &&
@@ -119,6 +127,27 @@ export async function findWorkspaceReviewOutcome(
 	return findBranchReviewOutcome(workspace.worktreePath, workspace.branch, opts);
 }
 
+/** The removal's review fact: `true` keeps the row, `null` = the provider could not answer. */
+export function reviewOpen(outcome: BranchReviewOutcome): boolean | null {
+	if (!outcome.reliable) return null;
+	return outcome.value !== null && (outcome.value.state ?? "open") === "open";
+}
+
+export async function checkSettledRemoval(ids: string[]): Promise<WorkspaceRemovalCheck[]> {
+	const records = new Map(listAllWorkspaceRecords().map((row) => [row.id, row]));
+	const open = new Map<string, boolean | null>();
+	const [checks] = await Promise.all([
+		checkWorkspaceRemoval(ids),
+		forEachBounded(ids, REVIEW_REFRESH_CONCURRENCY, async (id) => {
+			const row = records.get(id);
+			if (!row) return;
+			const outcome = await findWorkspaceReviewOutcome(row, { fresh: false }).catch(() => null);
+			open.set(id, outcome ? reviewOpen(outcome) : null);
+		}),
+	]);
+	return checks.map((check) => ({ ...check, reviewOpen: open.get(check.id) ?? null }));
+}
+
 async function refreshReview(row: Workspace, fresh: boolean): Promise<void> {
 	try {
 		const outcome = await findWorkspaceReviewOutcome(row, { fresh });
@@ -129,6 +158,29 @@ async function refreshReview(row: Workspace, fresh: boolean): Promise<void> {
 	} catch {
 		log.warn(`review refresh failed for workspace ${row.id}`);
 	}
+}
+
+export function refreshReviewAfterAgentSettled(workspaceId: string): Promise<void> {
+	if (isChatWorkspaceId(workspaceId)) return Promise.resolve();
+	let queue = settledReviewRefreshes.get(workspaceId);
+	if (!queue) {
+		queue = {
+			run: trailingSingleFlight(async () => {
+				syncWorkspaceBranch(workspaceId);
+				const row = listAllWorkspaceRecords().find((candidate) => candidate.id === workspaceId);
+				if (row && !isChatWorkspace(row)) await refreshReview(row, true);
+			}),
+			latest: null,
+		};
+		settledReviewRefreshes.set(workspaceId, queue);
+	}
+	const pending = queue.run();
+	queue.latest = pending;
+	return pending.finally(() => {
+		if (settledReviewRefreshes.get(workspaceId) === queue && queue.latest === pending) {
+			settledReviewRefreshes.delete(workspaceId);
+		}
+	});
 }
 
 async function forEachBounded<T>(
@@ -144,7 +196,7 @@ async function forEachBounded<T>(
 	);
 }
 
-/** Backfills missing activity stamps, then refreshes the review of every candidate-live row. */
+/** Backfills missing activity stamps, then refreshes the review of every candidate row. */
 export function scheduleLifecyclePass(
 	projectId: string,
 	opts: { fresh?: boolean } = {},

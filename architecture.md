@@ -126,7 +126,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
    project the same panels differently; desktop docking does not define that projection. Detail:
    [[submodule-web-shell-layout]].
 6. **Workspaces are git worktrees.** project (git repo) → workspace (`git worktree` on its own
-   branch/cwd, under `~/.thinkrail/worktrees`) → {chats, files, terminals}. **Two deliberate
+   branch/cwd, under `~/.thinkrail/worktrees` or the folder the global worktree-directory setting names for
+   new ones, as `<root>/<project>/<branch>`; existing worktrees never move, and a root inside a managed
+   workspace or the Chats folder — whose removal deletes what is nested in it — or, when configured, inside
+   a project folder or an attached worktree is refused) → {chats, files, terminals}. **Two deliberate
    exceptions, both `kind`-marked on the wire and both *user-owned* — never renamed or reclaimed by
    ThinkRail:** every project carries exactly one built-in **Default workspace** (`kind: "default"`)
    whose cwd is the project folder itself (git's *main working tree*) — non-removable, non-renamable,
@@ -427,12 +430,14 @@ dependency. This keeps test process drivers outside both launchers and the serve
     drops the table so its background work stops and its memory goes), versioned by the extension's
     `apiVersion` rather than the protocol; a web half's `panels` render in a generic `extension` center
     tab with one palette command each, and may declare generic entry points — a `chatAction` (opened for a
-    chat from its header, tab menu and the chat lists; with `chatPane`, beside that chat inside its tab
-    while it is open) and a `rail` icon whose chord is one of the extension's own rebindable commands —
-    and `wide` (opening hides the side and bottom panes once through the shell's hide-all action), all
-    offered only while openable (declared, switched on, a host
+    chat from its header, tab menu and the chat lists, optionally with an intent the opened tab takes, so
+    one tab serves every chat), a `rail` icon whose chord is one of the extension's own rebindable
+    commands and a `badge` (a count the shell asks of one of the extension's queries for those entry
+    points) — and `wide` (opening hides the side and bottom panes once through the shell's hide-all
+    action), all offered only while openable (declared, switched on, a host
     that answers queries), so the core names no extension; a placeholder shows while the extension is
-    off, missing or the host too old. The server never
+    off, missing or the host too old. A tab's view state persists with the window's layout, and an intent
+    reaches a tab without entering its identity. The server never
     lists panels — the web registry is their one authority. Other setting types and a per-workspace on/off
     override remain explicit deferrals. **Extensions authored
     outside this repository are installed and loaded at runtime**: declared in
@@ -513,7 +518,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
     wire; the web merges them over the bundled
     catalogs ([[submodule-web-i18n]]) with per-string fallback *local exact → bundled exact → bundled
     base → English*. The choice (`AppConfig.locale`, default `"system"`) follows the user like the
-    theme. Agent, tool, skill, prompt output and server error text are never translated. Stored and wire
+    theme. Agent, tool, skill, prompt output and server error text are never translated, with one narrow
+    exception: a host-owned validation error that carries a `reason` ([[module-contracts]]) is worded at
+    render from a key plus parameters, the wire still carrying the English message as the fallback,
+    while raw tool, Git, agent and provider output is never translated. Stored and wire
     data never carry translated text: defaults ThinkRail writes (untitled chats, default terminals, the
     host-named default workspace, chat round notices) are worded at render, so a switch re-words all of
     them, while names set by the user or the agent show verbatim. Theme manifests are the one other

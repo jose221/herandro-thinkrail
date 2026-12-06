@@ -16,10 +16,15 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
+	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	USER_THEMES_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
@@ -94,6 +99,14 @@ export const SETTING = {
 		label: "settings.models.autoFix",
 		description: "settings.models.autoFixDescription",
 		keywords: ["review"],
+	},
+	autoFixRounds: {
+		id: "auto-fix-rounds",
+		section: SettingsSection.Models,
+		label: "settings.models.autoFixRounds",
+		description: "settings.models.autoFixRoundsDescription",
+		keywords: ["review", "rounds", "limit"],
+		requiresProtocolVersion: REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	},
 	contextWindow: {
 		id: "context-window",
@@ -394,6 +407,14 @@ export const SETTING = {
 		keywords: ["font size", "pixels"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
+	terminalSize: {
+		id: "terminal-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.terminalSize.label",
+		description: "settings.appearance.fonts.terminalSizeDescription",
+		keywords: ["font size", "pixels", "xterm"],
+		requiresProtocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
+	},
 	ligatures: {
 		id: "ligatures",
 		section: SettingsSection.Text,
@@ -466,6 +487,14 @@ export const SETTING = {
 		label: "settings.chat.composerSize",
 		description: "settings.chat.composerSizeDescription",
 		keywords: ["message box", "height"],
+	},
+	repeatHints: {
+		id: "repeat-hints",
+		section: SettingsSection.Chat,
+		label: "settings.chat.repeatHints",
+		description: "settings.chat.repeatHintsDescription",
+		keywords: ["skill", "template", "AGENTS.md", "repeated", "prompt"],
+		requiresProtocolVersion: REPEAT_HINT_PROTOCOL_VERSION,
 	},
 	questionPanelHeight: {
 		id: "question-panel-height",
@@ -577,6 +606,13 @@ export const SETTING = {
 		description: "settings.terminal.scrollback.description",
 		keywords: ["buffer", "replay"],
 	},
+	terminalCopyOnSelect: {
+		id: "terminal-copy-on-select",
+		section: SettingsSection.Terminal,
+		label: "settings.terminal.copyOnSelect.label",
+		description: "settings.terminal.copyOnSelect.description",
+		keywords: ["clipboard", "copy", "selection"],
+	},
 	windowsShell: {
 		id: "windows-shell",
 		section: SettingsSection.Terminal,
@@ -593,6 +629,14 @@ export const SETTING = {
 		description: "settings.workspaces.description",
 		keywords: ["idle", "settled", "shelf"],
 	},
+	settledRemoval: {
+		id: "settled-removal",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.removal.title",
+		description: "settings.workspaces.removal.description",
+		keywords: ["remove", "delete", "clean up", "settled", "worktree"],
+		requiresProtocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
+	},
 	projectsFolder: {
 		id: "projects-folder",
 		section: SettingsSection.Workspaces,
@@ -600,6 +644,14 @@ export const SETTING = {
 		description: "settings.workspaces.projectsFolder.description",
 		keywords: ["clone", "new project", "directory", "path", "location"],
 		requiresProtocolVersion: PROJECTS_FOLDER_PROTOCOL_VERSION,
+	},
+	worktreeDirectory: {
+		id: "worktree-directory",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.worktreeDirectory.label",
+		description: "settings.workspaces.worktreeDirectory.description",
+		keywords: ["worktree", "directory", "folder", "path", "location", "checkout"],
+		requiresProtocolVersion: WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	},
 	githubCli: {
 		id: "github-cli",
