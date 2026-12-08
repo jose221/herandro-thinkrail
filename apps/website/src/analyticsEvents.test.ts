@@ -16,31 +16,31 @@ import {
 import { installCommands } from "./installCommands";
 
 const stableDesktopAliases = {
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg":
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg":
 		{
 			platform: "macos",
 			architecture: "arm64",
 			artifact: "dmg",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip":
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip":
 		{
 			platform: "windows",
 			architecture: "x64",
 			artifact: "zip",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz":
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz":
 		{
 			platform: "linux",
 			architecture: "x64",
 			artifact: "tar.gz",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz":
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz":
 		{
 			platform: "linux",
 			architecture: "arm64",
 			artifact: "tar.gz",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg":
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg":
 		{
 			platform: "macos",
 			architecture: "x64",
@@ -179,8 +179,8 @@ describe("stable desktop artifacts", () => {
 	});
 
 	test.each([
-		"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-unknown.dmg",
-		"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz?source=test",
+		"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-darwin-unknown.dmg",
+		"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz?source=test",
 		"https://github.com/JetBrains/thinkrail/releases/download/v1/thinkrail-desktop-windows-x64.zip",
 		"/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip",
 	])("rejects the unknown or non-exact URL %s", (url) => {
@@ -388,7 +388,7 @@ describe("analytics event initialization", () => {
 	test.each(["arm64", "x64"] as const)(
 		"a macOS %s click produces exactly the CTA and download events without a bridge",
 		(architecture) => {
-			const url = `https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-${architecture}.dmg`;
+			const url = `https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-darwin-${architecture}.dmg`;
 			expect(desktopClickEvents("landing", "hero", url)).toEqual([
 				{
 					event: "install_cta_clicked",

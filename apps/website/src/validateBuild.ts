@@ -8,22 +8,12 @@ const forbiddenOutput = [
 	"fonts.gstatic.com",
 ] as const;
 
-const requiredSitemapUrls = [
-	"https://thinkrail.ai/",
-	"https://thinkrail.ai/blog/",
-	"https://thinkrail.ai/vibecoding/",
-	"https://thinkrail.ai/docs/",
-	"https://thinkrail.ai/docs/build-an-extension/",
-	"https://thinkrail.ai/docs/extension-reference/",
-	"https://thinkrail.ai/extensions/",
-] as const;
-
 const desktopDownloadUrls = [
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz",
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg",
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg",
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip",
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz",
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz",
 ] as const;
 
 const analyticsFreePages = new Set(["404.html", "attribution/claim/index.html"]);
@@ -591,21 +581,8 @@ export async function validateBuild(distDirectory = `${import.meta.dir}/../dist`
 	}
 
 	const robots = await Bun.file(`${distDirectory}/robots.txt`).text();
-	if (!robots.includes("Sitemap: https://thinkrail.ai/sitemap-index.xml")) {
-		failures.push("robots.txt missing production sitemap");
-	}
-	const sitemap = await Bun.file(`${distDirectory}/sitemap-0.xml`).text();
-	for (const url of requiredSitemapUrls) {
-		if (!sitemap.includes(`<loc>${url}</loc>`)) failures.push(`sitemap missing: ${url}`);
-	}
-	if (sitemap.includes("https://thinkrail.ai/agentic-development/")) {
-		failures.push("sitemap lists the non-canonical agentic-development route");
-	}
-	if (sitemap.includes("https://thinkrail.ai/agentic-ide/")) {
-		failures.push("sitemap lists the non-canonical agentic-ide route");
-	}
-	if (sitemap.includes("https://thinkrail.ai/attribution/claim/")) {
-		failures.push("sitemap lists the non-indexed attribution claim route");
+	if (!robots.includes("Disallow: /")) {
+		failures.push("robots.txt missing Disallow: /");
 	}
 	const headers = await Bun.file(`${distDirectory}/_headers`).text();
 	for (const required of [
