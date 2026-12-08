@@ -140,6 +140,16 @@ Green gates are necessary but not sufficient:
   templates. When creating an issue programmatically, reproduce the selected issue template and pass
   its frontmatter labels.
 
+## Fork upstream sync & release versioning
+
+- **Mandatory before pushing to `main`:** Run `bun scripts/sync-upstream.ts` to check if `upstream`
+  (`JetBrains/thinkrail`) has new commits. If upstream is ahead, sync and resolve any conflicts using
+  the `sync-upstream` skill (`.agents/skills/sync-upstream/SKILL.md`), preserving fork-owned features
+  and verifying `typecheck`, `lint`, `check:boundaries`, and affected tests before pushing.
+- **Always version with tags:** Every release pushed to `main` must bump `version` in
+  `packages/shared/src/version.ts` and be tagged with `v<version>` (either locally or via
+  `.github/workflows/release-desktop.yml`) so desktop auto-updates and GitHub Releases stay aligned.
+
 ## Stack
 
 Bun + Turbo monorepo · TypeScript strict · React 19 + Zustand + Tailwind v4 · in-process `pi`
