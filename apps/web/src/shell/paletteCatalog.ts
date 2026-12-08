@@ -4,6 +4,7 @@ import {
 	RiAddLine,
 	RiArrowLeftLine,
 	RiArrowRightLine,
+	RiBugLine,
 	RiChat3Line,
 	RiChatNewLine,
 	RiCheckDoubleLine,
@@ -82,6 +83,7 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	requests: "workbench.tool.requests",
 	memory: "workbench.tool.memory",
 	git: "workbench.tool.git",
+	debug: "workbench.tool.debug",
 };
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
@@ -95,6 +97,7 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	requests: RiSendPlaneLine,
 	memory: RiLineChartLine,
 	git: RiGitBranchLine,
+	debug: RiBugLine,
 };
 
 export interface PaletteCatalogDeps {

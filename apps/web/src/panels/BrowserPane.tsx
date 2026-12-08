@@ -28,12 +28,15 @@ import {
 	type BrowserNetworkEntry,
 	type BrowserNetworkPush,
 	type BrowserPageSnapshot,
+	type BrowserPreferences,
 	type BrowserSession,
+	type BrowserViewportMode,
 	CAPTURE_LIMITS,
 	type CaptureFrame,
 	type DevServerPort,
 	MEDIA_CAPTURE_PROTOCOL_VERSION,
 	type MediaCapture,
+	TOOL_SYNC_PROTOCOL_VERSION,
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
@@ -354,6 +357,34 @@ function displayUrl(url: string): string {
 	}
 }
 
+const BROWSER_PREFS_STORAGE_KEY = "thinkrail:browser:prefs";
+
+function loadBrowserPrefs(): Partial<BrowserPreferences> {
+	try {
+		if (typeof localStorage === "undefined") return {};
+		const raw = localStorage.getItem(BROWSER_PREFS_STORAGE_KEY);
+		if (!raw) return {};
+		const parsed = JSON.parse(raw) as unknown;
+		if (!parsed || typeof parsed !== "object") return {};
+		const rec = parsed as Record<string, unknown>;
+		return {
+			...(rec.viewport === "desktop" || rec.viewport === "tablet" || rec.viewport === "mobile"
+				? { viewport: rec.viewport }
+				: {}),
+			...(typeof rec.deviceId === "string" ? { deviceId: rec.deviceId } : {}),
+		};
+	} catch {
+		return {};
+	}
+}
+
+function saveBrowserPrefs(prefs: BrowserPreferences): void {
+	try {
+		if (typeof localStorage === "undefined") return;
+		localStorage.setItem(BROWSER_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+	} catch {}
+}
+
 function tabLabel(tab: { url: string; title?: string }): string {
 	if (tab.title && tab.title.trim().length > 0) return tab.title;
 	return displayUrl(tab.url) || "New tab";
@@ -367,12 +398,22 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 		protocolVersion !== null && protocolVersion >= MEDIA_CAPTURE_PROTOCOL_VERSION;
 	const devToolsSupported =
 		protocolVersion !== null && protocolVersion >= BROWSER_DEVTOOLS_PROTOCOL_VERSION;
+	const syncSupported = protocolVersion !== null && protocolVersion >= TOOL_SYNC_PROTOCOL_VERSION;
+	const initialPrefs = useRef<Partial<BrowserPreferences> | null>(null);
+	if (initialPrefs.current === null) {
+		initialPrefs.current = loadBrowserPrefs();
+	}
+	const serverPrefsReady = useRef(false);
 	const [session, setSession] = useState<BrowserSession | null>(null);
 	const [ports, setPorts] = useState<DevServerPort[]>([]);
 	const [urlInput, setUrlInput] = useState("");
 	const [editingUrl, setEditingUrl] = useState(false);
-	const [viewport, setViewport] = useState<Viewport>("desktop");
-	const [deviceId, setDeviceId] = useState(PHONES[0]?.id ?? "");
+	const [viewport, setViewport] = useState<Viewport>(
+		() => (initialPrefs.current?.viewport as BrowserViewportMode | undefined) ?? "desktop",
+	);
+	const [deviceId, setDeviceId] = useState(
+		() => initialPrefs.current?.deviceId ?? PHONES[0]?.id ?? "",
+	);
 	const [captureIntroOpen, setCaptureIntroOpen] = useState(false);
 	const [pendingAction, setPendingAction] = useState<"capture" | "record" | null>(null);
 	const [capturing, setCapturing] = useState(false);
@@ -432,6 +473,41 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 		lastUrl.current = url;
 		setHistoryInfo({ index: historyIndex.current, length: history.current.length });
 	}, []);
+
+	useEffect(() => {
+		const next: BrowserPreferences = {
+			viewport,
+			...(device ? { deviceId: device.id, width: device.width, height: device.height } : {}),
+		};
+		saveBrowserPrefs(next);
+		if (!syncSupported || !serverPrefsReady.current) return;
+		void getTransport()
+			.request("browser.prefs.set", next)
+			.catch(() => {});
+	}, [viewport, device, syncSupported]);
+
+	useEffect(() => {
+		if (!supported || !syncSupported) {
+			serverPrefsReady.current = false;
+			return;
+		}
+		let mounted = true;
+		serverPrefsReady.current = false;
+		void getTransport()
+			.request("browser.prefs.get", {})
+			.then((prefs) => {
+				if (!mounted) return;
+				if (prefs.viewport) setViewport(prefs.viewport);
+				if (prefs.deviceId) setDeviceId(prefs.deviceId);
+			})
+			.catch(() => {})
+			.finally(() => {
+				if (mounted) serverPrefsReady.current = true;
+			});
+		return () => {
+			mounted = false;
+		};
+	}, [supported, syncSupported]);
 
 	useEffect(() => {
 		if (!supported) {

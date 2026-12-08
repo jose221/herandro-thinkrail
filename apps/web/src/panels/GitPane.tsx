@@ -25,6 +25,7 @@ import {
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { copyText } from "../lib";
@@ -1025,6 +1026,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																>
 																	{STATUS_LABEL[file.status]}
 																</span>
+																<FileTypeIcon path={file.path} className="size-14 shrink-0" />
 																<span className="truncate text-text-default tr-text-metadata">
 																	{file.path}
 																</span>
@@ -1087,6 +1089,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																>
 																	{STATUS_LABEL[file.status]}
 																</span>
+																<FileTypeIcon path={file.path} className="size-14 shrink-0" />
 																<span className="truncate text-text-default tr-text-metadata">
 																	{file.path}
 																</span>
@@ -1319,6 +1322,11 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															<span className={cn("tr-code-text", STATUS_CLASS[file.status])}>
 																{STATUS_LABEL[file.status]}
 															</span>
+															<FileTypeIcon
+																path={file.path}
+																active={active}
+																className="size-14 shrink-0"
+															/>
 															<span className="max-w-[12rem] truncate">{fileBase(file.path)}</span>
 															{file.added !== undefined ? (
 																<span className="text-feedback-success">+{file.added}</span>

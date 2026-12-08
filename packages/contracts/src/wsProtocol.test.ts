@@ -46,8 +46,10 @@ import {
 	CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS,
 	completionDelivery,
 	customMessageText,
+	DEBUG_PROTOCOL_VERSION,
 	DEFAULT_CACHE_WARMING_MODE,
 	DEFAULT_MODEL_PROTOCOL_VERSION,
+	EDITOR_CODING_PROTOCOL_VERSION,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION,
@@ -591,7 +593,7 @@ test("the repeat hint is pinned to v141", () => {
 });
 
 test("the worktree directory setting is pinned to v145", () => {
-	expect(PROTOCOL_VERSION).toBe(145);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKTREE_DIRECTORY_PROTOCOL_VERSION);
 	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(145);
 	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
 	for (const absolute of [
@@ -1078,4 +1080,22 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 	};
 	expect(reasonsNameWireCodes).toBe(true);
 	expect(reply.errorDetail).toEqual({ reason: "not-repository", params: { path: "/repo" } });
+});
+
+test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => {
+	expect(EDITOR_CODING_PROTOCOL_VERSION).toBe(146);
+	expect(DEBUG_PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBe(148);
+	expect(WS_METHODS.fsWriteFile).toBe("fs.writeFile");
+	expect(WS_METHODS.fsCreateFile).toBe("fs.createFile");
+	expect(WS_METHODS.fsCreateDir).toBe("fs.createDir");
+	expect(WS_METHODS.debugStart).toBe("debug.start");
+	expect(WS_METHODS.debugRun).toBe("debug.run");
+	expect(WS_CHANNELS.debugEvent).toBe("debug.event");
+	expect(WS_CHANNELS.androidStatus).toBe("android.status");
+	expect(WS_CHANNELS.toolReveal).toBe("tool.reveal");
+	expect(WS_METHODS.androidEmulatorPrefsGet).toBe("android.emulator.prefs.get");
+	expect(WS_METHODS.androidEmulatorPrefsSet).toBe("android.emulator.prefs.set");
+	expect(WS_METHODS.browserPrefsGet).toBe("browser.prefs.get");
+	expect(WS_METHODS.browserPrefsSet).toBe("browser.prefs.set");
 });

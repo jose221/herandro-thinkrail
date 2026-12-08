@@ -22,6 +22,8 @@ import { NotificationPermissionPrompt, useAttentionNotifications } from "../noti
 import { AnalyticsConsentDialog } from "../panels/AnalyticsConsentDialog";
 import { canStartProjectlessChat } from "../panels/chatActions";
 import { NewWorkspaceDialog } from "../panels/NewWorkspaceDialog";
+import { RunDebugBar } from "../panels/RunDebugBar";
+import { RunDebugConfigDialog } from "../panels/RunDebugConfigDialog";
 import { SettingsDialog } from "../panels/SettingsDialog";
 import { SettledRemovalDialog } from "../panels/SettledRemovalDialog";
 import { SurveyInvitationDialog } from "../panels/SurveyInvitationDialog";
@@ -300,6 +302,7 @@ function ShellLayout() {
 					data-testid="topbar-actions"
 					className="window-no-drag ml-auto flex shrink-0 items-center gap-12"
 				>
+					{activeWorkspace && !activeChat ? <RunDebugBar workspaceId={activeWorkspace.id} /> : null}
 					{updates ? (
 						<UpdateReadyButton
 							updates={updates}
@@ -407,6 +410,9 @@ function ShellLayout() {
 			)}
 			<SurveyWindow />
 			<SettledRemovalDialog />
+			<RunDebugConfigDialog
+				workspaceId={activeWorkspace && !activeChat ? activeWorkspace.id : null}
+			/>
 			<SearchPaletteHost
 				onNewWorkspace={(_projectId, initialPrompt) => openNewWork(initialPrompt)}
 				onReviewPullRequest={() => openNewWork(REVIEW_PULL_REQUEST_PROMPT)}

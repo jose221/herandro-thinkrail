@@ -2,8 +2,11 @@ import {
 	RiFileCopyLine as Copy,
 	RiFileCopy2Line as CopyEntry,
 	RiScissorsCutLine as Cut,
+	RiFileAddLine as NewFile,
+	RiFolderAddLine as NewFolder,
 	RiArrowRightUpLine as OpenTab,
 	RiClipboardLine as Paste,
+	RiEditLine as Rename,
 	RiDeleteBinLine as Trash,
 } from "@remixicon/react";
 import type { FileNode } from "@thinkrail/contracts";
@@ -41,11 +44,16 @@ import { getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { type ChangeMarks, statusMarkClass } from "./changesModel";
 import { holdEditorWarm, useEditorWarm, warmOnHover } from "./editorWarm";
+import { FileEntryDialog, type FileEntryDialogMode } from "./FileEntryDialog";
 import {
 	copyWorkspacePath,
+	createDirEntry,
+	createFileEntry,
 	deleteEntry,
 	pasteDestination,
 	pasteInto,
+	renameEntry,
+	supportsEditorCoding,
 	supportsFileMutations,
 	supportsFsReveal,
 } from "./fileTreeActions";
@@ -58,6 +66,7 @@ import { useWorkspaceRead } from "./useWorkspaceRead";
 type SetPathsExpanded = (paths: readonly string[], expanded: boolean) => void;
 type WarmFile = ((path: string) => void) | undefined;
 type RequestDelete = (path: string) => void;
+type RequestEntryAction = (mode: FileEntryDialogMode) => void;
 
 interface DeleteRequest {
 	path: string;
@@ -82,6 +91,7 @@ export function FileTree({
 	const t = useT();
 	const [nodes, setNodes] = useState<FileNode[] | null>(null);
 	const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+	const [entryDialog, setEntryDialog] = useState<FileEntryDialogMode | null>(null);
 	const expanded = useAppStore((s) => selectFilesTreeView(s, workspaceId).expanded);
 	const expandedPaths = useMemo(() => new Set(expanded), [expanded]);
 	const warm = useEditorWarm();
@@ -142,6 +152,7 @@ export function FileTree({
 						setPathsExpanded={setPathsExpanded}
 						warmFile={warmFile}
 						onDelete={(path) => setDeleteRequest({ path, open: true })}
+						onEntryAction={setEntryDialog}
 					/>
 				))}
 			</Tree>
@@ -152,6 +163,22 @@ export function FileTree({
 					onClose={() => setDeleteRequest({ ...deleteRequest, open: false })}
 				/>
 			) : null}
+			<FileEntryDialog
+				mode={entryDialog}
+				onOpenChange={(open) => {
+					if (!open) setEntryDialog(null);
+				}}
+				onConfirm={async (value) => {
+					if (!entryDialog) return;
+					if (entryDialog.kind === "create-file") {
+						await createFileEntry(workspaceId, entryDialog.parentDirectory, value);
+					} else if (entryDialog.kind === "create-dir") {
+						await createDirEntry(workspaceId, entryDialog.parentDirectory, value);
+					} else {
+						await renameEntry(workspaceId, entryDialog.path, value);
+					}
+				}}
+			/>
 		</>
 	);
 }
@@ -225,6 +252,7 @@ function FileNodeRow({
 	setPathsExpanded,
 	warmFile,
 	onDelete,
+	onEntryAction,
 }: {
 	node: FileNode;
 	level: number;
@@ -235,6 +263,7 @@ function FileNodeRow({
 	setPathsExpanded: SetPathsExpanded;
 	warmFile: WarmFile;
 	onDelete: RequestDelete;
+	onEntryAction: RequestEntryAction;
 }) {
 	const isDir = node.kind === "dir";
 	const [directory, setDirectory] = useState<ResolvedFolderChain<FileNode> | null>(null);
@@ -310,6 +339,7 @@ function FileNodeRow({
 				path={directory?.path ?? node.path}
 				kind={node.kind}
 				onDelete={onDelete}
+				onEntryAction={onEntryAction}
 			>
 				{(menuOpen) => (
 					<TreeRow
@@ -382,6 +412,7 @@ function FileNodeRow({
 							setPathsExpanded={setPathsExpanded}
 							warmFile={warmFile}
 							onDelete={onDelete}
+							onEntryAction={onEntryAction}
 						/>
 					))}
 				</ul>
@@ -395,22 +426,26 @@ function FileTreeMenu({
 	path,
 	kind,
 	onDelete,
+	onEntryAction,
 	children,
 }: {
 	workspaceId: string;
 	path: string;
 	kind: FileNode["kind"];
 	onDelete: RequestDelete;
+	onEntryAction: RequestEntryAction;
 	children: (menuOpen: boolean) => ReactElement;
 }) {
 	const t = useT();
 	const treeKeys = useTreeKeys();
 	const [open, setOpen] = useState(false);
+	const coding = useAppStore((s) => supportsEditorCoding(s.protocolVersion));
 	const mutations = useAppStore((s) => supportsFileMutations(s.protocolVersion));
 	const reveals = useAppStore((s) => supportsFsReveal(s.protocolVersion));
 	const moves = useAppStore((s) => supportsArtifacts(s.protocolVersion));
 	const canPaste = useAppStore((s) => s.fileClipboard !== null);
 	const copyPath = (absolute: boolean) => copyWorkspacePath(workspaceId, path, absolute);
+	const targetDirectory = pasteDestination(path, kind);
 	return (
 		<ContextMenu open={open} onOpenChange={setOpen}>
 			<ContextMenuTrigger
@@ -427,6 +462,37 @@ function FileTreeMenu({
 				{children(open)}
 			</ContextMenuTrigger>
 			<ContextMenuContent data-testid="file-tree-actions">
+				{coding ? (
+					<>
+						<ContextMenuItem
+							data-testid="file-tree-new-file"
+							onSelect={(event) => {
+								event.preventDefault();
+								setOpen(false);
+								requestAnimationFrame(() =>
+									onEntryAction({ kind: "create-file", parentDirectory: targetDirectory }),
+								);
+							}}
+						>
+							<NewFile />
+							{t("panels.fileTree.newFile")}
+						</ContextMenuItem>
+						<ContextMenuItem
+							data-testid="file-tree-new-folder"
+							onSelect={(event) => {
+								event.preventDefault();
+								setOpen(false);
+								requestAnimationFrame(() =>
+									onEntryAction({ kind: "create-dir", parentDirectory: targetDirectory }),
+								);
+							}}
+						>
+							<NewFolder />
+							{t("panels.fileTree.newFolder")}
+						</ContextMenuItem>
+						<ContextMenuSeparator />
+					</>
+				) : null}
 				{kind === "file" ? (
 					<>
 						<ContextMenuItem
@@ -487,6 +553,17 @@ function FileTreeMenu({
 								{t("panels.fileTree.paste")}
 							</ContextMenuItem>
 						) : null}
+						<ContextMenuItem
+							data-testid="file-tree-rename"
+							onSelect={(event) => {
+								event.preventDefault();
+								setOpen(false);
+								requestAnimationFrame(() => onEntryAction({ kind: "rename", path }));
+							}}
+						>
+							<Rename />
+							{t("panels.fileTree.rename")}
+						</ContextMenuItem>
 						<ContextMenuSeparator />
 						<ContextMenuItem
 							data-testid="file-tree-delete"

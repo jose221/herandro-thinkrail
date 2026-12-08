@@ -76,6 +76,47 @@ body {
 .monaco-editor .monaco-scrollable-element > .scrollbar > .slider {
 	border-radius: var(--radius-sm);
 }
+.monaco-editor .debug-bp-glyph,
+.monaco-editor .debug-bp-unverified,
+.monaco-editor .debug-bp-disabled,
+.monaco-editor .debug-paused-glyph {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+.monaco-editor .debug-bp-glyph::before {
+	width: 10px;
+	height: 10px;
+	border-radius: 9999px;
+	background-color: var(--feedback-error);
+	content: "";
+}
+.monaco-editor .debug-bp-unverified::before {
+	width: 10px;
+	height: 10px;
+	border: 2px solid var(--feedback-error);
+	border-radius: 9999px;
+	content: "";
+}
+.monaco-editor .debug-bp-disabled::before {
+	width: 10px;
+	height: 10px;
+	border-radius: 9999px;
+	background-color: var(--text-subtle);
+	content: "";
+}
+.monaco-editor .debug-paused-line {
+	background-color: var(--feedback-warning-subtle);
+}
+.monaco-editor .debug-paused-glyph::before {
+	width: 0;
+	height: 0;
+	border-top: 5px solid transparent;
+	border-bottom: 5px solid transparent;
+	border-left: 8px solid var(--feedback-warning);
+	content: "";
+}
 .quiet-scroll-host .xterm-scrollable-element > .scrollbar.vertical > .slider,
 .quiet-scroll-host .xterm-scrollable-element > .scrollbar.vertical > .slider:hover,
 .quiet-scroll-host .xterm-scrollable-element > .scrollbar.vertical > .slider.active {

@@ -1,4 +1,5 @@
 import {
+	EDITOR_CODING_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
@@ -13,6 +14,11 @@ import {
 	useAppStore,
 } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
+import { openFileInTab } from "./openTabs";
+
+export function supportsEditorCoding(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= EDITOR_CODING_PROTOCOL_VERSION;
+}
 
 export function supportsFileMutations(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= FS_MUTATIONS_PROTOCOL_VERSION;
@@ -136,5 +142,109 @@ export async function deleteEntry(workspaceId: string, path: string): Promise<vo
 				: errorText(error),
 			t("panels.fileTree.deleteFailed"),
 		);
+	}
+}
+
+function parentFolderPaths(path: string): string[] {
+	const parts = path.split("/").filter(Boolean);
+	const folders: string[] = [];
+	for (let i = 1; i < parts.length; i++) {
+		folders.push(parts.slice(0, i).join("/"));
+	}
+	return folders;
+}
+
+export async function createFileEntry(
+	workspaceId: string,
+	parentDirectory: string,
+	nameOrRelativePath: string,
+): Promise<string | null> {
+	const trimmed = nameOrRelativePath.trim().replaceAll("\\", "/").replace(/^\/+/, "");
+	if (!trimmed) return null;
+	const fullPath =
+		parentDirectory && parentDirectory !== "." ? `${parentDirectory}/${trimmed}` : trimmed;
+	try {
+		const created = await getTransport().request("fs.createFile", {
+			workspaceId,
+			path: fullPath,
+			content: "",
+		});
+		const folders = parentFolderPaths(created.path);
+		if (folders.length > 0) {
+			useAppStore.getState().setFilesTreeExpanded(workspaceId, folders, true);
+		}
+		await openFileInTab(workspaceId, created.path, "keep");
+		return created.path;
+	} catch (error) {
+		toast.error(
+			wsErrorCode(error) === "ENTRY_EXISTS"
+				? t("panels.fileTree.createExists", { name: trimmed })
+				: errorText(error),
+			t("panels.fileTree.createFileFailed"),
+		);
+		return null;
+	}
+}
+
+export async function createDirEntry(
+	workspaceId: string,
+	parentDirectory: string,
+	nameOrRelativePath: string,
+): Promise<string | null> {
+	const trimmed = nameOrRelativePath
+		.trim()
+		.replaceAll("\\", "/")
+		.replace(/^\/+|\/+$/g, "");
+	if (!trimmed) return null;
+	const fullPath =
+		parentDirectory && parentDirectory !== "." ? `${parentDirectory}/${trimmed}` : trimmed;
+	try {
+		const created = await getTransport().request("fs.createDir", {
+			workspaceId,
+			path: fullPath,
+		});
+		const folders = [...parentFolderPaths(created.path), created.path];
+		useAppStore.getState().setFilesTreeExpanded(workspaceId, folders, true);
+		return created.path;
+	} catch (error) {
+		toast.error(
+			wsErrorCode(error) === "ENTRY_EXISTS"
+				? t("panels.fileTree.createExists", { name: trimmed })
+				: errorText(error),
+			t("panels.fileTree.createDirFailed"),
+		);
+		return null;
+	}
+}
+
+export async function saveFileTab(
+	workspaceId: string,
+	tabId: string,
+	options: { force?: boolean } = {},
+): Promise<boolean> {
+	const store = useAppStore.getState();
+	const tab = store.tabsByWorkspace[workspaceId]?.find(
+		(candidate) => candidate.id === tabId && candidate.kind === "file",
+	);
+	if (tab?.kind !== "file") return false;
+	const contentToSave = tab.draftContent ?? tab.content;
+	store.markFileTabSaving(workspaceId, tabId, true);
+	try {
+		const result = await getTransport().request("fs.writeFile", {
+			workspaceId,
+			path: tab.path,
+			content: contentToSave,
+			...(options.force ? { force: true } : { expectedHash: tab.meta?.hash ?? null }),
+		});
+		useAppStore.getState().markFileTabSaved(workspaceId, tabId, contentToSave, result.meta);
+		return true;
+	} catch (error) {
+		if (wsErrorCode(error) === "STALE_VIEW") {
+			useAppStore.getState().setFileTabConflict(workspaceId, tabId, true);
+			return false;
+		}
+		useAppStore.getState().markFileTabSaving(workspaceId, tabId, false);
+		toast.error(errorText(error), t("panels.filePane.saveFailed"));
+		return false;
 	}
 }

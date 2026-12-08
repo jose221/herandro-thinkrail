@@ -6,8 +6,10 @@ import {
 	windowsShellLabels,
 } from "./installCommands";
 
-const INSTALL_PS1_URL = "https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1";
-const RELEASE_DOWNLOAD_URL = "https://github.com/JetBrains/thinkrail/releases/latest/download";
+const INSTALL_PS1_URL =
+	"https://raw.githubusercontent.com/jose221/herandro-thinkrail/main/install.ps1";
+const RELEASE_DOWNLOAD_URL =
+	"https://github.com/jose221/herandro-thinkrail/releases/latest/download";
 
 type DesktopDownload = (typeof desktopInstallerPlatforms)[number]["downloads"][number];
 
@@ -72,7 +74,7 @@ describe("installCommandFor", () => {
 		expect(installCommandFor("windows")).toBe(installCommands.windows.powershell);
 		for (const platform of ["macos", "linux", null, undefined] as const) {
 			expect(installCommandFor(platform)).toBe(
-				"curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash",
+				"curl -fsSL https://raw.githubusercontent.com/jose221/herandro-thinkrail/main/install.sh | bash",
 			);
 		}
 	});

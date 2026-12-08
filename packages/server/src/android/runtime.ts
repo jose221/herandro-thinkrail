@@ -1,27 +1,43 @@
 import { randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
-import { mkdtemp, open, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+	type AndroidDisplayMode,
 	type AndroidEmulatorDetails,
 	type AndroidEmulatorLogs,
+	type AndroidEmulatorPreferences,
 	type AndroidEmulatorRecordingStatus,
 	type AndroidEmulatorScreenshot,
 	type AndroidEmulatorState,
 	type AndroidEmulatorStatus,
 	type AndroidFramePush,
 	type AndroidKeyEvent,
+	type AndroidLogPush,
+	type AndroidPerformanceMode,
 	CAPTURE_LIMITS,
 } from "@thinkrail/contracts";
 import { runBounded } from "../subprocess";
 
 export type AndroidFramePublisher = (frame: AndroidFramePush) => void;
+export type AndroidLogPublisher = (batch: AndroidLogPush) => void;
+export type AndroidStatusPublisher = (status: AndroidEmulatorStatus) => void;
 
 let androidFramePublisher: AndroidFramePublisher | null = null;
+let androidLogPublisher: AndroidLogPublisher | null = null;
+let androidStatusPublisher: AndroidStatusPublisher | null = null;
 
 export function setAndroidFramePublisher(publisher: AndroidFramePublisher | null): void {
 	androidFramePublisher = publisher;
+}
+
+export function setAndroidLogPublisher(publisher: AndroidLogPublisher | null): void {
+	androidLogPublisher = publisher;
+}
+
+export function setAndroidStatusPublisher(publisher: AndroidStatusPublisher | null): void {
+	androidStatusPublisher = publisher;
 }
 
 const KEYEVENT_CODES: Record<AndroidKeyEvent, number> = {
@@ -31,6 +47,7 @@ const KEYEVENT_CODES: Record<AndroidKeyEvent, number> = {
 	volume_up: 24,
 	volume_down: 25,
 	enter: 66,
+	backspace: 67,
 };
 
 function hashBytesFnv1a64(bytes: Uint8Array): string {
@@ -41,6 +58,18 @@ function hashBytesFnv1a64(bytes: Uint8Array): string {
 		hash = BigInt.asUintN(64, hash * prime);
 	}
 	return hash.toString(16);
+}
+
+function extractHierarchyXml(raw: string): string {
+	const start = raw.indexOf("<?xml");
+	const hierarchyStart = start >= 0 ? start : raw.indexOf("<hierarchy");
+	if (hierarchyStart < 0) return "";
+	const endTag = "</hierarchy>";
+	const endIdx = raw.indexOf(endTag, hierarchyStart);
+	if (endIdx >= 0) {
+		return raw.slice(hierarchyStart, endIdx + endTag.length).trim();
+	}
+	return raw.slice(hierarchyStart).trim();
 }
 
 export const ANDROID_EMULATOR_IDLE_TTL_MS = 5 * 60 * 1000;
@@ -64,6 +93,8 @@ interface ActiveEmulator {
 	serial: string;
 	process: ReturnType<typeof Bun.spawn>;
 	state: AndroidEmulatorState;
+	performanceMode: AndroidPerformanceMode;
+	displayMode: AndroidDisplayMode;
 	lastActivityAt: number;
 	exited: boolean;
 }
@@ -277,6 +308,11 @@ export class AndroidEmulatorManager {
 	private streamWake: (() => void) | undefined;
 	private burstUntil = 0;
 	private lastFrameHash: string | undefined;
+	private performanceMode: AndroidPerformanceMode = "balanced";
+	private logcatSubscribers = 0;
+	private logcatProcess: ReturnType<typeof Bun.spawn> | undefined;
+	private logcatFlushTimer: ReturnType<typeof setTimeout> | undefined;
+	private pendingLogLines: string[] = [];
 
 	constructor(options: { toolchain?: AndroidToolchain; idleTtlMs?: number } = {}) {
 		this.toolchain = options.toolchain ?? resolveAndroidToolchain();
@@ -303,24 +339,11 @@ export class AndroidEmulatorManager {
 		];
 	}
 
-	async status(): Promise<AndroidEmulatorStatus> {
+	private buildStatusSnapshot(
+		resources?: Pick<AndroidEmulatorStatus, "cpuPercent" | "memoryBytes">,
+	): AndroidEmulatorStatus {
 		const issue = this.toolchainIssue();
-		const active = this.active;
-		if (active && !active.exited && active.state === "starting") {
-			const deviceState = await this.adbText(active.serial, ["get-state"], 3000, 4096);
-			if (deviceState === "device") {
-				const bootComplete = await this.adbText(
-					active.serial,
-					["shell", "getprop", "sys.boot_completed"],
-					3000,
-					4096,
-				);
-				if (bootComplete === "1") active.state = "running";
-			}
-		}
 		const current = this.active;
-		const resources =
-			current && !current.exited ? await this.processResources(current.process.pid) : undefined;
 		return {
 			available: issue === undefined,
 			...(issue ? { issue } : {}),
@@ -329,10 +352,12 @@ export class AndroidEmulatorManager {
 				? {
 						avdName: current.avdName,
 						serial: current.serial,
+						performanceMode: current.performanceMode,
+						displayMode: current.displayMode,
 						lastActivityAt: current.lastActivityAt,
 						idleRemainingMs: Math.max(0, this.idleTtlMs - (Date.now() - current.lastActivityAt)),
 					}
-				: {}),
+				: { performanceMode: this.performanceMode }),
 			...(resources ?? {}),
 			...(this.recording
 				? {
@@ -344,6 +369,85 @@ export class AndroidEmulatorManager {
 				: {}),
 			idleTtlMs: this.idleTtlMs,
 		};
+	}
+
+	private emitStatus(): void {
+		androidStatusPublisher?.(this.buildStatusSnapshot());
+	}
+
+	private prefsPath(): string {
+		const baseDir = process.env.THINKRAIL_DATA_DIR || join(homedir(), ".thinkrail");
+		return join(baseDir, "android-prefs.json");
+	}
+
+	private sanitizePreferences(raw: unknown): AndroidEmulatorPreferences {
+		if (!raw || typeof raw !== "object") return {};
+		const rec = raw as Record<string, unknown>;
+		return {
+			...(typeof rec.avdName === "string" && AVD_NAME.test(rec.avdName)
+				? { avdName: rec.avdName }
+				: {}),
+			...(rec.performanceMode === "eco" ||
+			rec.performanceMode === "balanced" ||
+			rec.performanceMode === "performance"
+				? { performanceMode: rec.performanceMode }
+				: {}),
+			...(rec.displayMode === "embedded" || rec.displayMode === "native"
+				? { displayMode: rec.displayMode }
+				: {}),
+			...(typeof rec.reversePort === "string" && /^\d{1,5}$/.test(rec.reversePort.trim())
+				? { reversePort: rec.reversePort.trim() }
+				: {}),
+		};
+	}
+
+	async getPreferences(): Promise<AndroidEmulatorPreferences> {
+		try {
+			const raw = await readFile(this.prefsPath(), "utf8");
+			const prefs = this.sanitizePreferences(JSON.parse(raw));
+			if (prefs.performanceMode) this.performanceMode = prefs.performanceMode;
+			return prefs;
+		} catch {
+			return {};
+		}
+	}
+
+	async setPreferences(next: AndroidEmulatorPreferences): Promise<AndroidEmulatorPreferences> {
+		const current = await this.getPreferences();
+		const sanitized = this.sanitizePreferences({ ...current, ...next });
+		if (sanitized.performanceMode) this.performanceMode = sanitized.performanceMode;
+		try {
+			const file = this.prefsPath();
+			await mkdir(dirname(file), { recursive: true });
+			await writeFile(file, JSON.stringify(sanitized, null, 2), "utf8");
+		} catch {}
+		return sanitized;
+	}
+
+	async status(): Promise<AndroidEmulatorStatus> {
+		const active = this.active;
+		let transitionedToRunning = false;
+		if (active && !active.exited && active.state === "starting") {
+			const deviceState = await this.adbText(active.serial, ["get-state"], 3000, 4096);
+			if (deviceState === "device") {
+				const bootComplete = await this.adbText(
+					active.serial,
+					["shell", "getprop", "sys.boot_completed"],
+					3000,
+					4096,
+				);
+				if (bootComplete === "1") {
+					active.state = "running";
+					transitionedToRunning = true;
+				}
+			}
+		}
+		const current = this.active;
+		const resources =
+			current && !current.exited ? await this.processResources(current.process.pid) : undefined;
+		const snapshot = this.buildStatusSnapshot(resources);
+		if (transitionedToRunning) androidStatusPublisher?.(snapshot);
+		return snapshot;
 	}
 
 	private async processResources(
@@ -366,31 +470,58 @@ export class AndroidEmulatorManager {
 		};
 	}
 
-	start(avdName: string): Promise<AndroidEmulatorStatus> {
-		if (this.stopPromise) return this.stopPromise.then(() => this.start(avdName));
+	start(
+		avdName?: string,
+		options: { performanceMode?: AndroidPerformanceMode; displayMode?: AndroidDisplayMode } = {},
+	): Promise<AndroidEmulatorStatus> {
+		if (options.performanceMode) {
+			this.performanceMode = options.performanceMode;
+		}
+		const requestedAvd = avdName?.trim() ?? "";
+		if (this.stopPromise) return this.stopPromise.then(() => this.start(avdName, options));
 		const pending = this.pendingStart;
 		if (pending) {
-			return pending.avdName === avdName
+			return pending.avdName === requestedAvd
 				? pending.promise
 				: Promise.reject(new Error("Stop the current ThinkRail emulator before starting another."));
 		}
 		const controller = new AbortController();
-		const promise = this.startInternal(avdName, controller.signal).finally(() => {
+		const promise = this.startInternal(
+			requestedAvd,
+			options.performanceMode,
+			options.displayMode,
+			controller.signal,
+		).finally(() => {
 			if (this.pendingStart?.promise === promise) this.pendingStart = undefined;
 		});
-		this.pendingStart = { avdName, controller, promise };
+		this.pendingStart = { avdName: requestedAvd, controller, promise };
 		return promise;
 	}
 
 	private async startInternal(
-		avdName: string,
+		requestedAvd: string,
+		requestedPerformanceMode: AndroidPerformanceMode | undefined,
+		requestedDisplayMode: AndroidDisplayMode | undefined,
 		signal: AbortSignal,
 	): Promise<AndroidEmulatorStatus> {
 		const adb = this.requireAdb();
 		const emulator = this.requireEmulator();
-		if (!AVD_NAME.test(avdName) || !(await this.listAvds(signal)).includes(avdName)) {
+		const availableAvds = await this.listAvds(signal);
+		if (signal.aborted) return this.status();
+		const saved = await this.getPreferences();
+		if (signal.aborted) return this.status();
+		const avdName =
+			requestedAvd ||
+			(saved.avdName && availableAvds.includes(saved.avdName)
+				? saved.avdName
+				: (availableAvds[0] ?? ""));
+		if (!avdName || !AVD_NAME.test(avdName) || !availableAvds.includes(avdName)) {
 			throw new Error("Choose an Android virtual device from the available AVD list.");
 		}
+		const performanceMode =
+			requestedPerformanceMode ?? saved.performanceMode ?? this.performanceMode;
+		const displayMode: AndroidDisplayMode = requestedDisplayMode ?? saved.displayMode ?? "embedded";
+		this.performanceMode = performanceMode;
 		if (signal.aborted) return this.status();
 		if (this.active && !this.active.exited) {
 			if (this.active.avdName === avdName) return this.status();
@@ -414,13 +545,20 @@ export class AndroidEmulatorManager {
 			}
 		}
 		if (port === undefined) throw new Error("No Android emulator port is available.");
+		const gpuFlag =
+			performanceMode === "performance"
+				? ["-gpu", "host"]
+				: performanceMode === "balanced"
+					? ["-gpu", "auto"]
+					: [];
+		const windowFlags = displayMode === "native" ? [] : ["-no-window", "-no-audio"];
 		const args = [
 			...emulator,
 			`@${avdName}`,
 			"-port",
 			String(port),
-			"-no-window",
-			"-no-audio",
+			...windowFlags,
+			...gpuFlag,
 			"-no-boot-anim",
 			"-no-snapshot-save",
 		];
@@ -440,15 +578,22 @@ export class AndroidEmulatorManager {
 			serial: `emulator-${port}`,
 			process: child,
 			state: "starting",
+			performanceMode,
+			displayMode,
 			lastActivityAt: Date.now(),
 			exited: false,
 		};
 		this.active = active;
+		void this.setPreferences({ avdName, performanceMode, displayMode });
+		this.emitStatus();
 		void child.exited.then(() => {
 			active.exited = true;
 			this.clearIdleTimer();
 			void this.cancelRecording();
-			if (this.active === active) this.active = undefined;
+			if (this.active === active) {
+				this.active = undefined;
+				this.emitStatus();
+			}
 		});
 		this.scheduleIdleStop(active);
 		return this.status();
@@ -471,6 +616,7 @@ export class AndroidEmulatorManager {
 
 	private async stopActive(): Promise<AndroidEmulatorStatus> {
 		this.stopStreamLoop();
+		this.stopLogcatProcess();
 		this.lastFrameHash = undefined;
 		await this.cancelRecording();
 		const active = this.active;
@@ -480,6 +626,7 @@ export class AndroidEmulatorManager {
 		}
 		this.clearIdleTimer();
 		active.state = "stopping";
+		this.emitStatus();
 		if (this.toolchain.adb && EMULATOR_SERIAL.test(active.serial)) {
 			try {
 				await runBounded([...this.toolchain.adb, "-s", active.serial, "emu", "kill"], {
@@ -499,7 +646,9 @@ export class AndroidEmulatorManager {
 			await this.waitForExit(active.process, 1500);
 		}
 		if (this.active === active) this.active = undefined;
-		return this.status();
+		const finalStatus = await this.status();
+		androidStatusPublisher?.(finalStatus);
+		return finalStatus;
 	}
 
 	async dispose(): Promise<void> {
@@ -773,7 +922,26 @@ export class AndroidEmulatorManager {
 		this.triggerStreamBurst();
 	}
 
-	startStream(): void {
+	async setPerformanceMode(mode: AndroidPerformanceMode): Promise<AndroidEmulatorStatus> {
+		this.performanceMode = mode;
+		if (this.active && !this.active.exited) {
+			this.active.performanceMode = mode;
+		}
+		await this.setPreferences({ performanceMode: mode });
+		this.lastFrameHash = undefined;
+		this.triggerStreamBurst(4_000);
+		const next = await this.status();
+		androidStatusPublisher?.(next);
+		return next;
+	}
+
+	startStream(mode?: AndroidPerformanceMode): void {
+		if (mode) {
+			this.performanceMode = mode;
+			if (this.active && !this.active.exited) {
+				this.active.performanceMode = mode;
+			}
+		}
 		this.streamSubscribers += 1;
 		this.lastFrameHash = undefined;
 		this.triggerStreamBurst(3_000);
@@ -837,7 +1005,20 @@ export class AndroidEmulatorManager {
 					// Transient capture failures are ignored while the emulator boots or settles.
 				}
 				if (this.streamSubscribers <= 0) break;
-				const delayMs = Date.now() < this.burstUntil ? 140 : 500;
+				const mode = active.performanceMode ?? this.performanceMode;
+				const burst = Date.now() < this.burstUntil;
+				const delayMs =
+					mode === "performance"
+						? burst
+							? 16
+							: 90
+						: mode === "balanced"
+							? burst
+								? 65
+								: 220
+							: burst
+								? 180
+								: 600;
 				await this.sleepOrWake(delayMs);
 			}
 		})().finally(() => {
@@ -911,6 +1092,229 @@ export class AndroidEmulatorManager {
 			throw new Error("Could not read Android emulator logs.");
 		}
 		return { text: result.out, truncated: result.truncated === true };
+	}
+
+	async startLogcatStream(): Promise<void> {
+		this.logcatSubscribers += 1;
+		await this.ensureLogcatProcess();
+	}
+
+	stopLogcatStream(): void {
+		this.logcatSubscribers = Math.max(0, this.logcatSubscribers - 1);
+		if (this.logcatSubscribers === 0) {
+			this.stopLogcatProcess();
+		}
+	}
+
+	async clearLogcat(): Promise<void> {
+		const active = await this.requireRunning();
+		this.touch(active);
+		await this.runDeviceAction(active.serial, ["logcat", "-c"]);
+		this.pendingLogLines = [];
+		androidLogPublisher?.({ lines: [], reset: true });
+	}
+
+	async reversePort(devicePort: number, hostPort: number): Promise<void> {
+		if (
+			!Number.isInteger(devicePort) ||
+			devicePort < 1 ||
+			devicePort > 65535 ||
+			!Number.isInteger(hostPort) ||
+			hostPort < 1 ||
+			hostPort > 65535
+		) {
+			throw new Error("Ports must be whole numbers between 1 and 65535.");
+		}
+		const active = await this.requireRunning();
+		this.touch(active);
+		await this.runDeviceAction(active.serial, ["reverse", `tcp:${devicePort}`, `tcp:${hostPort}`]);
+	}
+
+	async uiHierarchy(): Promise<{ xml: string; truncated: boolean }> {
+		const active = await this.requireRunning();
+		this.touch(active);
+		const adb = this.requireAdb();
+		let result = await runBounded(
+			[...adb, "-s", active.serial, "exec-out", "uiautomator", "dump", "/dev/tty"],
+			{ timeoutMs: 12_000, maxOutputBytes: 256 * 1024 },
+		);
+		let xml = extractHierarchyXml(result.out);
+		if (!xml) {
+			result = await runBounded(
+				[
+					...adb,
+					"-s",
+					active.serial,
+					"shell",
+					"uiautomator dump /data/local/tmp/thinkrail_ui.xml >/dev/null 2>&1 && cat /data/local/tmp/thinkrail_ui.xml; rm -f /data/local/tmp/thinkrail_ui.xml",
+				],
+				{ timeoutMs: 12_000, maxOutputBytes: 256 * 1024 },
+			);
+			xml = extractHierarchyXml(result.out);
+		}
+		if (!xml && !result.ok) {
+			throw new Error("Could not capture the Android UI hierarchy.");
+		}
+		return {
+			xml: xml || result.out.trim(),
+			truncated: result.truncated === true,
+		};
+	}
+
+	async currentActivity(): Promise<{
+		packageName: string | null;
+		activity: string | null;
+		raw: string;
+	}> {
+		const active = await this.requireRunning();
+		this.touch(active);
+		const adb = this.requireAdb();
+		const result = await runBounded(
+			[...adb, "-s", active.serial, "shell", "dumpsys", "activity", "activities"],
+			{ timeoutMs: 8000, maxOutputBytes: 128 * 1024 },
+		);
+		const focusLine =
+			result.out
+				.split(/\r?\n/)
+				.find((line) => /mResumedActivity|topResumedActivity|mCurrentFocus/.test(line))
+				?.trim() ?? "";
+		const match = focusLine.match(/([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)\/([a-zA-Z0-9_.$]+)/);
+		return {
+			packageName: match?.[1] ?? null,
+			activity: match?.[2] ?? null,
+			raw: focusLine,
+		};
+	}
+
+	async launchApp(packageName: string, activity?: string): Promise<{ launched: string }> {
+		const trimmedPkg = packageName.trim();
+		if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(trimmedPkg)) {
+			throw new Error("Invalid Android package name.");
+		}
+		const trimmedActivity = activity?.trim();
+		if (trimmedActivity && !/^[a-zA-Z0-9_.$]+$/.test(trimmedActivity)) {
+			throw new Error("Invalid Android activity name.");
+		}
+		const active = await this.requireRunning();
+		this.touch(active);
+		if (trimmedActivity) {
+			const component = `${trimmedPkg}/${trimmedActivity}`;
+			await this.runDeviceAction(active.serial, ["shell", "am", "start", "-n", component]);
+			return { launched: component };
+		}
+		await this.runDeviceAction(active.serial, [
+			"shell",
+			"monkey",
+			"-p",
+			trimmedPkg,
+			"-c",
+			"android.intent.category.LAUNCHER",
+			"1",
+		]);
+		return { launched: trimmedPkg };
+	}
+
+	async listPackages(thirdPartyOnly = true): Promise<{ packages: string[]; truncated: boolean }> {
+		const active = await this.requireRunning();
+		this.touch(active);
+		const args = ["shell", "pm", "list", "packages", ...(thirdPartyOnly ? ["-3"] : [])];
+		const result = await runBounded([...this.requireAdb(), "-s", active.serial, ...args], {
+			timeoutMs: 8000,
+			maxOutputBytes: 64 * 1024,
+		});
+		if (!result.ok && !result.truncated) {
+			throw new Error("Could not list installed Android packages.");
+		}
+		const all = result.out
+			.split(/\r?\n/)
+			.map((line) => line.replace(/^package:/, "").trim())
+			.filter(Boolean)
+			.sort();
+		const MAX_PACKAGES = 200;
+		return {
+			packages: all.slice(0, MAX_PACKAGES),
+			truncated: result.truncated === true || all.length > MAX_PACKAGES,
+		};
+	}
+
+	private stopLogcatProcess(): void {
+		if (this.logcatFlushTimer) {
+			clearTimeout(this.logcatFlushTimer);
+			this.logcatFlushTimer = undefined;
+		}
+		this.pendingLogLines = [];
+		const proc = this.logcatProcess;
+		this.logcatProcess = undefined;
+		if (proc) {
+			try {
+				proc.kill("SIGTERM");
+			} catch {}
+		}
+	}
+
+	private flushPendingLogs(): void {
+		if (this.logcatFlushTimer) {
+			clearTimeout(this.logcatFlushTimer);
+			this.logcatFlushTimer = undefined;
+		}
+		if (this.pendingLogLines.length === 0) return;
+		const lines = this.pendingLogLines.splice(0, 200);
+		androidLogPublisher?.({ lines });
+	}
+
+	private async ensureLogcatProcess(): Promise<void> {
+		if (this.logcatSubscribers <= 0 || this.logcatProcess) return;
+		const active = this.active;
+		if (!active || active.exited || active.state !== "running" || !this.toolchain.adb) {
+			return;
+		}
+		const proc = Bun.spawn(
+			[...this.toolchain.adb, "-s", active.serial, "logcat", "-v", "time", "-T", "150"],
+			{
+				stdin: "ignore",
+				stdout: "pipe",
+				stderr: "ignore",
+				windowsHide: true,
+			},
+		);
+		this.logcatProcess = proc;
+		if (proc.stdout && typeof proc.stdout !== "number") {
+			const reader = proc.stdout.getReader();
+			const decoder = new TextDecoder();
+			let remainder = "";
+			void (async () => {
+				try {
+					while (this.logcatProcess === proc && this.logcatSubscribers > 0) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						const chunk = remainder + decoder.decode(value, { stream: true });
+						const lines = chunk.split(/\r?\n/);
+						remainder = lines.pop() ?? "";
+						for (const line of lines) {
+							if (line.trim().length > 0) {
+								this.pendingLogLines.push(line);
+							}
+						}
+						if (this.pendingLogLines.length >= 60) {
+							this.flushPendingLogs();
+						} else if (this.pendingLogLines.length > 0 && !this.logcatFlushTimer) {
+							this.logcatFlushTimer = setTimeout(() => this.flushPendingLogs(), 60);
+							this.logcatFlushTimer.unref();
+						}
+					}
+				} catch {
+					// Stream closed on logcat stop or emulator exit.
+				} finally {
+					reader.releaseLock();
+					this.flushPendingLogs();
+				}
+			})();
+		}
+		void proc.exited.then(() => {
+			if (this.logcatProcess === proc) {
+				this.logcatProcess = undefined;
+			}
+		});
 	}
 
 	private toolchainIssue(): AndroidEmulatorStatus["issue"] {

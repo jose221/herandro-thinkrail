@@ -79,6 +79,8 @@ if (args[0] === "devices") {
     // The fake device file is disposable.
   } else if (command[0] === "logcat") {
     process.stdout.write("sample emulator log\\n");
+  } else if (command[0] === "reverse") {
+    process.stdout.write(command[2] || "");
   } else if (command[0] === "install" && fs.existsSync(${JSON.stringify(installGatePath)})) {
     const { started, release } = JSON.parse(fs.readFileSync(${JSON.stringify(installGatePath)}, "utf8"));
     fs.writeFileSync(started, "started");
@@ -339,4 +341,31 @@ test("sends bounded hardware keyevents to the owned emulator", async () => {
 		.map((line) => JSON.parse(line) as string[]);
 	expect(calls.some((args) => args.includes("keyevent") && args.includes("4"))).toBe(true);
 	expect(calls.some((args) => args.includes("keyevent") && args.includes("3"))).toBe(true);
+});
+
+test("supports performance/native display launch flags, live performance switch, and adb reverse", async () => {
+	const { manager, callsPath, launchPath } = fixture();
+	const started = await manager.start("Pixel_8_API_35", {
+		performanceMode: "performance",
+		displayMode: "native",
+	});
+	expect(started.performanceMode).toBe("performance");
+	expect(started.displayMode).toBe("native");
+
+	const launchLine = readFileSync(launchPath, "utf8");
+	expect(launchLine).toContain("-gpu host");
+	expect(launchLine).not.toContain("-no-window");
+
+	const updated = await manager.setPerformanceMode("eco");
+	expect(updated.performanceMode).toBe("eco");
+
+	await manager.reversePort(8081, 8081);
+	await expect(manager.reversePort(0, 8081)).rejects.toThrow("1 and 65535");
+	await manager.stop();
+
+	const calls = readFileSync(callsPath, "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line) as string[]);
+	expect(calls.some((args) => args.includes("reverse") && args.includes("tcp:8081"))).toBe(true);
 });

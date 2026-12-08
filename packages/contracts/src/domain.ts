@@ -1834,9 +1834,14 @@ export type LayoutToolId =
 	| "requests"
 	| "memory"
 	| "git"
+	| "debug"
 	| "artifacts";
 
 export type AndroidEmulatorState = "stopped" | "starting" | "running" | "stopping";
+
+export type AndroidPerformanceMode = "eco" | "balanced" | "performance";
+
+export type AndroidDisplayMode = "embedded" | "native";
 
 export interface AndroidEmulatorStatus {
 	available: boolean;
@@ -1844,6 +1849,8 @@ export interface AndroidEmulatorStatus {
 	state: AndroidEmulatorState;
 	avdName?: string;
 	serial?: string;
+	performanceMode?: AndroidPerformanceMode;
+	displayMode?: AndroidDisplayMode;
 	idleTtlMs: number;
 	idleRemainingMs?: number;
 	lastActivityAt?: number;
@@ -1879,6 +1886,13 @@ export interface AndroidEmulatorScreenshot {
 export interface AndroidEmulatorLogs {
 	text: string;
 	truncated: boolean;
+}
+
+export interface AndroidEmulatorPreferences {
+	avdName?: string;
+	performanceMode?: AndroidPerformanceMode;
+	displayMode?: AndroidDisplayMode;
+	reversePort?: string;
 }
 
 export type LayoutBottomAlignment = "center" | "center-left" | "center-right" | "full";
@@ -2254,6 +2268,10 @@ export type AcpAuthTerminalEvent =
 	| { type: "data"; id: string; data: string }
 	| { type: "exit"; id: string; success: boolean };
 
+export type AcpAuthStatusEvent =
+	| { type: "status"; clientId: string; step: "connecting" | "waiting-browser" | "verifying" }
+	| { type: "url"; clientId: string; url: string; code?: string };
+
 export type AcpSessionEvent =
 	| { type: "created"; session: AcpSessionSummary }
 	| { type: "deleted"; sessionId: string }
@@ -2281,6 +2299,7 @@ export interface AcpClientCheckResult {
 	available: boolean;
 	issue?: "executable" | "handshake" | "protocol" | "timeout";
 	authMethods?: AcpAuthMethodSummary[];
+	canLogout?: boolean;
 }
 
 export interface ExtensionCatalogEntry {
@@ -3347,6 +3366,20 @@ export interface BrowserSession {
 	revision: number;
 }
 
+export type BrowserViewportMode = "desktop" | "tablet" | "mobile";
+
+export interface BrowserPreferences {
+	viewport: BrowserViewportMode;
+	deviceId?: string;
+	width?: number;
+	height?: number;
+}
+
+export interface ToolRevealPush {
+	tool: "emulator" | "browser";
+	workspaceId?: string;
+}
+
 export type DevServerFramework =
 	| "vite"
 	| "next"
@@ -3460,13 +3493,25 @@ export interface BrowserDialogPush {
 	dialog: BrowserDialogState | null;
 }
 
-export type AndroidKeyEvent = "home" | "back" | "recents" | "volume_up" | "volume_down" | "enter";
+export type AndroidKeyEvent =
+	| "home"
+	| "back"
+	| "recents"
+	| "volume_up"
+	| "volume_down"
+	| "enter"
+	| "backspace";
 
 export interface AndroidFramePush {
 	mimeType: "image/jpeg" | "image/png";
 	data: string;
 	width: number;
 	height: number;
+}
+
+export interface AndroidLogPush {
+	lines: string[];
+	reset?: boolean;
 }
 
 export const BROWSER_LIMITS = {
@@ -3736,3 +3781,117 @@ export const GIT_CONTROL_LIMITS = {
 	diffChars: 512 * 1024,
 	logEntries: 50,
 } as const;
+
+export type DebugAdapterKind =
+	| "node"
+	| "bun"
+	| "typescript"
+	| "python"
+	| "go"
+	| "rust"
+	| "dotnet"
+	| "php"
+	| "java"
+	| "ruby"
+	| "lldb"
+	| "dap"
+	| "shell";
+
+export type DebugRequestKind = "launch" | "attach";
+
+export type DebugAutoReason = "test" | "entrypoint" | "framework" | "script";
+
+export interface DebugConfiguration {
+	id: string;
+	name: string;
+	type: DebugAdapterKind;
+	request: DebugRequestKind;
+	program?: string;
+	command?: string;
+	args?: string[];
+	cwd?: string;
+	env?: Record<string, string>;
+	port?: number;
+	host?: string;
+	stopOnEntry?: boolean;
+	adapterCommand?: string;
+	adapterArgs?: string[];
+	compounds?: string[];
+	detected?: boolean;
+	framework?: string;
+	autoReason?: DebugAutoReason;
+}
+
+export interface DebugAdapterAvailability {
+	type: DebugAdapterKind;
+	available: boolean;
+	binaryPath?: string;
+	installHint: string;
+}
+
+export interface DebugBreakpoint {
+	id: string;
+	path: string;
+	line: number;
+	enabled: boolean;
+	condition?: string;
+	logMessage?: string;
+	verified?: boolean;
+	message?: string;
+}
+
+export interface DebugStackFrame {
+	id: number;
+	name: string;
+	path?: string;
+	line: number;
+	column: number;
+}
+
+export interface DebugScope {
+	name: string;
+	variablesReference: number;
+	expensive?: boolean;
+}
+
+export interface DebugVariable {
+	name: string;
+	value: string;
+	type?: string;
+	variablesReference: number;
+}
+
+export interface DebugOutputEntry {
+	id: string;
+	category: "stdout" | "stderr" | "console" | "system";
+	text: string;
+	at: number;
+}
+
+export type DebugSessionMode = "run" | "debug";
+
+export type DebugSessionStatus = "idle" | "starting" | "running" | "paused" | "stopped" | "error";
+
+export interface DebugSessionSnapshot {
+	sessionId: string;
+	workspaceId: string;
+	configId: string;
+	configName: string;
+	adapterType: DebugAdapterKind;
+	mode: DebugSessionMode;
+	status: DebugSessionStatus;
+	pausedFrame?: DebugStackFrame;
+	reason?: string;
+	error?: string;
+	startedAt: number;
+	stoppedAt?: number;
+}
+
+export interface DebugEvent {
+	workspaceId: string;
+	sessionId: string;
+	kind: "snapshot" | "output" | "breakpoints" | "terminated";
+	snapshot?: DebugSessionSnapshot;
+	output?: DebugOutputEntry;
+	breakpoints?: DebugBreakpoint[];
+}

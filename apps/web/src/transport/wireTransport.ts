@@ -17,6 +17,7 @@ import type {
 	SessionEventPayload,
 	SessionStateRecord,
 	SpeechStatus,
+	ToolRevealPush,
 	TurnChangeSet,
 	Workspace,
 	WorkspaceArtifactsChangedPayload,
@@ -628,6 +629,14 @@ export function initTransport(): WsTransport {
 
 	transport.subscribe(WS_CHANNELS.settingsChanged, (data) => {
 		useAppStore.getState().applyConfig(data as AppConfig);
+	});
+
+	transport.subscribe(WS_CHANNELS.toolReveal, (data) => {
+		const push = data as ToolRevealPush | undefined;
+		if (!push || (push.tool !== "emulator" && push.tool !== "browser")) return;
+		const store = useAppStore.getState();
+		const targetWorkspaceId = push.workspaceId ?? store.activeWorkspaceId;
+		if (targetWorkspaceId) store.requestToolView(targetWorkspaceId, push.tool);
 	});
 
 	transport.connect();

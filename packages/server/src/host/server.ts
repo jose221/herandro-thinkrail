@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join, normalize } from "node:path";
 import type {
+	AcpAuthStatusEvent,
 	AcpAuthTerminalEvent,
 	AcpSessionEvent,
 	HostPlatform,
@@ -35,6 +36,7 @@ import {
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
 	TEXT_SEARCH_PROTOCOL_VERSION,
+	TOOL_SYNC_PROTOCOL_VERSION,
 	USER_FONTS_ROUTE,
 	USER_THEMES_PROTOCOL_VERSION,
 	WORKSPACE_CREATION_PROTOCOL_VERSION,
@@ -104,6 +106,7 @@ import {
 	setSubagentEnabledResolver,
 	setSubagentsEnabledResolver,
 	setTitleToolHost,
+	setToolRevealPublisher,
 	settleCredentialWritesForShutdown,
 	settleSessionsForShutdown,
 	setWorkspaceToolsHost,
@@ -118,7 +121,12 @@ import {
 	surveyEndpoint,
 	track,
 } from "../analytics";
-import { setAndroidFramePublisher, stopAndroidEmulatorManager } from "../android";
+import {
+	setAndroidFramePublisher,
+	setAndroidLogPublisher,
+	setAndroidStatusPublisher,
+	stopAndroidEmulatorManager,
+} from "../android";
 import {
 	checkArtifactFiles,
 	noteArtifactPathsChanged,
@@ -135,6 +143,7 @@ import {
 } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
 import { setBrowserPublisher, setBrowserRealtimePublishers, stopBrowserEngine } from "../browser";
+import { closeAllDebugSessions, setDebugPublisher } from "../debug";
 import {
 	artifactTools,
 	installedExtensions,
@@ -568,6 +577,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.subscribe(WS_CHANNELS.providerLogin);
 				ws.subscribe(WS_CHANNELS.providerChanged);
 				ws.subscribe(WS_CHANNELS.browserChanged);
+				ws.subscribe(WS_CHANNELS.debugEvent);
 				ws.subscribe(WS_CHANNELS.projectUpdated);
 				ws.subscribe(WS_CHANNELS.terminalTabs);
 				ws.subscribe(WS_CHANNELS.workspaceCreated);
@@ -612,6 +622,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				}
 				if (ws.data.protocolVersion >= ANDROID_STREAM_PROTOCOL_VERSION) {
 					ws.subscribe(WS_CHANNELS.androidFrame);
+					ws.subscribe(WS_CHANNELS.androidLog);
+				}
+				if (ws.data.protocolVersion >= TOOL_SYNC_PROTOCOL_VERSION) {
+					ws.subscribe(WS_CHANNELS.androidStatus);
+					ws.subscribe(WS_CHANNELS.toolReveal);
 				}
 				const hostPlatform: HostPlatform =
 					process.platform === "darwin" || process.platform === "win32"
@@ -787,6 +802,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.close();
 				return false;
 			}
+		},
+		publishAuthEvent: (clientKey: string, event: AcpAuthStatusEvent) => {
+			const ws = sockets.get(clientKey);
+			if (!ws || ws.data.protocolVersion < ACP_AUTH_PROTOCOL_VERSION) return;
+			try {
+				ws.send(JSON.stringify({ channel: WS_CHANNELS.acpAuthEvent, data: event }));
+			} catch {}
 		},
 		clientVersion: appVersion ?? "unknown",
 	});
@@ -1354,6 +1376,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setAndroidFramePublisher((frame) => {
 		publishScoped(WS_CHANNELS.androidFrame, frame);
 	});
+	setAndroidLogPublisher((batch) => {
+		publishScoped(WS_CHANNELS.androidLog, batch);
+	});
+	setAndroidStatusPublisher((status) => {
+		publishScoped(WS_CHANNELS.androidStatus, status);
+	});
+	setToolRevealPublisher((push) => {
+		publishScoped(
+			WS_CHANNELS.toolReveal,
+			push,
+			push.workspaceId ? { workspaceId: push.workspaceId } : undefined,
+		);
+	});
+	setDebugPublisher((event) => {
+		publishScoped(WS_CHANNELS.debugEvent, event, { workspaceId: event.workspaceId });
+	});
 	setModelListingPublisher(publishProviderChanged);
 
 	const initialConfig = getConfig();
@@ -1416,6 +1454,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		requestReplays.clear();
 		persistTerminalSessions();
 		closeAllTerminals();
+		void closeAllDebugSessions();
 		restoreSeamDefaults();
 		setFeedbackPublisher(null);
 		setSettingsPublisher(null);
@@ -1531,6 +1570,9 @@ function restoreSeamDefaults(): void {
 		onDialog: () => {},
 	});
 	setAndroidFramePublisher(null);
+	setAndroidLogPublisher(null);
+	setAndroidStatusPublisher(null);
+	setToolRevealPublisher(null);
 }
 
 async function serveStatic(pathname: string, staticDir: string): Promise<Response> {

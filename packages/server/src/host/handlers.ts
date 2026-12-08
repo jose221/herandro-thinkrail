@@ -174,16 +174,39 @@ import {
 	closeBrowserTab,
 	fetchPageSnapshot,
 	forgetBrowserSession,
+	getBrowserPreferences,
 	listDevServerPorts,
 	navigateBrowser,
 	openBrowserTab,
 	resizeBrowserEngine,
 	selectBrowserTab,
+	setBrowserPreferences,
 	startBrowserStream,
 	stopBrowserStream,
 } from "../browser";
 import { deleteCapture, saveCapture } from "../captures";
 import { forgetWorkspaceChanges, revertChange, undoChange } from "../changes";
+import {
+	continueDebugSession,
+	evaluateDebugExpression,
+	getDebugScopes,
+	getDebugStackTrace,
+	getDebugVariables,
+	listDebugBreakpoints,
+	listDebugState,
+	pauseDebugSession,
+	removeWorkspaceDebugSessions,
+	resolveWorkspaceAutoDebug,
+	restartDebugSession,
+	runWorkspaceTargets,
+	saveDebugConfigs,
+	setDebugBreakpoints,
+	startDebugSessions,
+	stepIntoDebugSession,
+	stepOutDebugSession,
+	stepOverDebugSession,
+	stopDebugSession,
+} from "../debug";
 import { selectDirectory } from "../dialog";
 import {
 	listAvailableEditors,
@@ -209,6 +232,8 @@ import {
 import { fontsDir, listInstalledFonts, readUserFonts } from "../fonts";
 import {
 	copyWorktreeEntry,
+	createWorktreeDir,
+	createWorktreeFile,
 	deleteWorktreeEntry,
 	moveWorktreeEntry,
 	readDir,
@@ -216,6 +241,7 @@ import {
 	renameWorktreeEntry,
 	resolveWorktreeEntry,
 	resolveWorktreeFile,
+	writeWorktreeFile,
 } from "../fs";
 import {
 	commitsAheadOf,
@@ -530,6 +556,7 @@ async function archiveTeardown(
 ): Promise<void> {
 	try {
 		await acp?.removeWorkspace(ws.id);
+		await removeWorkspaceDebugSessions(ws.id);
 		await removeWorkspaceSessions(ws.id, ws.worktreePath);
 		await settleChangeArtifacts(ws.id);
 		if (reclaim) await reclaimWorktree(ws);
@@ -1230,6 +1257,33 @@ const handlers: WsHandlers = {
 			p.maxBytes === undefined ? {} : { maxBytes: p.maxBytes },
 		);
 	},
+	"fs.writeFile": (p) => {
+		void ensureWatch(p.workspaceId);
+		return withChangeLock(p.workspaceId, async () => {
+			const result = writeWorktreeFile(p.workspaceId, p.path, p.content, {
+				...(p.expectedHash !== undefined ? { expectedHash: p.expectedHash } : {}),
+				...(p.force ? { force: true } : {}),
+			});
+			notifyWorkspacePathsChanged(p.workspaceId, result.written);
+			return { path: result.path, meta: result.meta };
+		});
+	},
+	"fs.createFile": (p) => {
+		void ensureWatch(p.workspaceId);
+		return withChangeLock(p.workspaceId, async () => {
+			const result = createWorktreeFile(p.workspaceId, p.path, p.content ?? "");
+			notifyWorkspacePathsChanged(p.workspaceId, result.written);
+			return { path: result.path, meta: result.meta };
+		});
+	},
+	"fs.createDir": (p) => {
+		void ensureWatch(p.workspaceId);
+		return withChangeLock(p.workspaceId, async () => {
+			const result = createWorktreeDir(p.workspaceId, p.path);
+			notifyWorkspacePathsChanged(p.workspaceId, result.written, { subtrees: true });
+			return { path: result.path };
+		});
+	},
 	"fs.copy": (p) => {
 		void ensureWatch(p.destinationWorkspaceId);
 		return withChangeLock(p.destinationWorkspaceId, async () => {
@@ -1755,7 +1809,11 @@ const handlers: WsHandlers = {
 	"mcp.testConnection": (params, ctx) => mcpTestConnection(params, ctx.clientKey),
 	"android.avds.list": () => getAndroidEmulatorManager().listAvds(),
 	"android.emulator.status": () => getAndroidEmulatorManager().status(),
-	"android.emulator.start": (params) => getAndroidEmulatorManager().start(params.avdName),
+	"android.emulator.start": (params) =>
+		getAndroidEmulatorManager().start(params.avdName, {
+			...(params.performanceMode ? { performanceMode: params.performanceMode } : {}),
+			...(params.displayMode ? { displayMode: params.displayMode } : {}),
+		}),
 	"android.emulator.stop": () => getAndroidEmulatorManager().stop(),
 	"android.emulator.details": () => getAndroidEmulatorManager().details(),
 	"android.emulator.screen": () => getAndroidEmulatorManager().screenshot(),
@@ -1805,18 +1863,40 @@ const handlers: WsHandlers = {
 		await getAndroidEmulatorManager().keyevent(params.key);
 		return { ok: true } as const;
 	},
-	"android.emulator.stream.start": () => {
-		getAndroidEmulatorManager().startStream();
+	"android.emulator.stream.start": (params) => {
+		getAndroidEmulatorManager().startStream(params?.performanceMode);
 		return { ok: true } as const;
 	},
 	"android.emulator.stream.stop": () => {
 		getAndroidEmulatorManager().stopStream();
 		return { ok: true } as const;
 	},
+	"android.emulator.performance.set": (params) =>
+		getAndroidEmulatorManager().setPerformanceMode(params.mode),
+	"android.emulator.logcat.start": async () => {
+		await getAndroidEmulatorManager().startLogcatStream();
+		return { ok: true } as const;
+	},
+	"android.emulator.logcat.stop": () => {
+		getAndroidEmulatorManager().stopLogcatStream();
+		return { ok: true } as const;
+	},
+	"android.emulator.logcat.clear": async () => {
+		await getAndroidEmulatorManager().clearLogcat();
+		return { ok: true } as const;
+	},
+	"android.emulator.reverse": async (params) => {
+		await getAndroidEmulatorManager().reversePort(params.devicePort, params.hostPort);
+		return { ok: true } as const;
+	},
+	"android.emulator.prefs.get": () => getAndroidEmulatorManager().getPreferences(),
+	"android.emulator.prefs.set": (params) => getAndroidEmulatorManager().setPreferences(params),
 	"browser.state": (params) => {
 		getWorkspace(params.workspaceId);
 		return browserSession(params.workspaceId);
 	},
+	"browser.prefs.get": () => getBrowserPreferences(),
+	"browser.prefs.set": (params) => setBrowserPreferences(params),
 	"browser.navigate": (params) => {
 		getWorkspace(params.workspaceId);
 		return navigateBrowser(params.workspaceId, params.url);
@@ -2053,6 +2133,74 @@ const handlers: WsHandlers = {
 	"git.control.stashPush": (params) => gitControlStashPush(params.workspaceId, params.message),
 	"git.control.stashPop": (params) => gitControlStashPop(params.workspaceId, params.ref),
 	"git.control.stashDrop": (params) => gitControlStashDrop(params.workspaceId, params.ref),
+	"debug.configs.list": (params) => listDebugState(params.workspaceId, params.currentFile),
+	"debug.configs.save": (params) => saveDebugConfigs(params.workspaceId, params.configs),
+	"debug.resolveAuto": (params) =>
+		resolveWorkspaceAutoDebug(params.workspaceId, params.currentFile, params.mode),
+	"debug.breakpoints.list": (params) => ({
+		breakpoints: listDebugBreakpoints(params.workspaceId),
+	}),
+	"debug.breakpoints.set": async (params) => ({
+		breakpoints: await setDebugBreakpoints(params.workspaceId, params.breakpoints),
+	}),
+	"debug.run": (params) =>
+		runWorkspaceTargets(params.workspaceId, {
+			...(params.configId !== undefined ? { configId: params.configId } : {}),
+			...(params.currentFile !== undefined ? { currentFile: params.currentFile } : {}),
+		}),
+	"debug.start": (params) =>
+		startDebugSessions(params.workspaceId, {
+			...(params.configId !== undefined ? { configId: params.configId } : {}),
+			...(params.currentFile !== undefined ? { currentFile: params.currentFile } : {}),
+		}),
+	"debug.stop": async (params) => {
+		await stopDebugSession(params.workspaceId, params.sessionId, params.stopAll);
+		return { ok: true } as const;
+	},
+	"debug.restart": async (params) => ({
+		session: await restartDebugSession(params.workspaceId, params.sessionId),
+	}),
+	"debug.continue": async (params) => {
+		await continueDebugSession(params.workspaceId, params.sessionId);
+		return { ok: true } as const;
+	},
+	"debug.pause": async (params) => {
+		await pauseDebugSession(params.workspaceId, params.sessionId);
+		return { ok: true } as const;
+	},
+	"debug.stepOver": async (params) => {
+		await stepOverDebugSession(params.workspaceId, params.sessionId);
+		return { ok: true } as const;
+	},
+	"debug.stepInto": async (params) => {
+		await stepIntoDebugSession(params.workspaceId, params.sessionId);
+		return { ok: true } as const;
+	},
+	"debug.stepOut": async (params) => {
+		await stepOutDebugSession(params.workspaceId, params.sessionId);
+		return { ok: true } as const;
+	},
+	"debug.stackTrace": async (params) => ({
+		frames: await getDebugStackTrace(params.workspaceId, params.sessionId),
+	}),
+	"debug.scopes": async (params) => ({
+		scopes: await getDebugScopes(params.workspaceId, params.frameId, params.sessionId),
+	}),
+	"debug.variables": async (params) => ({
+		variables: await getDebugVariables(
+			params.workspaceId,
+			params.variablesReference,
+			params.sessionId,
+		),
+	}),
+	"debug.evaluate": (params) =>
+		evaluateDebugExpression(
+			params.workspaceId,
+			params.expression,
+			params.frameId,
+			params.context,
+			params.sessionId,
+		),
 	"acp.client.check": (params, ctx) => acpManager(ctx).checkClient(params.clientId),
 	"acp.client.models": (params, ctx) =>
 		acpManager(ctx).listClientModels(params.workspaceId, params.clientId),
@@ -2060,6 +2208,8 @@ const handlers: WsHandlers = {
 		acpManager(ctx).authenticateClient(params.clientId, params.methodId, ctx.clientKey),
 	"acp.client.authenticate.cancel": (params, ctx) =>
 		acpManager(ctx).cancelClientAuthentication(params.clientId, ctx.clientKey),
+	"acp.client.logout": (params, ctx) =>
+		acpManager(ctx).logoutClient(params.clientId, ctx.clientKey),
 	"acp.client.authTerminal.start": (params, ctx) =>
 		acpManager(ctx).startAuthTerminal(params, ctx.clientKey),
 	"acp.client.authTerminal.cancelStart": (params, ctx) =>

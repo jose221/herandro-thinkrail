@@ -1,7 +1,10 @@
 import {
 	RiArrowGoBackLine,
+	RiDeleteBinLine,
 	RiEdit2Line,
+	RiFileCopyLine,
 	RiHome2Line,
+	RiLinksLine,
 	RiPlayLine,
 	RiRecordCircleLine,
 	RiRefreshLine,
@@ -10,6 +13,7 @@ import {
 	RiStackLine,
 	RiStopCircleLine,
 	RiStopLine,
+	RiTerminalBoxLine,
 	RiVolumeDownLine,
 	RiVolumeUpLine,
 } from "@remixicon/react";
@@ -17,6 +21,7 @@ import {
 	ANDROID_EMULATOR_CAPTURE_PROTOCOL_VERSION,
 	ANDROID_EMULATOR_PROTOCOL_VERSION,
 	ANDROID_STREAM_PROTOCOL_VERSION,
+	type AndroidDisplayMode,
 	type AndroidEmulatorDetails,
 	type AndroidEmulatorLogs,
 	type AndroidEmulatorScreenshot,
@@ -24,12 +29,17 @@ import {
 	type AndroidEmulatorStatus,
 	type AndroidFramePush,
 	type AndroidKeyEvent,
+	type AndroidLogPush,
+	type AndroidPerformanceMode,
 	type CaptureFrame,
+	TOOL_SYNC_PROTOCOL_VERSION,
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
+import { Button, IconButton } from "@thinkrail/ui/button";
+import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { cn } from "@thinkrail/ui/utils";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeChatSessionId } from "../lib/activeChatSession";
@@ -93,6 +103,25 @@ async function captureFrameFromScreenshot(shot: AndroidEmulatorScreenshot): Prom
 	};
 }
 
+const LOGCAT_LEVELS = ["ALL", "V", "D", "I", "W", "E"] as const;
+type LogcatLevel = (typeof LOGCAT_LEVELS)[number];
+
+function logLineLevel(line: string): LogcatLevel | null {
+	const match = /\s([VDIWEF])\//.exec(line);
+	const lvl = match?.[1];
+	if (lvl === "V" || lvl === "D" || lvl === "I" || lvl === "W" || lvl === "E") return lvl;
+	if (lvl === "F") return "E";
+	return null;
+}
+
+function logLineClass(line: string): string {
+	const lvl = logLineLevel(line);
+	if (lvl === "E") return "text-feedback-error";
+	if (lvl === "W") return "text-feedback-warning";
+	if (lvl === "I") return "text-series-1";
+	return "text-text-muted";
+}
+
 function readScreenPoint(
 	clientX: number,
 	clientY: number,
@@ -113,6 +142,47 @@ export function supportsAndroidEmulatorProtocol(protocolVersion: number | null):
 	return protocolVersion !== null && protocolVersion >= ANDROID_EMULATOR_PROTOCOL_VERSION;
 }
 
+const ANDROID_PREFS_STORAGE_KEY = "thinkrail:android-emulator:prefs";
+
+interface AndroidEmulatorPrefs {
+	avd?: string;
+	performanceMode?: AndroidPerformanceMode;
+	displayMode?: AndroidDisplayMode;
+	reversePort?: string;
+}
+
+function loadAndroidPrefs(): AndroidEmulatorPrefs {
+	try {
+		if (typeof localStorage === "undefined") return {};
+		const raw = localStorage.getItem(ANDROID_PREFS_STORAGE_KEY);
+		if (!raw) return {};
+		const parsed = JSON.parse(raw) as unknown;
+		if (!parsed || typeof parsed !== "object") return {};
+		const rec = parsed as Record<string, unknown>;
+		return {
+			...(typeof rec.avd === "string" ? { avd: rec.avd } : {}),
+			...(rec.performanceMode === "eco" ||
+			rec.performanceMode === "balanced" ||
+			rec.performanceMode === "performance"
+				? { performanceMode: rec.performanceMode }
+				: {}),
+			...(rec.displayMode === "embedded" || rec.displayMode === "native"
+				? { displayMode: rec.displayMode }
+				: {}),
+			...(typeof rec.reversePort === "string" ? { reversePort: rec.reversePort } : {}),
+		};
+	} catch {
+		return {};
+	}
+}
+
+function saveAndroidPrefs(prefs: AndroidEmulatorPrefs): void {
+	try {
+		if (typeof localStorage === "undefined") return;
+		localStorage.setItem(ANDROID_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+	} catch {}
+}
+
 export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
@@ -121,14 +191,52 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		protocolVersion !== null && protocolVersion >= ANDROID_EMULATOR_CAPTURE_PROTOCOL_VERSION;
 	const streamSupported =
 		protocolVersion !== null && protocolVersion >= ANDROID_STREAM_PROTOCOL_VERSION;
+	const syncSupported = protocolVersion !== null && protocolVersion >= TOOL_SYNC_PROTOCOL_VERSION;
+	const initialPrefs = useRef<AndroidEmulatorPrefs | null>(null);
+	if (initialPrefs.current === null) {
+		initialPrefs.current = loadAndroidPrefs();
+	}
 	const [status, setStatus] = useState<AndroidEmulatorStatus | null>(null);
 	const [avds, setAvds] = useState<string[]>([]);
-	const [selectedAvd, setSelectedAvd] = useState("");
+	const [selectedAvd, setSelectedAvd] = useState(() => initialPrefs.current?.avd ?? "");
 	const [details, setDetails] = useState<AndroidEmulatorDetails | null>(null);
 	const [screen, setScreen] = useState<AndroidEmulatorScreenshot | null>(null);
 	const [logs, setLogs] = useState<AndroidEmulatorLogs | null>(null);
+	const [liveLogLines, setLiveLogLines] = useState<string[]>([]);
 	const [logsSearch, setLogsSearch] = useState("");
+	const [logLevel, setLogLevel] = useState<LogcatLevel>("ALL");
+	const [autoScrollLogs, setAutoScrollLogs] = useState(true);
+	const [performanceMode, setPerformanceMode] = useState<AndroidPerformanceMode>(
+		() => initialPrefs.current?.performanceMode ?? "balanced",
+	);
+	const [displayMode, setDisplayMode] = useState<AndroidDisplayMode>(
+		() => initialPrefs.current?.displayMode ?? "embedded",
+	);
+	const [reversePortInput, setReversePortInput] = useState(
+		() => initialPrefs.current?.reversePort ?? "8081",
+	);
 	const [liveStreamActive, setLiveStreamActive] = useState(false);
+	const serverPrefsReady = useRef(false);
+
+	useEffect(() => {
+		const nextPrefs: AndroidEmulatorPrefs = {
+			...(selectedAvd ? { avd: selectedAvd } : {}),
+			performanceMode,
+			displayMode,
+			reversePort: reversePortInput,
+		};
+		saveAndroidPrefs(nextPrefs);
+		if (!syncSupported || !serverPrefsReady.current) return;
+		void getTransport()
+			.request("android.emulator.prefs.set", {
+				...(selectedAvd ? { avdName: selectedAvd } : {}),
+				performanceMode,
+				displayMode,
+				reversePort: reversePortInput,
+			})
+			.catch(() => {});
+	}, [selectedAvd, performanceMode, displayMode, reversePortInput, syncSupported]);
+	const logContainerRef = useRef<HTMLDivElement | null>(null);
 	const [annotatingFrame, setAnnotatingFrame] = useState<CaptureFrame | null>(null);
 	const [annotatingBusy, setAnnotatingBusy] = useState(false);
 	const [initialLoading, setInitialLoading] = useState(true);
@@ -149,6 +257,8 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	const [recordedMs, setRecordedMs] = useState(0);
 	const pointerStart = useRef<ScreenPoint | null>(null);
 	const suppressClick = useRef(false);
+	const keyBufferRef = useRef("");
+	const keyFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const recordingRef = useRef<{
 		startedAt: number;
 		durationMs: number;
@@ -171,33 +281,74 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			setLogs(null);
 			setInitialLoading(protocolVersion === null);
 			setRequestFailed(false);
+			serverPrefsReady.current = false;
 			return;
 		}
 		let mounted = true;
 		setInitialLoading(true);
+		serverPrefsReady.current = false;
 		void Promise.allSettled([
 			getTransport().request("android.emulator.status", {}),
 			getTransport().request("android.avds.list", {}),
-		]).then(([statusResult, avdsResult]) => {
+			...(syncSupported ? [getTransport().request("android.emulator.prefs.get", {})] : []),
+		]).then(([statusResult, avdsResult, prefsResult]) => {
 			if (!mounted) return;
 			let failed = false;
-			if (statusResult.status === "fulfilled") setStatus(statusResult.value);
-			else failed = true;
+			const serverPrefs =
+				prefsResult && prefsResult.status === "fulfilled" ? prefsResult.value : undefined;
+			if (serverPrefs) {
+				if (serverPrefs.performanceMode) setPerformanceMode(serverPrefs.performanceMode);
+				if (serverPrefs.displayMode) setDisplayMode(serverPrefs.displayMode);
+				if (serverPrefs.reversePort) setReversePortInput(serverPrefs.reversePort);
+			}
+			if (statusResult.status === "fulfilled") {
+				setStatus(statusResult.value);
+				if (statusResult.value.state !== "stopped") {
+					if (statusResult.value.performanceMode) {
+						setPerformanceMode(statusResult.value.performanceMode);
+					}
+					if (statusResult.value.displayMode) {
+						setDisplayMode(statusResult.value.displayMode);
+					}
+				}
+			} else failed = true;
 			if (avdsResult.status === "fulfilled") {
-				setAvds(avdsResult.value);
-				setSelectedAvd(
-					statusResult.status === "fulfilled"
-						? (statusResult.value.avdName ?? avdsResult.value[0] ?? "")
-						: (avdsResult.value[0] ?? ""),
-				);
+				const list = avdsResult.value;
+				setAvds(list);
+				const runningAvd =
+					statusResult.status === "fulfilled" && statusResult.value.state !== "stopped"
+						? statusResult.value.avdName
+						: undefined;
+				const savedAvd = serverPrefs?.avdName ?? initialPrefs.current?.avd;
+				const preferredAvd =
+					runningAvd ?? (savedAvd && list.includes(savedAvd) ? savedAvd : (list[0] ?? ""));
+				setSelectedAvd(preferredAvd);
 			} else if (statusResult.status !== "fulfilled" || statusResult.value.available) failed = true;
+			serverPrefsReady.current = true;
 			setRequestFailed(failed);
 			setInitialLoading(false);
 		});
 		return () => {
 			mounted = false;
 		};
-	}, [protocolVersion, supported]);
+	}, [protocolVersion, supported, syncSupported]);
+
+	useEffect(() => {
+		if (!supported || !syncSupported) return;
+		const unsubscribe = getTransport().subscribe(WS_CHANNELS.androidStatus, (data) => {
+			const nextStatus = data as AndroidEmulatorStatus;
+			if (!nextStatus || typeof nextStatus.state !== "string") return;
+			setStatus(nextStatus);
+			if (nextStatus.state !== "stopped") {
+				if (nextStatus.avdName) setSelectedAvd(nextStatus.avdName);
+				if (nextStatus.performanceMode) setPerformanceMode(nextStatus.performanceMode);
+				if (nextStatus.displayMode) setDisplayMode(nextStatus.displayMode);
+			}
+		});
+		return () => {
+			unsubscribe();
+		};
+	}, [supported, syncSupported]);
 
 	const refreshInspection = useCallback(async () => {
 		const [detailsResult, screenResult, logsResult] = await Promise.allSettled([
@@ -239,7 +390,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		});
 		const startStream = async () => {
 			try {
-				await transport.request("android.emulator.stream.start", {});
+				await transport.request("android.emulator.stream.start", { performanceMode });
 				if (!cancelled) setLiveStreamActive(true);
 			} catch {
 				if (!cancelled) setLiveStreamActive(false);
@@ -252,7 +403,28 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			setLiveStreamActive(false);
 			void transport.request("android.emulator.stream.stop", {}).catch(() => {});
 		};
-	}, [running, streamSupported]);
+	}, [running, streamSupported, performanceMode]);
+
+	useEffect(() => {
+		if (!running) {
+			setLiveLogLines([]);
+			return;
+		}
+		const transport = getTransport();
+		const unsubscribeLogs = transport.subscribe(WS_CHANNELS.androidLog, (data) => {
+			const batch = data as AndroidLogPush;
+			if (!batch || !Array.isArray(batch.lines)) return;
+			setLiveLogLines((prev) => {
+				if (batch.reset) return batch.lines.slice(-400);
+				return [...prev, ...batch.lines].slice(-400);
+			});
+		});
+		void transport.request("android.emulator.logcat.start", {}).catch(() => {});
+		return () => {
+			unsubscribeLogs();
+			void transport.request("android.emulator.logcat.stop", {}).catch(() => {});
+		};
+	}, [running]);
 
 	useEffect(() => {
 		if (!supported || (state !== "starting" && state !== "running")) return;
@@ -500,8 +672,35 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 
 	const start = () =>
 		runAction(async () => {
-			setStatus(await getTransport().request("android.emulator.start", { avdName: selectedAvd }));
+			setStatus(
+				await getTransport().request("android.emulator.start", {
+					avdName: selectedAvd,
+					performanceMode,
+					displayMode,
+				}),
+			);
 		});
+
+	const changePerformanceMode = (nextMode: AndroidPerformanceMode) => {
+		setPerformanceMode(nextMode);
+		if (!running) return;
+		void getTransport()
+			.request("android.emulator.performance.set", { mode: nextMode })
+			.then((nextStatus) => setStatus(nextStatus))
+			.catch(() => {});
+	};
+
+	const applyPortForward = () => {
+		const port = Number.parseInt(reversePortInput.trim(), 10);
+		if (!Number.isInteger(port) || port < 1 || port > 65535 || !running) return;
+		void runAction(async () => {
+			await getTransport().request("android.emulator.reverse", {
+				devicePort: port,
+				hostPort: port,
+			});
+			toast.success(t("androidEmulator.portForwardApplied", { port }));
+		});
+	};
 
 	const stop = () => {
 		clearRecordingState();
@@ -510,6 +709,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			setDetails(null);
 			setScreen(null);
 			setLogs(null);
+			setLiveLogLines([]);
 		});
 	};
 
@@ -526,6 +726,53 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		void getTransport()
 			.request("android.emulator.keyevent", { key })
 			.catch(() => setRequestFailed(true));
+	};
+
+	const flushScreenKeys = () => {
+		if (keyFlushTimerRef.current) {
+			clearTimeout(keyFlushTimerRef.current);
+			keyFlushTimerRef.current = null;
+		}
+		const text = keyBufferRef.current;
+		keyBufferRef.current = "";
+		if (!text || !running) return;
+		void getTransport()
+			.request("android.emulator.type", { text })
+			.then(async () => {
+				if (!liveStreamActive) {
+					setScreen(await getTransport().request("android.emulator.screen", {}));
+				}
+			})
+			.catch(() => setRequestFailed(true));
+	};
+
+	const handleScreenKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+		if (!running || isBusy) return;
+		if (event.ctrlKey || event.metaKey || event.altKey) return;
+		if (event.key === "Enter") {
+			event.preventDefault();
+			flushScreenKeys();
+			sendKeyevent("enter");
+			return;
+		}
+		if (event.key === "Backspace") {
+			event.preventDefault();
+			flushScreenKeys();
+			sendKeyevent("backspace");
+			return;
+		}
+		if (event.key === "Escape") {
+			event.preventDefault();
+			flushScreenKeys();
+			sendKeyevent("back");
+			return;
+		}
+		if (event.key.length === 1 && event.key !== "%") {
+			event.preventDefault();
+			keyBufferRef.current += event.key;
+			if (keyFlushTimerRef.current) clearTimeout(keyFlushTimerRef.current);
+			keyFlushTimerRef.current = setTimeout(() => flushScreenKeys(), 45);
+		}
 	};
 
 	const startAnnotate = async () => {
@@ -672,15 +919,25 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		{ label: t("androidEmulator.toX"), value: toX, onChange: setToX },
 		{ label: t("androidEmulator.toY"), value: toY, onChange: setToY },
 	];
-	const filteredLogs = useMemo(() => {
-		const text = logs?.text ?? "";
+	const filteredLogLines = useMemo(() => {
+		const source =
+			liveLogLines.length > 0
+				? liveLogLines
+				: (logs?.text ?? "").split("\n").filter((line) => line.length > 0);
 		const needle = logsSearch.trim().toLowerCase();
-		if (!needle || !text) return text;
-		return text
-			.split("\n")
-			.filter((line) => line.toLowerCase().includes(needle))
-			.join("\n");
-	}, [logs?.text, logsSearch]);
+		return source.filter((line) => {
+			if (logLevel !== "ALL" && logLineLevel(line) !== logLevel) return false;
+			if (needle && !line.toLowerCase().includes(needle)) return false;
+			return true;
+		});
+	}, [liveLogLines, logs?.text, logsSearch, logLevel]);
+
+	const filteredLogs = useMemo(() => filteredLogLines.join("\n"), [filteredLogLines]);
+
+	useEffect(() => {
+		if (!autoScrollLogs || !logContainerRef.current) return;
+		logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
+	}, [autoScrollLogs, filteredLogLines.length]);
 
 	return (
 		<div
@@ -709,7 +966,10 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						{t("androidEmulator.description")}
 					</p>
 
-					<section className="flex min-w-0 flex-col gap-8" aria-label={t("androidEmulator.title")}>
+					<section
+						className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-container-content-bg p-12"
+						aria-label={t("androidEmulator.title")}
+					>
 						<div className="flex min-w-0 flex-wrap items-center gap-8">
 							<p
 								data-testid="android-emulator-status"
@@ -753,6 +1013,84 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</span>
 							) : null}
 						</div>
+						<div className="flex min-w-0 flex-wrap items-center gap-8 rounded-sm border border-border-default bg-container-content-bg p-8">
+							<div className="flex flex-wrap items-center gap-6">
+								<span className="tr-text-metadata text-text-muted">
+									{t("androidEmulator.perfLabel")}
+								</span>
+								<div className="flex flex-wrap items-center gap-2">
+									<ToggleSegment
+										testid="android-emulator-perf-eco"
+										label={t("androidEmulator.perfEco")}
+										active={performanceMode === "eco"}
+										onClick={() => changePerformanceMode("eco")}
+									/>
+									<ToggleSegment
+										testid="android-emulator-perf-balanced"
+										label={t("androidEmulator.perfBalanced")}
+										active={performanceMode === "balanced"}
+										onClick={() => changePerformanceMode("balanced")}
+									/>
+									<ToggleSegment
+										testid="android-emulator-perf-performance"
+										label={t("androidEmulator.perfPerformance")}
+										active={performanceMode === "performance"}
+										onClick={() => changePerformanceMode("performance")}
+									/>
+								</div>
+							</div>
+							<div className="flex flex-wrap items-center gap-6">
+								<span className="tr-text-metadata text-text-muted">
+									{t("androidEmulator.displayMode")}
+								</span>
+								<div className="flex flex-wrap items-center gap-2">
+									<ToggleSegment
+										testid="android-emulator-display-embedded"
+										label={t("androidEmulator.displayEmbedded")}
+										active={displayMode === "embedded"}
+										onClick={() => {
+											if (!running) setDisplayMode("embedded");
+										}}
+									/>
+									<ToggleSegment
+										testid="android-emulator-display-native"
+										label={t("androidEmulator.displayNative")}
+										active={displayMode === "native"}
+										onClick={() => {
+											if (!running) setDisplayMode("native");
+										}}
+									/>
+								</div>
+							</div>
+							{running ? (
+								<div className="ml-auto flex flex-wrap items-center gap-4">
+									<span className="tr-text-metadata text-text-muted">
+										{t("androidEmulator.portForwardLabel")}
+									</span>
+									<input
+										type="number"
+										min={1}
+										max={65535}
+										value={reversePortInput}
+										onChange={(event) => setReversePortInput(event.currentTarget.value)}
+										aria-label={t("androidEmulator.portForwardLabel")}
+										className="h-24 w-20 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default focus-visible:focus-ring"
+									/>
+									<Button
+										type="button"
+										variant="outline"
+										size="s"
+										iconLeft={RiLinksLine}
+										disabled={isBusy}
+										onClick={applyPortForward}
+										data-testid="android-emulator-reverse-port"
+									>
+										{t("androidEmulator.portForwardButton")}
+									</Button>
+								</div>
+							) : null}
+						</div>
+
 						<div className="flex min-w-0 flex-col gap-8 sm:flex-row sm:items-end">
 							<label className="flex min-w-0 flex-1 flex-col gap-4">
 								<span className="text-text-muted tr-text-metadata">{t("androidEmulator.avd")}</span>
@@ -821,7 +1159,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						</p>
 					) : null}
 
-					<section className="flex min-w-0 flex-col gap-8">
+					<section className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default bg-container-content-bg p-12">
 						<div className="flex items-center gap-8">
 							<h3 className="flex items-center gap-8 flex-1 tr-title-compact text-text-default">
 								<span>{t("androidEmulator.screen")}</span>
@@ -1041,7 +1379,8 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 										onPointerCancel={() => {
 											pointerStart.current = null;
 										}}
-										className="flex max-h-[60vh] w-fit min-w-0 max-w-full cursor-pointer touch-none items-center justify-center border-0 bg-transparent p-0 disabled:cursor-default"
+										onKeyDown={handleScreenKeyDown}
+										className="flex max-h-[60vh] w-fit min-w-0 max-w-full cursor-pointer touch-none items-center justify-center rounded-sm border-0 bg-transparent p-0 focus-visible:focus-ring disabled:cursor-default"
 										data-testid="android-emulator-screen"
 									>
 										<img
@@ -1059,140 +1398,71 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								)}
 							</div>
 						)}
+					</section>
+
+					<section className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-container-content-bg p-12">
+						<form onSubmit={submitText} className="flex min-w-0 flex-col gap-6">
+							<label htmlFor="android-emulator-text" className="text-text-default tr-title-compact">
+								{t("androidEmulator.text")}
+							</label>
+							<div className="flex min-w-0 flex-col gap-8 sm:flex-row">
+								<input
+									id="android-emulator-text"
+									type="text"
+									autoComplete="off"
+									maxLength={2000}
+									value={text}
+									placeholder={t("androidEmulator.textPlaceholder")}
+									onChange={(event) => setText(event.currentTarget.value)}
+									disabled={!running || isBusy}
+									className={`${INPUT_CLASS} flex-1`}
+								/>
+								<Button
+									type="submit"
+									variant="outline"
+									size="m"
+									disabled={!running || isBusy || !text.trim()}
+									data-testid="android-emulator-type"
+								>
+									{t("androidEmulator.type")}
+								</Button>
+							</div>
+						</form>
 
 						<form
-							onSubmit={submitTap}
-							className="grid min-w-0 grid-cols-2 gap-8 sm:grid-cols-[1fr_1fr_auto]"
+							onSubmit={submitInstall}
+							className="flex min-w-0 flex-col gap-6 border-border-default border-t pt-12"
 						>
-							<label className="flex min-w-0 flex-col gap-4">
-								<span className="text-text-muted tr-text-metadata">
-									{t("androidEmulator.tapX")}
-								</span>
-								<input
-									type="number"
-									min="0"
-									max="100000"
-									value={tapX}
-									onChange={(event) => setTapX(event.currentTarget.value)}
-									disabled={!running || isBusy}
-									className={INPUT_CLASS}
+							<h3 className="tr-title-compact text-text-default">
+								{t("androidEmulator.installTitle")}
+							</h3>
+							<span className="text-text-muted tr-text-metadata">
+								{t("androidEmulator.apkPath")}
+							</span>
+							<div className="flex min-w-0 flex-col gap-8 sm:flex-row">
+								<AndroidApkPicker
+									workspaceId={workspaceId}
+									value={apkPath}
+									disabled={!supported || isBusy}
+									onSelect={setApkPath}
 								/>
-							</label>
-							<label className="flex min-w-0 flex-col gap-4">
-								<span className="text-text-muted tr-text-metadata">
-									{t("androidEmulator.tapY")}
-								</span>
-								<input
-									type="number"
-									min="0"
-									max="100000"
-									value={tapY}
-									onChange={(event) => setTapY(event.currentTarget.value)}
-									disabled={!running || isBusy}
-									className={INPUT_CLASS}
-								/>
-							</label>
-							<Button
-								type="submit"
-								variant="outline"
-								size="m"
-								disabled={!running || isBusy || tapX === "" || tapY === ""}
-								className="col-span-2 sm:col-span-1"
-								data-testid="android-emulator-tap"
-							>
-								{t("androidEmulator.tap")}
-							</Button>
+								<Button
+									type="submit"
+									variant="outline"
+									size="m"
+									disabled={!running || isBusy || !apkPath.trim()}
+									data-testid="android-emulator-install"
+								>
+									{t("androidEmulator.install")}
+								</Button>
+							</div>
+							<p className="break-words text-text-subtle tr-text-metadata">
+								{t("androidEmulator.apkHint")}
+							</p>
 						</form>
 					</section>
 
-					<form onSubmit={submitText} className="flex min-w-0 flex-col gap-8">
-						<label htmlFor="android-emulator-text" className="text-text-default tr-title-compact">
-							{t("androidEmulator.text")}
-						</label>
-						<div className="flex min-w-0 flex-col gap-8 sm:flex-row">
-							<input
-								id="android-emulator-text"
-								type="text"
-								autoComplete="off"
-								maxLength={2000}
-								value={text}
-								placeholder={t("androidEmulator.textPlaceholder")}
-								onChange={(event) => setText(event.currentTarget.value)}
-								disabled={!running || isBusy}
-								className={`${INPUT_CLASS} flex-1`}
-							/>
-							<Button
-								type="submit"
-								variant="outline"
-								size="m"
-								disabled={!running || isBusy || !text.trim()}
-								data-testid="android-emulator-type"
-							>
-								{t("androidEmulator.type")}
-							</Button>
-						</div>
-					</form>
-
-					<form onSubmit={submitSwipe} className="flex min-w-0 flex-col gap-8">
-						<h3 className="tr-title-compact text-text-default">{t("androidEmulator.swipe")}</h3>
-						<div className="grid min-w-0 grid-cols-2 gap-8">
-							{swipeFields.map(({ label, value, onChange }) => (
-								<label className="flex min-w-0 flex-col gap-4" key={label}>
-									<span className="text-text-muted tr-text-metadata">{label}</span>
-									<input
-										type="number"
-										min="0"
-										max="100000"
-										value={value}
-										onChange={(event) => onChange(event.currentTarget.value)}
-										disabled={!running || isBusy}
-										className={INPUT_CLASS}
-									/>
-								</label>
-							))}
-						</div>
-						<Button
-							type="submit"
-							variant="outline"
-							size="m"
-							disabled={
-								!running || isBusy || [fromX, fromY, toX, toY].some((value) => value === "")
-							}
-							className="self-start"
-							data-testid="android-emulator-swipe"
-						>
-							{t("androidEmulator.sendSwipe")}
-						</Button>
-					</form>
-
-					<form onSubmit={submitInstall} className="flex min-w-0 flex-col gap-8">
-						<h3 className="tr-title-compact text-text-default">
-							{t("androidEmulator.installTitle")}
-						</h3>
-						<span className="text-text-muted tr-text-metadata">{t("androidEmulator.apkPath")}</span>
-						<div className="flex min-w-0 flex-col gap-8 sm:flex-row">
-							<AndroidApkPicker
-								workspaceId={workspaceId}
-								value={apkPath}
-								disabled={!supported || isBusy}
-								onSelect={setApkPath}
-							/>
-							<Button
-								type="submit"
-								variant="outline"
-								size="m"
-								disabled={!running || isBusy || !apkPath.trim()}
-								data-testid="android-emulator-install"
-							>
-								{t("androidEmulator.install")}
-							</Button>
-						</div>
-						<p className="break-words text-text-subtle tr-text-metadata">
-							{t("androidEmulator.apkHint")}
-						</p>
-					</form>
-
-					<section className="flex min-w-0 flex-col gap-8">
+					<section className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default bg-container-content-bg p-12">
 						<h3 className="tr-title-compact text-text-default">{t("androidEmulator.details")}</h3>
 						{supported && detailsRows.length > 0 ? (
 							<dl className="grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-2">
@@ -1210,61 +1480,211 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						)}
 					</section>
 
-					<section className="flex min-w-0 flex-col gap-8">
-						<div className="flex flex-wrap items-center gap-8">
-							<h3 className="flex-1 tr-title-compact text-text-default">
-								{t("androidEmulator.logs")}
-							</h3>
-							<Button
-								type="button"
-								variant="ghost"
-								size="s"
-								iconLeft={RiSparklingLine}
-								disabled={!running || filteredLogs.length === 0}
-								onClick={askAiAboutLogs}
-								data-testid="android-emulator-logs-ask-ai"
+					<details className="rounded-sm border border-border-default bg-container-sidebar-bg p-12">
+						<summary className="cursor-pointer select-none tr-text-metadata text-text-muted hover:text-text-default">
+							{t("androidEmulator.advancedCoordinates")}
+						</summary>
+						<div className="mt-12 flex flex-col gap-12">
+							<form
+								onSubmit={submitTap}
+								className="grid min-w-0 grid-cols-2 items-end gap-8 sm:grid-cols-[1fr_1fr_auto]"
 							>
-								{t("androidEmulator.logsAskAi")}
-							</Button>
-							<Button
-								type="button"
-								variant="ghost"
-								size="s"
-								iconLeft={RiRefreshLine}
-								disabled={!running || isBusy}
-								onClick={() => void runAction(refreshInspection)}
-								data-testid="android-emulator-inspect"
+								<label className="flex min-w-0 flex-col gap-4">
+									<span className="text-text-muted tr-text-metadata">
+										{t("androidEmulator.tapX")}
+									</span>
+									<input
+										type="number"
+										min="0"
+										max="100000"
+										value={tapX}
+										onChange={(event) => setTapX(event.currentTarget.value)}
+										disabled={!running || isBusy}
+										className={INPUT_CLASS}
+									/>
+								</label>
+								<label className="flex min-w-0 flex-col gap-4">
+									<span className="text-text-muted tr-text-metadata">
+										{t("androidEmulator.tapY")}
+									</span>
+									<input
+										type="number"
+										min="0"
+										max="100000"
+										value={tapY}
+										onChange={(event) => setTapY(event.currentTarget.value)}
+										disabled={!running || isBusy}
+										className={INPUT_CLASS}
+									/>
+								</label>
+								<Button
+									type="submit"
+									variant="outline"
+									size="m"
+									disabled={!running || isBusy || tapX === "" || tapY === ""}
+									className="col-span-2 sm:col-span-1"
+									data-testid="android-emulator-tap"
+								>
+									{t("androidEmulator.tap")}
+								</Button>
+							</form>
+
+							<form
+								onSubmit={submitSwipe}
+								className="flex min-w-0 flex-col gap-8 border-border-default border-t pt-12"
 							>
-								{t("androidEmulator.refresh")}
-							</Button>
+								<h3 className="tr-title-compact text-text-default">{t("androidEmulator.swipe")}</h3>
+								<div className="grid min-w-0 grid-cols-2 gap-8">
+									{swipeFields.map(({ label, value, onChange }) => (
+										<label className="flex min-w-0 flex-col gap-4" key={label}>
+											<span className="text-text-muted tr-text-metadata">{label}</span>
+											<input
+												type="number"
+												min="0"
+												max="100000"
+												value={value}
+												onChange={(event) => onChange(event.currentTarget.value)}
+												disabled={!running || isBusy}
+												className={INPUT_CLASS}
+											/>
+										</label>
+									))}
+								</div>
+								<Button
+									type="submit"
+									variant="outline"
+									size="m"
+									disabled={
+										!running || isBusy || [fromX, fromY, toX, toY].some((value) => value === "")
+									}
+									className="self-start"
+									data-testid="android-emulator-swipe"
+								>
+									{t("androidEmulator.sendSwipe")}
+								</Button>
+							</form>
 						</div>
-						<input
-							value={logsSearch}
-							onChange={(event) => setLogsSearch(event.currentTarget.value)}
-							placeholder={t("androidEmulator.logsSearch")}
-							aria-label={t("androidEmulator.logsSearch")}
-							disabled={!running}
-							className={INPUT_CLASS}
-						/>
-						{supported && filteredLogs.length > 0 ? (
-							<pre className="max-h-192 min-w-0 max-w-full overflow-auto whitespace-pre-wrap break-all rounded-sm border border-border-default bg-container-content-bg p-8 tr-code-text">
-								{filteredLogs}
-							</pre>
-						) : (
-							<p className="text-text-subtle tr-text-metadata">
-								{supported && logs
-									? t("androidEmulator.logsEmpty")
-									: t("androidEmulator.screenUnavailable")}
-							</p>
-						)}
-						{supported && logs?.truncated ? (
-							<p className="text-text-subtle tr-text-metadata">
-								{t("androidEmulator.logsTruncated")}
-							</p>
-						) : null}
-					</section>
+					</details>
 				</div>
 			</div>
+
+			<section
+				data-testid="android-emulator-logcat-console"
+				className="flex h-240 shrink-0 min-w-0 flex-col overflow-hidden border-border-default border-t bg-container-sidebar-bg"
+			>
+				<div className="flex flex-wrap items-center gap-6 border-border-default border-b bg-container-header-bg px-12 py-4">
+					<div className="flex items-center gap-4">
+						<RiTerminalBoxLine className="size-14 text-text-muted" aria-hidden="true" />
+						<h3 className="tr-text-metadata text-text-default">{t("androidEmulator.logs")}</h3>
+						{running ? (
+							<span className="size-6 rounded-full bg-feedback-success" aria-hidden="true" />
+						) : null}
+						{logs?.truncated ? (
+							<span className="tr-text-metadata text-text-subtle">
+								{t("androidEmulator.logsTruncated")}
+							</span>
+						) : null}
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
+						{LOGCAT_LEVELS.map((lvl) => (
+							<ToggleSegment
+								key={lvl}
+								testid={`android-emulator-log-level-${lvl.toLowerCase()}`}
+								label={lvl === "ALL" ? t("androidEmulator.logsLevelAll") : lvl}
+								active={logLevel === lvl}
+								onClick={() => setLogLevel(lvl)}
+							/>
+						))}
+					</div>
+					<input
+						value={logsSearch}
+						onChange={(event) => setLogsSearch(event.currentTarget.value)}
+						placeholder={t("androidEmulator.logsSearch")}
+						aria-label={t("androidEmulator.logsSearch")}
+						disabled={!running}
+						className="h-24 min-w-[8rem] flex-1 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default placeholder:text-text-muted focus-visible:focus-ring"
+					/>
+					<div className="flex items-center gap-2">
+						<ToggleSegment
+							testid="android-emulator-logs-autoscroll"
+							label={t("androidEmulator.logsAutoScroll")}
+							active={autoScrollLogs}
+							onClick={() => setAutoScrollLogs((prev) => !prev)}
+						/>
+						<IconButton
+							size="s"
+							variant="ghost"
+							icon={RiFileCopyLine}
+							label={t("androidEmulator.logsCopy")}
+							tooltip={t("androidEmulator.logsCopy")}
+							disabled={filteredLogs.length === 0}
+							onClick={() => void navigator.clipboard.writeText(filteredLogs)}
+						/>
+						<IconButton
+							size="s"
+							variant="ghost"
+							icon={RiDeleteBinLine}
+							label={t("androidEmulator.logsClear")}
+							tooltip={t("androidEmulator.logsClear")}
+							disabled={!running}
+							onClick={() => {
+								setLiveLogLines([]);
+								setLogs(null);
+								void getTransport()
+									.request("android.emulator.logcat.clear", {})
+									.catch(() => {});
+							}}
+						/>
+						<Button
+							type="button"
+							variant="ghost"
+							size="s"
+							iconLeft={RiSparklingLine}
+							disabled={!running || filteredLogs.length === 0}
+							onClick={askAiAboutLogs}
+							data-testid="android-emulator-logs-ask-ai"
+						>
+							{t("androidEmulator.logsAskAi")}
+						</Button>
+						<IconButton
+							size="s"
+							variant="ghost"
+							icon={RiRefreshLine}
+							label={t("androidEmulator.refresh")}
+							tooltip={t("androidEmulator.refresh")}
+							disabled={!running || isBusy}
+							onClick={() => void runAction(refreshInspection)}
+							data-testid="android-emulator-inspect"
+						/>
+					</div>
+				</div>
+				<div
+					ref={logContainerRef}
+					className="min-h-0 flex-1 overflow-auto bg-container-terminal-bg p-8"
+				>
+					{supported && filteredLogLines.length > 0 ? (
+						<div className="flex flex-col gap-2">
+							{filteredLogLines.map((line, index) => (
+								<pre
+									key={`${index}-${line.slice(0, 24)}`}
+									className={cn(
+										"whitespace-pre-wrap break-all tr-code-text-small",
+										logLineClass(line),
+									)}
+								>
+									{line}
+								</pre>
+							))}
+						</div>
+					) : (
+						<p className="text-text-subtle tr-text-metadata">
+							{supported && (logs || running)
+								? t("androidEmulator.logsEmpty")
+								: t("androidEmulator.screenUnavailable")}
+						</p>
+					)}
+				</div>
+			</section>
 		</div>
 	);
 }

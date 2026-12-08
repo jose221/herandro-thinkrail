@@ -1,9 +1,40 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { getAndroidEmulatorManager } from "../android";
+import { publishToolReveal } from "./toolReveal";
+import { workspaceIdAt } from "./workspaceTools";
 
 const EmptySchema = Type.Object({});
-const AvdSchema = Type.Object({ avdName: Type.String({ maxLength: 128 }) });
+const PerformanceModeSchema = Type.Union([
+	Type.Literal("eco"),
+	Type.Literal("balanced"),
+	Type.Literal("performance"),
+]);
+const DisplayModeSchema = Type.Union([Type.Literal("embedded"), Type.Literal("native")]);
+const AvdSchema = Type.Object({
+	avdName: Type.Optional(
+		Type.String({
+			maxLength: 128,
+			description: "Optional AVD name. Omit to use the user's last used AVD.",
+		}),
+	),
+	performanceMode: Type.Optional(PerformanceModeSchema),
+	displayMode: Type.Optional(DisplayModeSchema),
+});
+const SetPerformanceSchema = Type.Object({
+	performanceMode: PerformanceModeSchema,
+});
+const ReversePortSchema = Type.Object({
+	port: Type.Integer({ minimum: 1, maximum: 65535 }),
+	remotePort: Type.Optional(Type.Integer({ minimum: 1, maximum: 65535 })),
+});
+const LaunchAppSchema = Type.Object({
+	packageName: Type.String({ minLength: 3, maxLength: 256 }),
+	activity: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+});
+const ListPackagesSchema = Type.Object({
+	thirdPartyOnly: Type.Optional(Type.Boolean()),
+});
 const TapSchema = Type.Object({
 	x: Type.Integer({ minimum: 0, maximum: 100_000 }),
 	y: Type.Integer({ minimum: 0, maximum: 100_000 }),
@@ -30,6 +61,7 @@ const KeyeventSchema = Type.Object({
 		Type.Literal("volume_up"),
 		Type.Literal("volume_down"),
 		Type.Literal("enter"),
+		Type.Literal("backspace"),
 	]),
 });
 
@@ -68,10 +100,16 @@ export function androidEmulatorToolsExtension(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "android_emulator_start",
 		label: "Start Android Emulator",
-		description: "Explicitly start one already-installed Android AVD in ThinkRail.",
+		description:
+			"Explicitly start an Android AVD in ThinkRail and reveal the emulator panel. Omit avdName, performanceMode, or displayMode to use the user's last saved configuration.",
 		parameters: AvdSchema,
-		async execute(_id, params) {
-			return jsonResult(await manager.start(params.avdName));
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			const status = await manager.start(params.avdName, {
+				...(params.performanceMode ? { performanceMode: params.performanceMode } : {}),
+				...(params.displayMode ? { displayMode: params.displayMode } : {}),
+			});
+			publishToolReveal({ tool: "emulator", workspaceId: workspaceIdAt(ctx.cwd) });
+			return jsonResult(status);
 		},
 	});
 	pi.registerTool({
@@ -174,6 +212,78 @@ export function androidEmulatorToolsExtension(pi: ExtensionAPI): void {
 		async execute(_id, params) {
 			await manager.keyevent(params.key);
 			return textResult(`Sent Android keyevent: ${params.key}.`);
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_set_performance",
+		label: "Set Android Emulator Performance Mode",
+		description:
+			"Switch the emulator performance profile live (eco, balanced, or performance) without restarting.",
+		parameters: SetPerformanceSchema,
+		async execute(_id, params) {
+			return jsonResult(manager.setPerformanceMode(params.performanceMode));
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_reverse",
+		label: "Reverse Forward Port to Android Emulator",
+		description:
+			"Run adb reverse tcp:<port> tcp:<remotePort> on the managed emulator so mobile/WebView apps can reach local dev servers (e.g., Metro 8081, Vite 5173).",
+		parameters: ReversePortSchema,
+		async execute(_id, params) {
+			const remotePort = params.remotePort ?? params.port;
+			await manager.reversePort(params.port, remotePort);
+			return textResult(`Forwarded emulator port tcp:${params.port} -> host tcp:${remotePort}.`);
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_clear_logs",
+		label: "Clear Android Emulator Logs",
+		description: "Clear the Android logcat buffer (adb logcat -c) on the managed emulator.",
+		parameters: EmptySchema,
+		async execute() {
+			await manager.clearLogcat();
+			return textResult("Cleared Android logcat buffer.");
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_ui_hierarchy",
+		label: "Inspect Android UI Hierarchy",
+		description:
+			"Dump the current screen's UI accessibility XML tree (uiautomator dump) with exact element text, resource-id, and bounds [x1,y1][x2,y2] for accurate tapping.",
+		parameters: EmptySchema,
+		async execute() {
+			const hierarchy = await manager.uiHierarchy();
+			return textResult(hierarchy.xml, { truncated: hierarchy.truncated });
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_current_activity",
+		label: "Current Android Foreground Activity",
+		description:
+			"Inspect the currently focused Android packageName and activity on the managed emulator.",
+		parameters: EmptySchema,
+		async execute() {
+			return jsonResult(await manager.currentActivity());
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_launch_app",
+		label: "Launch Android App",
+		description: "Launch an installed Android app by packageName (and optional activity).",
+		parameters: LaunchAppSchema,
+		async execute(_id, params) {
+			return jsonResult(await manager.launchApp(params.packageName, params.activity));
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_list_packages",
+		label: "List Android Packages",
+		description:
+			"List installed Android package names on the managed emulator (third-party apps by default).",
+		parameters: ListPackagesSchema,
+		async execute(_id, params) {
+			return jsonResult(await manager.listPackages(params.thirdPartyOnly ?? true));
 		},
 	});
 }

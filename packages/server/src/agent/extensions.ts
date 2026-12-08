@@ -43,6 +43,7 @@ import { androidEmulatorToolsExtension } from "./androidTools";
 import { artifactsGuard } from "./artifactsGuard";
 import { browserToolsExtension } from "./browserTools";
 import { continueInWorkspaceExtension } from "./continueTool";
+import { debugToolsExtension } from "./debugTools";
 import { gitControlToolsExtension } from "./gitControlTools";
 import { headlessSearchPolicy } from "./headlessSearch";
 import { httpRequestToolsExtension } from "./httpRequestTools";
@@ -609,6 +610,7 @@ export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	requestReviewExtension,
 	androidEmulatorToolsExtension,
 	browserToolsExtension,
+	debugToolsExtension,
 	httpRequestToolsExtension,
 	memoryToolsExtension,
 	gitControlToolsExtension,

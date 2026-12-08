@@ -23,5 +23,12 @@ test("registers explicit Android emulator tools only for Pi sessions", () => {
 		"android_emulator_install_apk",
 		"android_emulator_logs",
 		"android_emulator_keyevent",
+		"android_emulator_set_performance",
+		"android_emulator_reverse",
+		"android_emulator_clear_logs",
+		"android_emulator_ui_hierarchy",
+		"android_emulator_current_activity",
+		"android_emulator_launch_app",
+		"android_emulator_list_packages",
 	]);
 });

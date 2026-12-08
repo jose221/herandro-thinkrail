@@ -16,6 +16,9 @@ import type { ResourceViewProps, SurfaceReview } from "../registry";
 import { MonacoReviewZones } from "./MonacoReviewZones";
 import { decorateEditorContextMenus } from "./monacoMenuIcons";
 import {
+	applyDebugDecorations,
+	attachDebugGutter,
+	attachEditorSaveCommand,
 	createFileEditor,
 	disposeFileEditor,
 	editorFont,
@@ -60,6 +63,11 @@ export default function MonacoEditor({
 	onViewState,
 	reveal,
 	onRevealHandled,
+	editable = false,
+	onChange,
+	onSave,
+	onCursorChange,
+	debug,
 }: ResourceViewProps) {
 	const t = useT();
 	const readerKeys = useReaderKeys();
@@ -73,12 +81,22 @@ export default function MonacoEditor({
 		line: t("viewer.code.commentOnLine"),
 	};
 	const font = useSyncExternalStore(onFontsChange, editorFont);
-	const options = fileEditorOptions(t, fileLineWidth, fileLineWidthBounded, resource.path, font);
+	const options = fileEditorOptions(
+		t,
+		fileLineWidth,
+		fileLineWidthBounded,
+		resource.path,
+		font,
+		editable,
+		debug !== undefined,
+	);
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const commentingRef = useRef<ReviewCommenting | null>(null);
 	const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
 	const threadsRef = useRef<ReturnType<typeof attachReviewThreads> | null>(null);
 	const decorationsRef = useRef<string[]>([]);
+	const debugDecorationsRef = useRef<string[]>([]);
+	const syncingModelRef = useRef(false);
 	const freshMountRef = useRef(false);
 	const appliedRef = useRef({ scope, path, text, options });
 	const latestRef = useRef({
@@ -91,6 +109,10 @@ export default function MonacoEditor({
 		review,
 		onViewState,
 		readerKeys,
+		onChange,
+		onSave,
+		onCursorChange,
+		debug,
 	});
 	const [reviewZones, setReviewZones] = useState<MonacoReviewZoneState>({
 		threads: [],
@@ -108,6 +130,10 @@ export default function MonacoEditor({
 			review,
 			onViewState,
 			readerKeys,
+			onChange,
+			onSave,
+			onCursorChange,
+			debug,
 		};
 	});
 
@@ -134,10 +160,28 @@ export default function MonacoEditor({
 		commentingRef.current = commenting;
 		const reading = () => codeEditor.getRawOptions().readOnly === true;
 		const textFocus = codeEditor.onDidFocusEditorText(() => {
-			if (reading()) container.setAttribute("data-text-entry", "false");
+			container.setAttribute("data-text-entry", reading() ? "false" : "true");
 		});
 		const textBlur = codeEditor.onDidBlurEditorText(() => {
 			container.removeAttribute("data-text-entry");
+		});
+		const contentChange = codeEditor.onDidChangeModelContent(() => {
+			if (syncingModelRef.current) return;
+			const value = codeEditor.getValue();
+			appliedRef.current = { ...appliedRef.current, text: value };
+			latestRef.current.onChange?.(value);
+		});
+		const cursorChange = codeEditor.onDidChangeCursorPosition((event) => {
+			latestRef.current.onCursorChange?.({
+				line: event.position.lineNumber,
+				column: event.position.column,
+			});
+		});
+		const saveCmd = attachEditorSaveCommand(codeEditor, () => {
+			latestRef.current.onSave?.();
+		});
+		const debugGutter = attachDebugGutter(codeEditor, (line) => {
+			latestRef.current.debug?.onToggleBreakpoint(line);
 		});
 		const readingKeys = codeEditor.onKeyDown((event) => {
 			const press = event.browserEvent;
@@ -150,6 +194,10 @@ export default function MonacoEditor({
 			readCode(codeEditor, command);
 		});
 		return () => {
+			debugGutter.dispose();
+			saveCmd.dispose();
+			cursorChange.dispose();
+			contentChange.dispose();
 			readingKeys.dispose();
 			textFocus.dispose();
 			textBlur.dispose();
@@ -162,6 +210,7 @@ export default function MonacoEditor({
 			commentingRef.current = null;
 			editorRef.current = null;
 			decorationsRef.current = [];
+			debugDecorationsRef.current = [];
 			disposeFileEditor(codeEditor);
 		};
 	}, []);
@@ -175,9 +224,27 @@ export default function MonacoEditor({
 		) {
 			return;
 		}
-		syncFileModel(codeEditor, { scope, path, text }, applied.text);
-		appliedRef.current = { ...applied, scope, path, text };
+		syncingModelRef.current = true;
+		try {
+			syncFileModel(codeEditor, { scope, path, text }, applied.text);
+			appliedRef.current = { ...applied, scope, path, text };
+			syncingModelRef.current = false;
+		} catch (error) {
+			syncingModelRef.current = false;
+			throw error;
+		}
 	}, [scope, path, text]);
+
+	useLayoutEffect(() => {
+		const codeEditor = editorRef.current;
+		if (!codeEditor) return;
+		debugDecorationsRef.current = applyDebugDecorations(
+			codeEditor,
+			debugDecorationsRef.current,
+			debug?.breakpoints ?? [],
+			debug?.pausedLine,
+		);
+	}, [debug?.breakpoints, debug?.pausedLine]);
 
 	useLayoutEffect(() => {
 		commentingRef.current?.setLabels(commentLabels);

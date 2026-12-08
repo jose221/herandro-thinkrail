@@ -4,6 +4,12 @@ import type {
 	AppSurvey,
 	ChatContinuation,
 	ComposerGrowthLimit,
+	DebugAdapterAvailability,
+	DebugBreakpoint,
+	DebugConfiguration,
+	DebugEvent,
+	DebugOutputEntry,
+	DebugSessionSnapshot,
 	ExtensionCatalogEntry,
 	ExtUiRequest,
 	FontChoice,
@@ -170,6 +176,38 @@ import {
 
 export type ExtensionCatalogRead = ExtensionCatalogEntry[] | "loading" | "failed";
 
+export interface WorkspaceDebugState {
+	loaded: boolean;
+	configPath: string;
+	configs: DebugConfiguration[];
+	adapters: DebugAdapterAvailability[];
+	selectedConfigId: string;
+	resolvedAuto: DebugConfiguration | null;
+	activeSession: DebugSessionSnapshot | null;
+	sessions: DebugSessionSnapshot[];
+	selectedSessionId: string | null;
+	breakpoints: DebugBreakpoint[];
+	output: DebugOutputEntry[];
+	outputBySession: Record<string, DebugOutputEntry[]>;
+	watchExpressions: string[];
+}
+
+export const EMPTY_WORKSPACE_DEBUG_STATE: WorkspaceDebugState = {
+	loaded: false,
+	configPath: ".thinkrail/debug.json",
+	configs: [],
+	adapters: [],
+	selectedConfigId: "__auto__",
+	resolvedAuto: null,
+	activeSession: null,
+	sessions: [],
+	selectedSessionId: null,
+	breakpoints: [],
+	output: [],
+	outputBySession: {},
+	watchExpressions: [],
+};
+
 export interface FileTab {
 	kind: "file";
 	id: string;
@@ -177,6 +215,10 @@ export interface FileTab {
 	name: string;
 	path: string;
 	content: string;
+	draftContent?: string;
+	dirty?: boolean;
+	saving?: boolean;
+	diskConflict?: boolean;
 	meta?: ResourceMeta;
 	rendererId?: string;
 	viewState?: unknown;
@@ -1363,6 +1405,8 @@ interface AppState {
 	onboardingWizard: OnboardingWizardGate;
 	customLayoutPresets: LayoutPreset[];
 	toasts: Toast[];
+	debugByWorkspace: Record<string, WorkspaceDebugState>;
+	debugConfigDialogOpen: boolean;
 	setStatus: (status: ConnectionStatus) => void;
 	setOnboardingWizard: (gate: OnboardingWizardGate) => void;
 	installWelcomeSnapshot: (
@@ -1562,6 +1606,11 @@ interface AppState {
 		meta: ResourceMeta | undefined,
 		tick: number,
 	) => void;
+	setFileTabDraft: (workspaceId: string, id: string, draftContent: string) => void;
+	markFileTabSaving: (workspaceId: string, id: string, saving: boolean) => void;
+	markFileTabSaved: (workspaceId: string, id: string, content: string, meta: ResourceMeta) => void;
+	setFileTabConflict: (workspaceId: string, id: string, conflict: boolean) => void;
+	revertFileTabDraft: (workspaceId: string, id: string) => void;
 	updateDiffTabContent: (
 		workspaceId: string,
 		id: string,
@@ -1752,6 +1801,34 @@ interface AppState {
 	applyReviewChanged: (payload: ReviewChangedPayload) => void;
 	pushToast: (toast: Omit<Toast, "id">) => string;
 	dismissToast: (id: string) => void;
+	setWorkspaceDebugState: (
+		workspaceId: string,
+		payload: {
+			configs: DebugConfiguration[];
+			configPath: string;
+			adapters: DebugAdapterAvailability[];
+			activeSession: DebugSessionSnapshot | null;
+			sessions?: DebugSessionSnapshot[];
+			breakpoints: DebugBreakpoint[];
+			output: DebugOutputEntry[];
+			outputBySession?: Record<string, DebugOutputEntry[]>;
+			resolvedAuto?: DebugConfiguration | null;
+		},
+	) => void;
+	setWorkspaceDebugAuto: (workspaceId: string, resolvedAuto: DebugConfiguration | null) => void;
+	setWorkspaceDebugConfigs: (
+		workspaceId: string,
+		configs: DebugConfiguration[],
+		configPath: string,
+	) => void;
+	setWorkspaceDebugBreakpoints: (workspaceId: string, breakpoints: DebugBreakpoint[]) => void;
+	setSelectedDebugConfig: (workspaceId: string, configId: string) => void;
+	setSelectedDebugSession: (workspaceId: string, sessionId: string) => void;
+	dismissDebugSession: (workspaceId: string, sessionId: string) => void;
+	setDebugWatchExpressions: (workspaceId: string, expressions: string[]) => void;
+	clearDebugOutput: (workspaceId: string, sessionId?: string) => void;
+	applyDebugEvent: (event: DebugEvent) => void;
+	setDebugConfigDialogOpen: (open: boolean) => void;
 }
 
 function sortOpenProjects(projects: Project[]): Project[] {
@@ -2872,6 +2949,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 	onboardingDismissed: DEFAULT_CONFIG.onboardingDismissed,
 	onboardingWizard: "pending",
 	toasts: [],
+	debugByWorkspace: {},
+	debugConfigDialogOpen: false,
 	resourceSnapshots: {},
 	resourceRevision: 0,
 	mcpByWorkspace: {},
@@ -4005,16 +4084,109 @@ export const useAppStore = create<AppState>((set, get) => ({
 			return {
 				tabsByWorkspace: {
 					...s.tabsByWorkspace,
+					[workspaceId]: tabs.map((tab) => {
+						if (tab.id !== id || tab.kind !== "file") return tab;
+						const diskChanged =
+							meta?.hash !== undefined &&
+							tab.meta?.hash !== undefined &&
+							meta.hash !== tab.meta.hash;
+						if (tab.dirty) {
+							return {
+								...tab,
+								content,
+								...(meta === undefined ? {} : { meta }),
+								loadedTick: tick,
+								...(diskChanged ? { diskConflict: true } : {}),
+							};
+						}
+						return {
+							...tab,
+							content,
+							...(meta === undefined ? {} : { meta }),
+							loadedTick: tick,
+						};
+					}),
+				},
+			};
+		}),
+	setFileTabDraft: (workspaceId, id, draftContent) =>
+		set((s) => {
+			const tabs = s.tabsByWorkspace[workspaceId] ?? [];
+			if (!tabs.some((tab) => tab.id === id && tab.kind === "file")) return {};
+			return {
+				tabsByWorkspace: {
+					...s.tabsByWorkspace,
+					[workspaceId]: tabs.map((tab) => {
+						if (tab.id !== id || tab.kind !== "file") return tab;
+						const dirty = draftContent !== tab.content;
+						return {
+							...tab,
+							...(dirty ? { draftContent, dirty: true } : { dirty: false, diskConflict: false }),
+						};
+					}),
+				},
+			};
+		}),
+	markFileTabSaving: (workspaceId, id, saving) =>
+		set((s) => {
+			const tabs = s.tabsByWorkspace[workspaceId] ?? [];
+			if (!tabs.some((tab) => tab.id === id && tab.kind === "file")) return {};
+			return {
+				tabsByWorkspace: {
+					...s.tabsByWorkspace,
 					[workspaceId]: tabs.map((tab) =>
-						tab.id === id && tab.kind === "file"
-							? {
-									...tab,
-									content,
-									...(meta === undefined ? {} : { meta }),
-									loadedTick: tick,
-								}
-							: tab,
+						tab.id === id && tab.kind === "file" ? { ...tab, saving } : tab,
 					),
+				},
+			};
+		}),
+	markFileTabSaved: (workspaceId, id, content, meta) =>
+		set((s) => {
+			const tabs = s.tabsByWorkspace[workspaceId] ?? [];
+			if (!tabs.some((tab) => tab.id === id && tab.kind === "file")) return {};
+			return {
+				tabsByWorkspace: {
+					...s.tabsByWorkspace,
+					[workspaceId]: tabs.map((tab) => {
+						if (tab.id !== id || tab.kind !== "file") return tab;
+						const { draftContent: _draft, ...rest } = tab;
+						return {
+							...rest,
+							content,
+							meta,
+							dirty: false,
+							saving: false,
+							diskConflict: false,
+						};
+					}),
+				},
+			};
+		}),
+	setFileTabConflict: (workspaceId, id, diskConflict) =>
+		set((s) => {
+			const tabs = s.tabsByWorkspace[workspaceId] ?? [];
+			if (!tabs.some((tab) => tab.id === id && tab.kind === "file")) return {};
+			return {
+				tabsByWorkspace: {
+					...s.tabsByWorkspace,
+					[workspaceId]: tabs.map((tab) =>
+						tab.id === id && tab.kind === "file" ? { ...tab, diskConflict, saving: false } : tab,
+					),
+				},
+			};
+		}),
+	revertFileTabDraft: (workspaceId, id) =>
+		set((s) => {
+			const tabs = s.tabsByWorkspace[workspaceId] ?? [];
+			if (!tabs.some((tab) => tab.id === id && tab.kind === "file")) return {};
+			return {
+				tabsByWorkspace: {
+					...s.tabsByWorkspace,
+					[workspaceId]: tabs.map((tab) => {
+						if (tab.id !== id || tab.kind !== "file") return tab;
+						const { draftContent: _draft, ...rest } = tab;
+						return { ...rest, dirty: false, saving: false, diskConflict: false };
+					}),
 				},
 			};
 		}),
@@ -5501,6 +5673,227 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) =>
 			s.toasts.some((t) => t.id === id) ? { toasts: s.toasts.filter((t) => t.id !== id) } : {},
 		),
+	setWorkspaceDebugState: (workspaceId, payload) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			const selectedValid =
+				prev.selectedConfigId === "__auto__" ||
+				prev.selectedConfigId === "__current_file__" ||
+				payload.configs.some((c) => c.id === prev.selectedConfigId);
+			const nextSessions =
+				payload.sessions ?? (payload.activeSession ? [payload.activeSession] : []);
+			const nextOutputBySession =
+				payload.outputBySession ??
+				(payload.activeSession ? { [payload.activeSession.sessionId]: payload.output } : {});
+			const nextSelectedSessionId =
+				prev.selectedSessionId &&
+				nextSessions.some((item) => item.sessionId === prev.selectedSessionId)
+					? prev.selectedSessionId
+					: (payload.activeSession?.sessionId ??
+						nextSessions[nextSessions.length - 1]?.sessionId ??
+						null);
+			const selectedSession =
+				nextSessions.find((item) => item.sessionId === nextSelectedSessionId) ??
+				payload.activeSession;
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: {
+						...prev,
+						loaded: true,
+						configs: payload.configs,
+						configPath: payload.configPath,
+						adapters: payload.adapters,
+						selectedConfigId: selectedValid ? prev.selectedConfigId : "__auto__",
+						resolvedAuto:
+							payload.resolvedAuto !== undefined ? payload.resolvedAuto : prev.resolvedAuto,
+						activeSession: selectedSession ?? null,
+						sessions: nextSessions,
+						selectedSessionId: nextSelectedSessionId,
+						breakpoints: payload.breakpoints,
+						output: nextSelectedSessionId
+							? (nextOutputBySession[nextSelectedSessionId] ?? payload.output)
+							: payload.output,
+						outputBySession: nextOutputBySession,
+					},
+				},
+			};
+		}),
+	setWorkspaceDebugAuto: (workspaceId, resolvedAuto) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: { ...prev, resolvedAuto },
+				},
+			};
+		}),
+	setWorkspaceDebugConfigs: (workspaceId, configs, configPath) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			const selectedValid =
+				prev.selectedConfigId === "__auto__" ||
+				prev.selectedConfigId === "__current_file__" ||
+				configs.some((c) => c.id === prev.selectedConfigId);
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: {
+						...prev,
+						loaded: true,
+						configs,
+						configPath,
+						selectedConfigId: selectedValid ? prev.selectedConfigId : "__auto__",
+					},
+				},
+			};
+		}),
+	setWorkspaceDebugBreakpoints: (workspaceId, breakpoints) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: { ...prev, breakpoints },
+				},
+			};
+		}),
+	setSelectedDebugConfig: (workspaceId, configId) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: { ...prev, selectedConfigId: configId },
+				},
+			};
+		}),
+	setSelectedDebugSession: (workspaceId, sessionId) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			const found = prev.sessions.find((item) => item.sessionId === sessionId) ?? null;
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: {
+						...prev,
+						selectedSessionId: sessionId,
+						activeSession: found ?? prev.activeSession,
+						output: prev.outputBySession[sessionId] ?? [],
+					},
+				},
+			};
+		}),
+	dismissDebugSession: (workspaceId, sessionId) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId];
+			if (!prev) return {};
+			const remaining = prev.sessions.filter((item) => item.sessionId !== sessionId);
+			const { [sessionId]: _removed, ...restOutput } = prev.outputBySession;
+			const nextSelectedId =
+				prev.selectedSessionId === sessionId
+					? (remaining[remaining.length - 1]?.sessionId ?? null)
+					: prev.selectedSessionId;
+			const nextActive = remaining.find((item) => item.sessionId === nextSelectedId) ?? null;
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: {
+						...prev,
+						sessions: remaining,
+						selectedSessionId: nextSelectedId,
+						activeSession: nextActive,
+						output: nextSelectedId ? (restOutput[nextSelectedId] ?? []) : [],
+						outputBySession: restOutput,
+					},
+				},
+			};
+		}),
+	setDebugWatchExpressions: (workspaceId, watchExpressions) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: { ...prev, watchExpressions },
+				},
+			};
+		}),
+	clearDebugOutput: (workspaceId, sessionId) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[workspaceId];
+			if (!prev) return {};
+			const targetId = sessionId ?? prev.selectedSessionId;
+			const nextBySession = targetId ? { ...prev.outputBySession, [targetId]: [] } : {};
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[workspaceId]: {
+						...prev,
+						output: [],
+						outputBySession: nextBySession,
+					},
+				},
+			};
+		}),
+	applyDebugEvent: (event) =>
+		set((s) => {
+			const prev = s.debugByWorkspace[event.workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE;
+			let next = prev;
+			if (event.kind === "snapshot" || event.kind === "terminated") {
+				if (event.snapshot) {
+					const snap = event.snapshot;
+					const existingIdx = prev.sessions.findIndex((item) => item.sessionId === snap.sessionId);
+					const updatedSessions =
+						existingIdx >= 0
+							? prev.sessions.map((item, i) => (i === existingIdx ? snap : item))
+							: [...prev.sessions, snap].slice(-8);
+					const shouldSelect =
+						prev.selectedSessionId === null ||
+						prev.selectedSessionId === snap.sessionId ||
+						snap.status === "starting" ||
+						snap.status === "paused";
+					const nextSelectedId = shouldSelect ? snap.sessionId : prev.selectedSessionId;
+					const nextOutputBySession =
+						existingIdx < 0 && snap.status === "starting"
+							? { ...prev.outputBySession, [snap.sessionId]: [] }
+							: prev.outputBySession;
+					const nextActive =
+						updatedSessions.find((item) => item.sessionId === nextSelectedId) ?? snap;
+					next = {
+						...next,
+						sessions: updatedSessions,
+						selectedSessionId: nextSelectedId,
+						activeSession: nextActive,
+						outputBySession: nextOutputBySession,
+						output: nextSelectedId ? (nextOutputBySession[nextSelectedId] ?? []) : [],
+					};
+				}
+			} else if (event.kind === "output" && event.output) {
+				const sid = event.sessionId;
+				const currentList = prev.outputBySession[sid] ?? [];
+				const combined = [...currentList, event.output];
+				const bounded = combined.length > 1_000 ? combined.slice(-1_000) : combined;
+				const nextOutputBySession = { ...prev.outputBySession, [sid]: bounded };
+				next = {
+					...next,
+					outputBySession: nextOutputBySession,
+					...(prev.selectedSessionId === sid || prev.selectedSessionId === null
+						? { output: bounded }
+						: {}),
+				};
+			} else if (event.kind === "breakpoints" && event.breakpoints) {
+				next = { ...next, breakpoints: event.breakpoints };
+			}
+			return {
+				debugByWorkspace: {
+					...s.debugByWorkspace,
+					[event.workspaceId]: next,
+				},
+			};
+		}),
+	setDebugConfigDialogOpen: (debugConfigDialogOpen) => set({ debugConfigDialogOpen }),
 }));
 
 useAppStore.subscribe((state, previous) => {

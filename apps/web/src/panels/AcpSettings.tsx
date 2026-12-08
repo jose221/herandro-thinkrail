@@ -1,5 +1,15 @@
+import {
+	RiAddLine,
+	RiDeleteBinLine,
+	RiEditLine,
+	RiExternalLinkLine,
+	RiFileCopyLine,
+	RiLoginBoxLine,
+	RiLogoutBoxRLine,
+} from "@remixicon/react";
 import type {
 	AcpAuthMethodSummary,
+	AcpAuthStatusEvent,
 	AcpClientCheckResult,
 	AcpClientConfig,
 	AcpConfigOption,
@@ -11,22 +21,126 @@ import {
 	ACP_START_TIMEOUT_MIN_MS,
 	ACP_START_TIMEOUT_PROTOCOL_VERSION,
 	isAcpClientCatalog,
+	isAcpClientConfig,
 	isAcpStartTimeoutMs,
+	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
+import { Button, IconButton } from "@thinkrail/ui/button";
+import { Switch } from "@thinkrail/ui/switch";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { SettingsNotice } from "@/settingsKit";
 import { toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
-import { fileName } from "../lib/utils";
+import { fileName, isRecord } from "../lib/utils";
 
 const AcpAuthTerminal = lazy(() => import("./AcpAuthTerminal"));
 
+const INPUT_CLASS =
+	"h-32 w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring";
+
+interface AcpFormDraft {
+	mode: "add" | "edit";
+	originalId?: string;
+	id: string;
+	name: string;
+	command: string;
+	argsText: string;
+	enabled: boolean;
+}
+
+interface AcpLiveAuthState {
+	step?: "connecting" | "waiting-browser" | "verifying";
+	url?: string;
+	code?: string;
+}
+
+type AcpLogoutFeedback = {
+	kind: "success" | "unsupported" | "failed";
+	clientName: string;
+};
+
+const ACP_PRESETS: ReadonlyArray<{
+	labelKey: MessageKey;
+	id: string;
+	name: string;
+	command: string;
+	args: string[];
+}> = [
+	{
+		labelKey: "settings.acp.presetAntigravityCli",
+		id: "antigravity",
+		name: "Antigravity",
+		command: "agy",
+		args: ["acp"],
+	},
+	{
+		labelKey: "settings.acp.presetAntigravityAdapter",
+		id: "antigravity",
+		name: "Antigravity",
+		command: "antigravity-acp",
+		args: [],
+	},
+	{
+		labelKey: "settings.acp.presetDroid",
+		id: "droid",
+		name: "Droid",
+		command: "droid",
+		args: ["exec", "--output-format", "acp"],
+	},
+	{
+		labelKey: "settings.acp.presetCustom",
+		id: "",
+		name: "",
+		command: "",
+		args: [],
+	},
+];
+
 function catalogJson(value: unknown): string {
 	return JSON.stringify(value, null, 2);
+}
+
+function parseCatalogDraft(raw: string): { parsed: AcpClientConfig[] | null; valid: boolean } {
+	try {
+		const value: unknown = JSON.parse(raw);
+		if (isAcpClientCatalog(value)) return { parsed: value, valid: true };
+		return { parsed: null, valid: false };
+	} catch {
+		return { parsed: null, valid: false };
+	}
+}
+
+function slugifyClientId(value: string): string {
+	return value
+		.toLowerCase()
+		.replace(/[^a-z0-9._-]+/g, "-")
+		.replace(/^[^a-z0-9]+|-+$/g, "")
+		.slice(0, 64);
+}
+
+function uniqueClientId(base: string, existing: readonly AcpClientConfig[]): string {
+	const cleanBase = slugifyClientId(base) || "acp-agent";
+	const used = new Set(existing.map((c) => c.id));
+	if (!used.has(cleanBase)) return cleanBase;
+	let suffix = 2;
+	while (used.has(`${cleanBase}-${suffix}`)) suffix++;
+	return `${cleanBase}-${suffix}`;
+}
+
+function isAcpAuthStatusEvent(value: unknown): value is AcpAuthStatusEvent {
+	if (!isRecord(value) || typeof value.clientId !== "string") return false;
+	if (value.type === "status") {
+		return (
+			value.step === "connecting" || value.step === "waiting-browser" || value.step === "verifying"
+		);
+	}
+	if (value.type === "url") {
+		return typeof value.url === "string";
+	}
+	return false;
 }
 
 function checkFailureKey(client: AcpClientConfig, result: AcpClientCheckResult): MessageKey {
@@ -45,6 +159,30 @@ function checkFailureKey(client: AcpClientConfig, result: AcpClientCheckResult):
 	if (result.issue === "protocol") return "settings.acp.checkProtocolFailed";
 	if (result.issue === "timeout") return "settings.acp.checkTimeout";
 	return "settings.acp.checkFailed";
+}
+
+async function persistAcpSettings(config: {
+	acpClients: AcpClientConfig[];
+	acpStartTimeoutMs?: number;
+}): Promise<boolean> {
+	try {
+		await getTransport().request("settings.update", { config });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function requestClientLogout(
+	clientId: string,
+): Promise<"success" | "unsupported" | "failed"> {
+	try {
+		const res = await getTransport().request("acp.client.logout", { clientId });
+		if (res.ok) return "success";
+		return res.supported ? "failed" : "unsupported";
+	} catch {
+		return "failed";
+	}
 }
 
 export function AcpSettings() {
@@ -67,6 +205,7 @@ export function AcpSettings() {
 	);
 	const [saving, setSaving] = useState(false);
 	const [checkingId, setCheckingId] = useState<string | null>(null);
+	const [loggingOutId, setLoggingOutId] = useState<string | null>(null);
 	const [authenticating, setAuthenticating] = useState<{
 		clientId: string;
 		methodId: string;
@@ -77,6 +216,8 @@ export function AcpSettings() {
 		workspaceId?: string;
 	} | null>(null);
 	const [authResults, setAuthResults] = useState<Record<string, "success" | "failed">>({});
+	const [authLive, setAuthLive] = useState<Record<string, AcpLiveAuthState>>({});
+	const [logoutFeedback, setLogoutFeedback] = useState<Record<string, AcpLogoutFeedback>>({});
 	const [checkResults, setCheckResults] = useState<Record<string, AcpClientCheckResult>>({});
 	const [loadingModelsId, setLoadingModelsId] = useState<string | null>(null);
 	const [modelCatalogs, setModelCatalogs] = useState<
@@ -84,6 +225,8 @@ export function AcpSettings() {
 	>({});
 	const [modelCatalogErrors, setModelCatalogErrors] = useState<Record<string, string>>({});
 	const [saveFailed, setSaveFailed] = useState(false);
+	const [formDraft, setFormDraft] = useState<AcpFormDraft | null>(null);
+	const [formError, setFormError] = useState(false);
 
 	useEffect(() => {
 		setDraft(catalogJson(clients));
@@ -92,18 +235,32 @@ export function AcpSettings() {
 		setAuthenticating(null);
 		setAuthTerminal(null);
 		setAuthResults({});
+		setAuthLive({});
 		setModelCatalogs({});
 		setModelCatalogErrors({});
 	}, [clients, savedStartTimeoutSeconds]);
 
-	let parsed: unknown;
-	let valid = false;
-	try {
-		parsed = JSON.parse(draft);
-		valid = isAcpClientCatalog(parsed);
-	} catch {
-		valid = false;
-	}
+	useEffect(() => {
+		return getTransport().subscribe(WS_CHANNELS.acpAuthEvent, (raw) => {
+			if (!isAcpAuthStatusEvent(raw)) return;
+			setAuthLive((current) => {
+				const prev = current[raw.clientId] ?? {};
+				if (raw.type === "status") {
+					return { ...current, [raw.clientId]: { ...prev, step: raw.step } };
+				}
+				return {
+					...current,
+					[raw.clientId]: {
+						...prev,
+						url: raw.url,
+						...(raw.code ? { code: raw.code } : {}),
+					},
+				};
+			});
+		});
+	}, []);
+
+	const { parsed, valid } = parseCatalogDraft(draft);
 	const parsedStartTimeoutSeconds = /^\d+$/.test(startTimeoutDraft)
 		? Number(startTimeoutDraft)
 		: null;
@@ -113,40 +270,141 @@ export function AcpSettings() {
 	const dirty =
 		draft !== catalogJson(clients) ||
 		(canConfigureStartTimeout && startTimeoutDraft !== String(savedStartTimeoutSeconds));
+	const busy =
+		saving ||
+		checkingId !== null ||
+		loggingOutId !== null ||
+		loadingModelsId !== null ||
+		authenticating !== null ||
+		authTerminal !== null;
 
-	const save = () => {
+	const save = async () => {
 		if (
 			!valid ||
+			!parsed ||
 			(canConfigureStartTimeout && (startTimeoutInvalid || startTimeoutMs === null)) ||
 			!dirty ||
-			saving ||
-			checkingId ||
-			loadingModelsId ||
-			authenticating ||
-			authTerminal
+			busy
 		) {
 			return;
 		}
 		setSaving(true);
 		setSaveFailed(false);
-		void getTransport()
-			.request("settings.update", {
-				config: {
-					acpClients: parsed as typeof clients,
-					...(canConfigureStartTimeout && startTimeoutMs !== null
-						? { acpStartTimeoutMs: startTimeoutMs }
-						: {}),
-				},
-			})
-			.catch(() => {
-				setSaveFailed(true);
-				toast.error(t("settings.acp.saveFailed"));
-			})
-			.finally(() => setSaving(false));
+		const ok = await persistAcpSettings({
+			acpClients: parsed,
+			...(canConfigureStartTimeout && startTimeoutMs !== null
+				? { acpStartTimeoutMs: startTimeoutMs }
+				: {}),
+		});
+		setSaving(false);
+		if (!ok) {
+			setSaveFailed(true);
+			toast.error(t("settings.acp.saveFailed"));
+		}
+	};
+
+	const openAddForm = () => {
+		setFormError(false);
+		setFormDraft({
+			mode: "add",
+			id: uniqueClientId("antigravity", clients),
+			name: "Antigravity",
+			command: "agy",
+			argsText: "acp",
+			enabled: true,
+		});
+	};
+
+	const openEditForm = (client: AcpClientConfig) => {
+		setFormError(false);
+		setFormDraft({
+			mode: "edit",
+			originalId: client.id,
+			id: client.id,
+			name: client.name,
+			command: client.command,
+			argsText: client.args.join(" "),
+			enabled: client.enabled,
+		});
+	};
+
+	const applyPreset = (preset: (typeof ACP_PRESETS)[number]) => {
+		setFormError(false);
+		setFormDraft((prev) => ({
+			mode: prev?.mode ?? "add",
+			...(prev?.originalId ? { originalId: prev.originalId } : {}),
+			id: preset.id ? uniqueClientId(preset.id, clients) : "",
+			name: preset.name,
+			command: preset.command,
+			argsText: preset.args.join(" "),
+			enabled: true,
+		}));
+	};
+
+	const submitForm = async () => {
+		if (!formDraft || busy) return;
+		const args = formDraft.argsText
+			.trim()
+			.split(/\s+/)
+			.filter((part) => part.length > 0);
+		const candidate: AcpClientConfig = {
+			id: formDraft.id.trim(),
+			name: formDraft.name.trim(),
+			command: formDraft.command.trim(),
+			args,
+			enabled: formDraft.enabled,
+		};
+		const nextList =
+			formDraft.mode === "edit"
+				? clients.map((item) => (item.id === formDraft.originalId ? candidate : item))
+				: [...clients, candidate];
+		if (!isAcpClientConfig(candidate) || !isAcpClientCatalog(nextList)) {
+			setFormError(true);
+			return;
+		}
+		setFormError(false);
+		setSaving(true);
+		const ok = await persistAcpSettings({ acpClients: nextList });
+		setSaving(false);
+		if (!ok) {
+			toast.error(t("settings.acp.saveFailed"));
+			return;
+		}
+		toast.success(
+			formDraft.mode === "edit"
+				? t("settings.acp.updated", { name: candidate.name })
+				: t("settings.acp.added", { name: candidate.name }),
+		);
+		setFormDraft(null);
+	};
+
+	const deleteClient = async (client: AcpClientConfig) => {
+		if (busy) return;
+		const nextList = clients.filter((item) => item.id !== client.id);
+		setSaving(true);
+		const ok = await persistAcpSettings({ acpClients: nextList });
+		setSaving(false);
+		if (!ok) {
+			toast.error(t("settings.acp.saveFailed"));
+			return;
+		}
+		if (formDraft?.originalId === client.id) setFormDraft(null);
+		toast.success(t("settings.acp.deleted", { name: client.name }));
+	};
+
+	const toggleClientEnabled = async (client: AcpClientConfig, enabled: boolean) => {
+		if (busy) return;
+		const nextList = clients.map((item) => (item.id === client.id ? { ...item, enabled } : item));
+		setSaving(true);
+		const ok = await persistAcpSettings({ acpClients: nextList });
+		setSaving(false);
+		if (!ok) {
+			toast.error(t("settings.acp.saveFailed"));
+		}
 	};
 
 	const check = (clientId: string) => {
-		if (dirty || checkingId || loadingModelsId || authenticating || authTerminal) return;
+		if (dirty || busy) return;
 		setCheckingId(clientId);
 		setAuthResults((current) => {
 			const next = { ...current };
@@ -193,8 +451,14 @@ export function AcpSettings() {
 	);
 
 	const loginWithAgent = (clientId: string, methodId: string) => {
-		if (dirty || authenticating || authTerminal || checkingId || loadingModelsId) return;
+		if (dirty || busy) return;
 		setAuthenticating({ clientId, methodId });
+		setAuthLive((current) => ({ ...current, [clientId]: { step: "connecting" } }));
+		setLogoutFeedback((current) => {
+			const next = { ...current };
+			delete next[clientId];
+			return next;
+		});
 		setAuthResults((current) => {
 			const next = { ...current };
 			delete next[clientId];
@@ -206,6 +470,7 @@ export function AcpSettings() {
 			.then(() => {
 				succeeded = true;
 				setAuthResults((current) => ({ ...current, [clientId]: "success" }));
+				toast.success(t("settings.acp.loginSucceeded"));
 			})
 			.catch(() => setAuthResults((current) => ({ ...current, [clientId]: "failed" })))
 			.finally(() => {
@@ -222,8 +487,51 @@ export function AcpSettings() {
 			.catch(() => {});
 	};
 
+	const logoutClient = async (client: AcpClientConfig) => {
+		if (dirty || busy || !client.enabled) return;
+		setLoggingOutId(client.id);
+		setLogoutFeedback((current) => {
+			const next = { ...current };
+			delete next[client.id];
+			return next;
+		});
+		const outcome = await requestClientLogout(client.id);
+		setLoggingOutId(null);
+		setLogoutFeedback((current) => ({
+			...current,
+			[client.id]: { kind: outcome, clientName: client.name },
+		}));
+		if (outcome === "success") {
+			setAuthResults((current) => {
+				const next = { ...current };
+				delete next[client.id];
+				return next;
+			});
+			setAuthLive((current) => {
+				const next = { ...current };
+				delete next[client.id];
+				return next;
+			});
+			setModelCatalogs((current) => {
+				const next = { ...current };
+				delete next[client.id];
+				return next;
+			});
+			toast.success(t("settings.acp.logoutSucceeded", { name: client.name }));
+		} else if (outcome === "unsupported") {
+			toast.info(t("settings.acp.logoutUnsupported", { name: client.name }));
+		} else {
+			toast.error(t("settings.acp.logoutFailed"));
+		}
+	};
+
 	const showTerminalLogin = (clientId: string, methodId: string) => {
-		if (dirty || authenticating || authTerminal || checkingId || loadingModelsId) return;
+		if (dirty || busy) return;
+		setLogoutFeedback((current) => {
+			const next = { ...current };
+			delete next[clientId];
+			return next;
+		});
 		setAuthResults((current) => {
 			const next = { ...current };
 			delete next[clientId];
@@ -252,127 +560,201 @@ export function AcpSettings() {
 
 	return (
 		<section data-testid="settings-acp" className="flex min-w-0 flex-col gap-16">
-			<div className="flex flex-col gap-4">
-				<h3 className="tr-title-section text-text-default">{t("settings.acp.title")}</h3>
-				<p className="text-text-muted tr-text-metadata">{t("settings.acp.description")}</p>
-				<p className="text-text-muted tr-text-metadata">{t("settings.acp.installHint")}</p>
+			<div className="flex flex-wrap items-start justify-between gap-8">
+				<div className="flex min-w-0 flex-col gap-4">
+					<h3 className="tr-title-section text-text-default">{t("settings.acp.title")}</h3>
+					<p className="text-text-muted tr-text-metadata">{t("settings.acp.description")}</p>
+					<p className="text-text-muted tr-text-metadata">{t("settings.acp.installHint")}</p>
+				</div>
+				<Button
+					type="button"
+					variant="primary"
+					size="m"
+					iconLeft={RiAddLine}
+					disabled={busy || dirty}
+					onClick={openAddForm}
+					data-testid="acp-client-add"
+				>
+					{t("settings.acp.addClient")}
+				</Button>
 			</div>
 
 			<SettingsNotice variant="warning" testId="settings-acp-v2-warning">
 				{t("settings.acp.v2Warning")}
 			</SettingsNotice>
 
-			{canConfigureStartTimeout ? (
-				<div className="flex min-w-0 flex-col gap-4">
-					<label htmlFor="acp-start-timeout" className="tr-text-ui text-text-default">
-						{t("settings.acp.startTimeoutLabel")}
-					</label>
-					<p id="acp-start-timeout-hint" className="text-text-muted tr-text-metadata">
-						{t("settings.acp.startTimeoutHint")}
-					</p>
-					<input
-						id="acp-start-timeout"
-						type="number"
-						min={minStartTimeoutSeconds}
-						max={maxStartTimeoutSeconds}
-						step={1}
-						inputMode="numeric"
-						value={startTimeoutDraft}
-						aria-invalid={startTimeoutInvalid}
-						aria-describedby={
-							startTimeoutInvalid
-								? "acp-start-timeout-hint acp-start-timeout-error"
-								: "acp-start-timeout-hint"
-						}
-						disabled={
-							saving ||
-							checkingId !== null ||
-							loadingModelsId !== null ||
-							!!authenticating ||
-							!!authTerminal
-						}
-						onChange={(event) => {
-							setStartTimeoutDraft(event.currentTarget.value);
-							setSaveFailed(false);
-						}}
-						data-testid="acp-start-timeout-input"
-						data-settings-draft-input
-						className="h-32 w-80 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default focus:border-control-border-active focus-visible:focus-ring aria-invalid:border-feedback-error"
-					/>
-					{startTimeoutInvalid ? (
-						<p
-							id="acp-start-timeout-error"
-							role="alert"
-							className="text-feedback-error tr-text-metadata"
-						>
-							{t("settings.acp.startTimeoutInvalid", {
-								min: minStartTimeoutSeconds,
-								max: maxStartTimeoutSeconds,
-							})}
+			{formDraft ? (
+				<div
+					data-testid="acp-client-form"
+					className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-control-bg p-12"
+				>
+					<div className="flex flex-wrap items-center justify-between gap-8">
+						<span className="tr-title-compact text-text-default">
+							{formDraft.mode === "edit"
+								? t("settings.acp.editFormTitle", { name: formDraft.name || formDraft.id })
+								: t("settings.acp.addFormTitle")}
+						</span>
+						{formDraft.mode === "add" ? (
+							<div className="flex flex-wrap gap-4">
+								{ACP_PRESETS.map((preset) => (
+									<Button
+										key={preset.labelKey}
+										type="button"
+										variant="outline"
+										size="s"
+										onClick={() => applyPreset(preset)}
+									>
+										{t(preset.labelKey)}
+									</Button>
+								))}
+							</div>
+						) : null}
+					</div>
+
+					<div className="grid grid-cols-1 gap-12 sm:grid-cols-2">
+						<label className="flex min-w-0 flex-col gap-4">
+							<span className="tr-text-metadata text-text-muted">
+								{t("settings.acp.fieldName")}
+							</span>
+							<input
+								type="text"
+								value={formDraft.name}
+								onChange={(event) => {
+									const nextName = event.currentTarget.value;
+									setFormError(false);
+									setFormDraft((prev) =>
+										prev
+											? {
+													...prev,
+													name: nextName,
+													...(prev.mode === "add" && !prev.id
+														? { id: uniqueClientId(nextName, clients) }
+														: {}),
+												}
+											: null,
+									);
+								}}
+								data-testid="acp-form-name"
+								className={INPUT_CLASS}
+							/>
+						</label>
+						<label className="flex min-w-0 flex-col gap-4">
+							<span className="tr-text-metadata text-text-muted">{t("settings.acp.fieldId")}</span>
+							<input
+								type="text"
+								value={formDraft.id}
+								onChange={(event) => {
+									setFormError(false);
+									const val = event.currentTarget.value;
+									setFormDraft((prev) => (prev ? { ...prev, id: val } : null));
+								}}
+								data-testid="acp-form-id"
+								className={INPUT_CLASS}
+							/>
+						</label>
+					</div>
+
+					<div className="grid grid-cols-1 gap-12 sm:grid-cols-2">
+						<label className="flex min-w-0 flex-col gap-4">
+							<span className="tr-text-metadata text-text-muted">
+								{t("settings.acp.fieldCommand")}
+							</span>
+							<input
+								type="text"
+								value={formDraft.command}
+								onChange={(event) => {
+									setFormError(false);
+									const val = event.currentTarget.value;
+									setFormDraft((prev) => (prev ? { ...prev, command: val } : null));
+								}}
+								data-testid="acp-form-command"
+								className={INPUT_CLASS}
+							/>
+						</label>
+						<label className="flex min-w-0 flex-col gap-4">
+							<span className="tr-text-metadata text-text-muted">
+								{t("settings.acp.fieldArgs")}
+							</span>
+							<input
+								type="text"
+								value={formDraft.argsText}
+								onChange={(event) => {
+									setFormError(false);
+									const val = event.currentTarget.value;
+									setFormDraft((prev) => (prev ? { ...prev, argsText: val } : null));
+								}}
+								data-testid="acp-form-args"
+								className={INPUT_CLASS}
+							/>
+						</label>
+					</div>
+
+					<div className="flex items-center justify-between gap-8">
+						<span className="tr-text-ui text-text-default">{t("settings.acp.fieldEnabled")}</span>
+						<Switch
+							label={t("settings.acp.fieldEnabled")}
+							checked={formDraft.enabled}
+							onCheckedChange={(checked) =>
+								setFormDraft((prev) => (prev ? { ...prev, enabled: checked } : null))
+							}
+						/>
+					</div>
+
+					{formError ? (
+						<p role="alert" className="text-feedback-error tr-text-metadata">
+							{t("settings.acp.formInvalid")}
 						</p>
 					) : null}
+
+					<div className="flex justify-end gap-8">
+						<Button
+							type="button"
+							variant="ghost"
+							size="m"
+							onClick={() => setFormDraft(null)}
+							disabled={saving}
+						>
+							{t("common.cancel")}
+						</Button>
+						<Button
+							type="button"
+							variant="primary"
+							size="m"
+							disabled={saving}
+							onClick={() => void submitForm()}
+							data-testid="acp-form-submit"
+						>
+							{saving ? t("settings.acp.saving") : t("common.save")}
+						</Button>
+					</div>
 				</div>
 			) : null}
-
-			<div className="flex min-w-0 flex-col gap-8">
-				<label htmlFor="acp-clients-json" className="tr-text-ui text-text-default">
-					{t("settings.acp.jsonLabel")}
-				</label>
-				<p id="acp-clients-json-hint" className="text-text-muted tr-text-metadata">
-					{t("settings.acp.jsonHint")}
-				</p>
-				<SettingsNotice variant="warning" testId="settings-acp-args-security">
-					{t("settings.acp.argsSecurityHint")}
-				</SettingsNotice>
-				<Textarea
-					id="acp-clients-json"
-					data-testid="acp-clients-json"
-					data-settings-draft-input
-					aria-describedby="acp-clients-json-hint"
-					aria-invalid={!valid}
-					rows={8}
-					value={draft}
-					spellCheck={false}
-					disabled={
-						saving ||
-						checkingId !== null ||
-						loadingModelsId !== null ||
-						!!authenticating ||
-						!!authTerminal
-					}
-					onChange={(event) => {
-						setDraft(event.currentTarget.value);
-						setSaveFailed(false);
-					}}
-					className="min-h-128 w-full min-w-0 resize-y px-8 py-8 tr-code-text"
-				/>
-				{!valid ? (
-					<p role="alert" className="text-feedback-error tr-text-metadata">
-						{t("settings.acp.invalidJson")}
-					</p>
-				) : null}
-				{saveFailed ? (
-					<p role="alert" className="text-feedback-error tr-text-metadata">
-						{t("settings.acp.saveFailed")}
-					</p>
-				) : null}
-			</div>
 
 			<ul className="flex min-w-0 flex-col gap-8">
 				{clients.map((client) => {
 					const result = checkResults[client.id];
 					const authMethods: AcpAuthMethodSummary[] = result?.authMethods ?? [];
 					const clientModelCatalog = modelCatalogs[client.id];
+					const liveAuth = authLive[client.id];
+					const logoutState = logoutFeedback[client.id];
+					const isAuthenticatingThis = authenticating?.clientId === client.id;
 					return (
 						<li
 							key={client.id}
 							data-testid={`acp-client-${client.id}`}
 							className="grid min-w-0 grid-cols-1 gap-12 rounded-sm border border-border-default bg-control-bg px-12 py-12 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
 						>
-							<div className="flex min-w-0 flex-col gap-2">
-								<span className="break-words tr-title-compact text-text-default">
-									{client.name}
-								</span>
+							<div className="flex min-w-0 flex-col gap-4">
+								<div className="flex flex-wrap items-center gap-8">
+									<span className="break-words tr-title-compact text-text-default">
+										{client.name}
+									</span>
+									{!client.enabled ? (
+										<span className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted">
+											{t("settings.acp.disabledBadge")}
+										</span>
+									) : null}
+								</div>
 								<code className="break-all tr-code-text text-text-muted">
 									{[client.command, ...client.args].join(" ")}
 								</code>
@@ -389,6 +771,25 @@ export function AcpSettings() {
 											? t("settings.acp.checkSuccess")
 											: t(checkFailureKey(client, result))}
 									</span>
+								) : null}
+								{logoutState ? (
+									<p
+										role={logoutState.kind === "failed" ? "alert" : "status"}
+										data-testid={`acp-client-logout-result-${client.id}`}
+										className={
+											logoutState.kind === "success"
+												? "text-feedback-success tr-text-metadata"
+												: logoutState.kind === "unsupported"
+													? "text-feedback-warning tr-text-metadata"
+													: "text-feedback-error tr-text-metadata"
+										}
+									>
+										{logoutState.kind === "success"
+											? t("settings.acp.logoutSucceeded", { name: logoutState.clientName })
+											: logoutState.kind === "unsupported"
+												? t("settings.acp.logoutUnsupported", { name: logoutState.clientName })
+												: t("settings.acp.logoutFailed")}
+									</p>
 								) : null}
 								{canLoginInline && result?.available && result.authMethods ? (
 									<div
@@ -423,14 +824,7 @@ export function AcpSettings() {
 															type="button"
 															variant="outline"
 															size="m"
-															disabled={
-																dirty ||
-																!client.enabled ||
-																checkingId !== null ||
-																loadingModelsId !== null ||
-																authenticating !== null ||
-																authTerminal !== null
-															}
+															disabled={dirty || !client.enabled || busy}
 															onClick={() =>
 																method.type === "terminal"
 																	? showTerminalLogin(client.id, method.id)
@@ -446,20 +840,95 @@ export function AcpSettings() {
 												))}
 											</ul>
 										)}
-										{authenticating?.clientId === client.id ? (
-											<div className="flex flex-wrap items-center justify-between gap-4">
-												<p role="status" className="tr-text-metadata text-text-muted">
-													{t("settings.acp.loginWorking")}
-												</p>
-												<Button
-													type="button"
-													variant="outline"
-													size="s"
-													onClick={cancelAgentLogin}
-													data-testid={`acp-client-auth-cancel-${client.id}`}
-												>
-													{t("settings.acp.cancelLogin")}
-												</Button>
+										{isAuthenticatingThis ? (
+											<div className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default bg-container-content-bg p-8">
+												<div className="flex flex-wrap items-center justify-between gap-4">
+													<p role="status" className="tr-text-metadata text-text-default">
+														{liveAuth?.step === "connecting"
+															? t("settings.acp.authWaitingConnecting")
+															: liveAuth?.step === "waiting-browser"
+																? t("settings.acp.authWaitingBrowser")
+																: t("settings.acp.loginWorking")}
+													</p>
+													<Button
+														type="button"
+														variant="outline"
+														size="s"
+														onClick={cancelAgentLogin}
+														data-testid={`acp-client-auth-cancel-${client.id}`}
+													>
+														{t("settings.acp.cancelLogin")}
+													</Button>
+												</div>
+												{liveAuth?.url ? (
+													<div
+														data-testid={`acp-client-auth-url-${client.id}`}
+														className="flex min-w-0 flex-col gap-6 border-border-default border-t pt-8"
+													>
+														<span className="tr-text-metadata text-text-muted">
+															{t("settings.acp.authUrlHint")}
+														</span>
+														<a
+															href={liveAuth.url}
+															target="_blank"
+															rel="noopener noreferrer"
+															className="break-all tr-code-text-small text-primary underline"
+														>
+															{liveAuth.url}
+														</a>
+														{liveAuth.code ? (
+															<div className="flex flex-wrap items-center gap-6">
+																<span className="tr-text-metadata text-text-muted">
+																	{t("settings.acp.authCodeLabel")}
+																</span>
+																<code className="rounded-sm border border-border-default bg-control-bg px-8 py-2 tr-code-text text-text-default">
+																	{liveAuth.code}
+																</code>
+																<Button
+																	type="button"
+																	size="s"
+																	variant="outline"
+																	iconLeft={RiFileCopyLine}
+																	onClick={() => {
+																		void navigator.clipboard.writeText(liveAuth.code ?? "");
+																		toast.success(t("settings.acp.codeCopied"));
+																	}}
+																>
+																	{t("settings.acp.authCopyCode")}
+																</Button>
+															</div>
+														) : null}
+														<div className="flex flex-wrap items-center gap-6">
+															<Button
+																type="button"
+																size="s"
+																variant="primary"
+																iconLeft={RiExternalLinkLine}
+																onClick={() =>
+																	window.open(liveAuth.url, "_blank", "noopener,noreferrer")
+																}
+															>
+																{t("settings.acp.authOpenUrl")}
+															</Button>
+															<Button
+																type="button"
+																size="s"
+																variant="outline"
+																iconLeft={RiFileCopyLine}
+																onClick={() => {
+																	void navigator.clipboard.writeText(liveAuth.url ?? "");
+																	toast.success(t("settings.acp.urlCopied"));
+																}}
+															>
+																{t("settings.acp.authCopyUrl")}
+															</Button>
+														</div>
+													</div>
+												) : liveAuth?.step === "waiting-browser" ? (
+													<p className="tr-text-metadata text-text-muted">
+														{t("settings.acp.authWaitingNoUrlHint")}
+													</p>
+												) : null}
 											</div>
 										) : null}
 										{authTerminal?.clientId === client.id ? (
@@ -557,56 +1026,57 @@ export function AcpSettings() {
 									</div>
 								) : null}
 							</div>
-							<div className="flex flex-wrap gap-4 sm:shrink-0">
+							<div className="flex flex-wrap items-center gap-4 sm:shrink-0">
+								<Switch
+									label={t("settings.acp.fieldEnabled")}
+									checked={client.enabled}
+									disabled={busy || dirty}
+									onCheckedChange={(checked) => void toggleClientEnabled(client, checked)}
+								/>
 								<Button
 									type="button"
 									variant="outline"
 									size="m"
-									disabled={
-										dirty ||
-										checkingId !== null ||
-										loadingModelsId !== null ||
-										authenticating !== null ||
-										authTerminal !== null
-									}
+									disabled={dirty || busy}
 									onClick={() => void check(client.id)}
 									data-testid={`acp-client-check-${client.id}`}
 								>
 									{checkingId === client.id ? t("settings.acp.checking") : t("settings.acp.check")}
 								</Button>
 								{canLoginInline ? (
-									<Button
-										type="button"
-										variant="outline"
-										size="m"
-										disabled={
-											dirty ||
-											!client.enabled ||
-											checkingId !== null ||
-											loadingModelsId !== null ||
-											authenticating !== null ||
-											authTerminal !== null
-										}
-										onClick={() => void check(client.id)}
-										data-testid={`acp-client-login-${client.id}`}
-									>
-										{t("settings.acp.login")}
-									</Button>
+									<>
+										<Button
+											type="button"
+											variant="outline"
+											size="m"
+											iconLeft={RiLoginBoxLine}
+											disabled={dirty || !client.enabled || busy}
+											onClick={() => void check(client.id)}
+											data-testid={`acp-client-login-${client.id}`}
+										>
+											{t("settings.acp.login")}
+										</Button>
+										<Button
+											type="button"
+											variant="outline"
+											size="m"
+											iconLeft={RiLogoutBoxRLine}
+											disabled={dirty || !client.enabled || busy}
+											onClick={() => void logoutClient(client)}
+											data-testid={`acp-client-logout-${client.id}`}
+										>
+											{loggingOutId === client.id
+												? t("settings.acp.loggingOut")
+												: t("settings.acp.logout")}
+										</Button>
+									</>
 								) : null}
 								{canListModels ? (
 									<Button
 										type="button"
 										variant="outline"
 										size="m"
-										disabled={
-											dirty ||
-											checkingId !== null ||
-											loadingModelsId !== null ||
-											authenticating !== null ||
-											authTerminal !== null ||
-											!activeWorkspaceId ||
-											!client.enabled
-										}
+										disabled={dirty || busy || !activeWorkspaceId || !client.enabled}
 										onClick={() => void listModels(client.id)}
 										data-testid={`acp-client-models-button-${client.id}`}
 									>
@@ -615,11 +1085,116 @@ export function AcpSettings() {
 											: t("settings.acp.models")}
 									</Button>
 								) : null}
+								<IconButton
+									size="m"
+									variant="ghost"
+									icon={RiEditLine}
+									label={t("settings.acp.editClient")}
+									tooltip={t("settings.acp.editClient")}
+									disabled={dirty || busy}
+									onClick={() => openEditForm(client)}
+									data-testid={`acp-client-edit-${client.id}`}
+								/>
+								<IconButton
+									size="m"
+									variant="destructive"
+									icon={RiDeleteBinLine}
+									label={t("settings.acp.deleteClient")}
+									tooltip={t("settings.acp.deleteClient")}
+									disabled={dirty || busy}
+									onClick={() => void deleteClient(client)}
+									data-testid={`acp-client-delete-${client.id}`}
+								/>
 							</div>
 						</li>
 					);
 				})}
 			</ul>
+
+			{canConfigureStartTimeout ? (
+				<div className="flex min-w-0 flex-col gap-4">
+					<label htmlFor="acp-start-timeout" className="tr-text-ui text-text-default">
+						{t("settings.acp.startTimeoutLabel")}
+					</label>
+					<p id="acp-start-timeout-hint" className="text-text-muted tr-text-metadata">
+						{t("settings.acp.startTimeoutHint")}
+					</p>
+					<input
+						id="acp-start-timeout"
+						type="number"
+						min={minStartTimeoutSeconds}
+						max={maxStartTimeoutSeconds}
+						step={1}
+						inputMode="numeric"
+						value={startTimeoutDraft}
+						aria-invalid={startTimeoutInvalid}
+						aria-describedby={
+							startTimeoutInvalid
+								? "acp-start-timeout-hint acp-start-timeout-error"
+								: "acp-start-timeout-hint"
+						}
+						disabled={busy}
+						onChange={(event) => {
+							setStartTimeoutDraft(event.currentTarget.value);
+							setSaveFailed(false);
+						}}
+						data-testid="acp-start-timeout-input"
+						data-settings-draft-input
+						className="h-32 w-80 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default focus:border-control-border-active focus-visible:focus-ring aria-invalid:border-feedback-error"
+					/>
+					{startTimeoutInvalid ? (
+						<p
+							id="acp-start-timeout-error"
+							role="alert"
+							className="text-feedback-error tr-text-metadata"
+						>
+							{t("settings.acp.startTimeoutInvalid", {
+								min: minStartTimeoutSeconds,
+								max: maxStartTimeoutSeconds,
+							})}
+						</p>
+					) : null}
+				</div>
+			) : null}
+
+			<div className="flex min-w-0 flex-col gap-8">
+				<label htmlFor="acp-clients-json" className="tr-text-ui text-text-default">
+					{t("settings.acp.jsonLabel")}
+				</label>
+				<p id="acp-clients-json-hint" className="text-text-muted tr-text-metadata">
+					{t("settings.acp.jsonHint")}
+				</p>
+				<SettingsNotice variant="warning" testId="settings-acp-args-security">
+					{t("settings.acp.argsSecurityHint")}
+				</SettingsNotice>
+				<Textarea
+					id="acp-clients-json"
+					data-testid="acp-clients-json"
+					data-settings-draft-input
+					aria-describedby="acp-clients-json-hint"
+					aria-invalid={!valid}
+					rows={8}
+					value={draft}
+					spellCheck={false}
+					disabled={busy}
+					onChange={(event) => {
+						setDraft(event.currentTarget.value);
+						setSaveFailed(false);
+					}}
+					className="min-h-128 w-full min-w-0 resize-y px-8 py-8 tr-code-text"
+				/>
+				{!valid ? (
+					<p role="alert" className="text-feedback-error tr-text-metadata">
+						{t("settings.acp.invalidJson")}
+					</p>
+				) : null}
+				{saveFailed ? (
+					<p role="alert" className="text-feedback-error tr-text-metadata">
+						{t("settings.acp.saveFailed")}
+					</p>
+				) : null}
+			</div>
+
 			<p className="text-text-muted tr-text-metadata">{t("settings.acp.modelCatalogHint")}</p>
 
 			<div className="flex justify-end">
@@ -627,16 +1202,7 @@ export function AcpSettings() {
 					type="button"
 					variant="primary"
 					size="m"
-					disabled={
-						!valid ||
-						startTimeoutInvalid ||
-						!dirty ||
-						saving ||
-						checkingId !== null ||
-						loadingModelsId !== null ||
-						authenticating !== null ||
-						authTerminal !== null
-					}
+					disabled={!valid || startTimeoutInvalid || !dirty || busy}
 					onClick={() => void save()}
 					data-testid="acp-clients-save"
 				>

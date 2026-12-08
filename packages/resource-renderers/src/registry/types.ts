@@ -65,6 +65,19 @@ export interface ResourceReveal {
 	tick: number;
 }
 
+export interface ResourceDebugBreakpoint {
+	line: number;
+	enabled: boolean;
+	verified?: boolean;
+	condition?: string;
+}
+
+export interface ResourceDebugOverlay {
+	breakpoints: readonly ResourceDebugBreakpoint[];
+	pausedLine?: number | null;
+	onToggleBreakpoint(line: number): void;
+}
+
 export interface ResourceViewProps {
 	resource: ResourceDescriptor;
 	content: ResourceContent;
@@ -74,6 +87,11 @@ export interface ResourceViewProps {
 	onViewState?(state: unknown): void;
 	reveal?: ResourceReveal;
 	onRevealHandled?(tick: number): void;
+	editable?: boolean;
+	onChange?(value: string): void;
+	onSave?(): void;
+	onCursorChange?(position: { line: number; column: number }): void;
+	debug?: ResourceDebugOverlay;
 }
 
 export interface HunkActions {

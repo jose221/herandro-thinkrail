@@ -17,6 +17,8 @@ export type {
 	HunkTriage,
 	ResourceAnchorCapability,
 	ResourceContent,
+	ResourceDebugBreakpoint,
+	ResourceDebugOverlay,
 	ResourceDescriptor,
 	ResourceDiffProps,
 	ResourceEnvironment,

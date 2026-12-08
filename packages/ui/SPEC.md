@@ -16,7 +16,7 @@ feature state, theme selection, and token generation stay with the app.
 ## Boundary
 
 Primitives expose per-file `@thinkrail/ui/<primitive>` subpaths, not a root component barrel; this keeps
-lazy chunks independent and preserves the shadcn convention. `./utils` exposes `cn`; `./keyboard` exposes
+lazy chunks independent and preserves the shadcn convention. `./file-icon` exposes `FileTypeIcon` and `resolveFileIcon` for file-type icons tinted with published semantic tokens (never raw hex). `./utils` exposes `cn`; `./keyboard` exposes
 `isImeComposing`, `yieldEscapeToIme`, the platform modifier (`isApplePlatform`, `hasPlatformModifier`:
 Cmd on Apple, Ctrl elsewhere — shared so the app's shortcuts and an extension's card read one definition)
 and the pure chord primitives: `chordPressed(chord, event, platform, { ignoreShift })` (physical `code`

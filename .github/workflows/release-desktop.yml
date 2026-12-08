@@ -1,0 +1,130 @@
+name: Release Desktop & CLI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "apps/website/**"
+      - ".github/workflows/sync-upstream.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop
+  cancel-in-progress: false
+
+jobs:
+  bump-version:
+    name: Bump patch version & tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Bump patch version
+        id: bump
+        run: |
+          LAST_MSG=$(git log -1 --pretty=%B)
+          CURRENT=$(bun -e 'import { version } from "./packages/shared/src/version.ts"; console.log(version);')
+          if echo "$LAST_MSG" | grep -q "^chore(release): v"; then
+            VERSION="$CURRENT"
+          else
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
+            VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+            bun -e "
+              import { readFileSync, writeFileSync } from 'node:fs';
+              const p = 'packages/shared/src/version.ts';
+              const next = readFileSync(p, 'utf8').replace(/version = \"[^\"]+\"/, 'version = \"$VERSION\"');
+              writeFileSync(p, next);
+            "
+            git config user.name "herandro-release-bot"
+            git config user.email "release-bot@herandro.com.mx"
+            git add packages/shared/src/version.ts
+            git commit -m "chore(release): v${VERSION} [skip ci]"
+            git push origin main
+          fi
+          TAG="v${VERSION}"
+          git tag -f "$TAG"
+          git push origin "$TAG" --force
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  build-desktop:
+    name: Build (${{ matrix.label }})
+    needs: bump-version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macos-arm64
+            os: macos-latest
+            artifact_alias: thinkrail-desktop-darwin-arm64.dmg
+          - label: linux-x64
+            os: ubuntu-24.04
+            artifact_alias: thinkrail-desktop-linux-x64.tar.gz
+          - label: windows-x64
+            os: windows-latest
+            artifact_alias: thinkrail-desktop-windows-x64.zip
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bump-version.outputs.tag }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prepare Electrobun
+        shell: bash
+        run: bash .github/scripts/prepare-electrobun.sh
+
+      - name: Build web & desktop package
+        run: |
+          bun run build:web
+          bun run desktop:package:stable
+
+      - name: Stage release assets
+        shell: bash
+        run: |
+          mkdir -p dist-release
+          cp -r apps/desktop/artifacts/* dist-release/ || true
+          if [ "${{ matrix.label }}" = "macos-arm64" ] && [ -f apps/desktop/artifacts/macos-arm64-ThinkRail.dmg ]; then
+            cp apps/desktop/artifacts/macos-arm64-ThinkRail.dmg "dist-release/${{ matrix.artifact_alias }}"
+          fi
+          if [ "${{ matrix.label }}" = "linux-x64" ]; then
+            FOUND=$(ls apps/desktop/artifacts/*.tar.gz 2>/dev/null | head -n 1 || true)
+            if [ -n "$FOUND" ]; then cp "$FOUND" "dist-release/${{ matrix.artifact_alias }}"; fi
+          fi
+          if [ "${{ matrix.label }}" = "windows-x64" ]; then
+            FOUND=$(ls apps/desktop/artifacts/*.zip 2>/dev/null | head -n 1 || true)
+            if [ -n "$FOUND" ]; then cp "$FOUND" "dist-release/${{ matrix.artifact_alias }}"; fi
+          fi
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "${{ needs.bump-version.outputs.tag }}" >/dev/null 2>&1 || \
+            gh release create "${{ needs.bump-version.outputs.tag }}" --title "Herandro ThinkRail ${{ needs.bump-version.outputs.tag }}" --notes "Automated release ${{ needs.bump-version.outputs.tag }}"
+          gh release upload "${{ needs.bump-version.outputs.tag }}" dist-release/* --clobber

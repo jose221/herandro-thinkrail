@@ -30,6 +30,7 @@ export {
 } from "./cdp";
 export { fetchPageSnapshot } from "./page";
 export { listDevServerPorts } from "./ports";
+export { getBrowserPreferences, setBrowserPreferences } from "./prefs";
 export {
 	activeBrowserUrl,
 	browserSession,

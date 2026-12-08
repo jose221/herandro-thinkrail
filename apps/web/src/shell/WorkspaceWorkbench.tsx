@@ -8,6 +8,14 @@ import { ACP_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { t, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@thinkrail/ui/dialog";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import {
 	Fragment,
@@ -44,10 +52,11 @@ import {
 import { AndroidEmulatorPane } from "../panels/AndroidEmulatorPane";
 import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { BrowserPane } from "../panels/BrowserPane";
+import { DebugPane } from "../panels/DebugPane";
 import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
-import { revealInFileManager } from "../panels/fileTreeActions";
+import { revealInFileManager, saveFileTab } from "../panels/fileTreeActions";
 import { GitPane } from "../panels/GitPane";
 import { MemoryPane } from "../panels/MemoryPane";
 import { startChatInTab } from "../panels/openChat";
@@ -410,6 +419,24 @@ function suggestionShortcuts(keybindings: ResolvedKeybindings): SuggestionShortc
 	}));
 }
 
+function FileTabDirtyDot({ workspaceId, tabId }: { workspaceId: string; tabId: string }) {
+	const dirty = useAppStore((s) =>
+		Boolean(
+			s.tabsByWorkspace[workspaceId]?.some(
+				(candidate) => candidate.kind === "file" && candidate.id === tabId && candidate.dirty,
+			),
+		),
+	);
+	if (!dirty) return null;
+	return (
+		<span
+			aria-hidden="true"
+			data-testid="file-tab-dirty-dot"
+			className="m-4 block size-6 rounded-full bg-feedback-warning"
+		/>
+	);
+}
+
 export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
 	const reveal = useFileManagerReveal();
@@ -449,6 +476,11 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	}, [editorTabs]);
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
 	const deletedSessions = useAppStore((state) => state.deletedSessionsByWorkspace[workspaceId]);
+	const [pendingDirtyClose, setPendingDirtyClose] = useState<{
+		tabId: string;
+		name: string;
+		proceed: () => void;
+	} | null>(null);
 	const terminalClose = useTerminalClose();
 	const isChat = workspace != null && isChatWorkspace(workspace);
 	const chatTitle = useAppStore((state) =>
@@ -871,6 +903,11 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			requests: <RequestsPane key={workspaceId} workspaceId={workspaceId} />,
 			memory: <MemoryPane key={workspaceId} workspaceId={workspaceId} />,
 			git: <GitPane key={workspaceId} workspaceId={workspaceId} />,
+			debug: isChat ? (
+				<ChatUnavailable />
+			) : (
+				<DebugPane key={workspaceId} workspaceId={workspaceId} />
+			),
 		};
 		for (const tool of Object.keys(bodies) as LayoutToolId[]) {
 			bodies[tool] = (
@@ -939,7 +976,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			}
 			if (tab.kind !== "file" && tab.kind !== "diff") return null;
 			const flag = reviewFlagForPaths(reviewFlagByPath, tabReviewPaths(tab));
-			return flag ? (
+			const flagNode = flag ? (
 				<span
 					data-testid="review-tab-flag"
 					data-flag={flag}
@@ -952,6 +989,15 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					{t("shell.workbench.reviewFlag")}
 				</span>
 			) : null;
+			if (tab.kind === "file") {
+				return (
+					<>
+						<FileTabDirtyDot workspaceId={workspaceId} tabId={tab.id} />
+						{flagNode}
+					</>
+				);
+			}
+			return flagNode;
 		},
 		[artifactsUnseen, reviewDraftCount, reviewFlagByPath, t, workspaceId],
 	);
@@ -1144,33 +1190,48 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						else close();
 						return;
 					}
-					const prepared = prepare();
-					const closedIdentity = layoutResourceIdentity(tab);
-					void commitWorkspaceLayout(
-						workspaceId,
-						prepared.document,
-						document ? { baseDocument: document } : {},
-					)
-						.then(() => {
-							const state = useAppStore.getState();
-							const current = state.layoutDocumentsByWorkspace[workspaceId];
-							if (
-								current &&
-								collectAllGroups(current)
-									.flatMap((group) => group.tabs)
-									.some((candidate) => layoutResourceIdentity(candidate) === closedIdentity)
-							) {
-								return;
-							}
-							const currentAttention = state.layoutAttentionByWorkspace[workspaceId];
-							prepared.onAccepted(
-								current && currentAttention
-									? { document: current, attention: currentAttention }
-									: undefined,
+					const finishClose = () => {
+						const latest = useAppStore.getState().layoutDocumentsByWorkspace[workspaceId];
+						const prepared = prepare(latest);
+						const closedIdentity = layoutResourceIdentity(tab);
+						void commitWorkspaceLayout(
+							workspaceId,
+							prepared.document,
+							latest ? { baseDocument: latest } : {},
+						)
+							.then(() => {
+								const state = useAppStore.getState();
+								const current = state.layoutDocumentsByWorkspace[workspaceId];
+								if (
+									current &&
+									collectAllGroups(current)
+										.flatMap((group) => group.tabs)
+										.some((candidate) => layoutResourceIdentity(candidate) === closedIdentity)
+								) {
+									return;
+								}
+								const currentAttention = state.layoutAttentionByWorkspace[workspaceId];
+								prepared.onAccepted(
+									current && currentAttention
+										? { document: current, attention: currentAttention }
+										: undefined,
+								);
+								releaseClosedTab(workspaceId, tab);
+							})
+							.catch(() => {});
+					};
+					if (tab.kind === "file") {
+						const fileTab = useAppStore
+							.getState()
+							.tabsByWorkspace[workspaceId]?.find(
+								(candidate) => candidate.kind === "file" && candidate.id === tab.id,
 							);
-							releaseClosedTab(workspaceId, tab);
-						})
-						.catch(() => {});
+						if (fileTab?.kind === "file" && fileTab.dirty) {
+							setPendingDirtyClose({ tabId: tab.id, name: tab.name, proceed: finishClose });
+							return;
+						}
+					}
+					finishClose();
 				}}
 				onNewChat={startChat}
 				onNewTerminal={(groupId, area, options) =>
@@ -1189,6 +1250,59 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				onGestureCanceled={() => toast.info(t("shell.workbench.gestureCanceled"))}
 			/>
 			{terminalClose.confirmation}
+			<Dialog
+				open={pendingDirtyClose !== null}
+				onOpenChange={(open) => {
+					if (!open) setPendingDirtyClose(null);
+				}}
+			>
+				<DialogContent data-testid="dirty-file-close-dialog">
+					<DialogHeader>
+						<DialogTitle>
+							{pendingDirtyClose
+								? t("panels.filePane.unsavedCloseTitle", { name: pendingDirtyClose.name })
+								: ""}
+						</DialogTitle>
+						<DialogDescription>
+							{pendingDirtyClose
+								? t("panels.filePane.unsavedCloseDescription", { name: pendingDirtyClose.name })
+								: ""}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button variant="ghost" onClick={() => setPendingDirtyClose(null)}>
+							{t("common.cancel")}
+						</Button>
+						<Button
+							variant="destructive"
+							data-testid="dirty-file-close-discard"
+							onClick={() => {
+								const pending = pendingDirtyClose;
+								setPendingDirtyClose(null);
+								if (!pending) return;
+								useAppStore.getState().revertFileTabDraft(workspaceId, pending.tabId);
+								pending.proceed();
+							}}
+						>
+							{t("panels.filePane.unsavedCloseDiscard")}
+						</Button>
+						<Button
+							variant="primary"
+							data-testid="dirty-file-close-save"
+							onClick={() => {
+								const pending = pendingDirtyClose;
+								setPendingDirtyClose(null);
+								if (!pending) return;
+								void saveFileTab(workspaceId, pending.tabId).then((saved) => {
+									if (saved) pending.proceed();
+								});
+							}}
+						>
+							{t("panels.filePane.unsavedCloseSave")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

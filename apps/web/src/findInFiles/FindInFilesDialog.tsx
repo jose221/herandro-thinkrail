@@ -1,7 +1,8 @@
-import { RiFileTextLine, RiSearchLine, RiWifiOffLine } from "@remixicon/react";
+import { RiSearchLine, RiWifiOffLine } from "@remixicon/react";
 import type { SearchContext, TextSearchFile } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
+import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { cn } from "@thinkrail/ui/utils";
@@ -332,7 +333,7 @@ function FindInFilesBody({
 								data-path={group.path}
 								className="flex items-center gap-8 px-8 pt-8 pb-2 tr-text-ui"
 							>
-								<RiFileTextLine aria-hidden className="size-14 shrink-0 text-text-muted" />
+								<FileTypeIcon path={group.path} className="size-14 shrink-0" />
 								<span className="shrink-0 text-text-default">{name}</span>
 								<span className="min-w-0 truncate tr-code-text-small text-text-subtle">{dir}</span>
 								<span className="ml-auto shrink-0 tr-text-metadata text-text-subtle">

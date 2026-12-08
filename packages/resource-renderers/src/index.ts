@@ -33,6 +33,8 @@ export {
 	PENDING_TEXT_META,
 	type ResourceAnchorCapability,
 	type ResourceContent,
+	type ResourceDebugBreakpoint,
+	type ResourceDebugOverlay,
 	type ResourceDescriptor,
 	type ResourceDiffProps,
 	type ResourceEnvironment,

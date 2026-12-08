@@ -17,7 +17,10 @@ export {
 } from "./files";
 export {
 	copyWorktreeEntry,
+	createWorktreeDir,
+	createWorktreeFile,
 	deleteWorktreeEntry,
 	moveWorktreeEntry,
 	renameWorktreeEntry,
+	writeWorktreeFile,
 } from "./mutations";

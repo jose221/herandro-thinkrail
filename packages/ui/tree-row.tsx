@@ -8,6 +8,7 @@ import {
 	RiFolderLine,
 } from "@remixicon/react";
 import type { ComponentPropsWithoutRef, MouseEvent, ReactNode, Ref } from "react";
+import { FileTypeIcon } from "./file-icon";
 import { useTreeItem } from "./tree-item";
 
 type MenuTriggerHandlers = Pick<
@@ -113,6 +114,10 @@ export function TreeRow({
 			<span className="flex min-w-0 flex-1 items-center gap-4">
 				{kind === "dir" ? (
 					<Folder className={`size-14 shrink-0 ${tone}`} />
+				) : icon ? (
+					<FileIcon className={`size-14 shrink-0 ${tone}`} />
+				) : path ? (
+					<FileTypeIcon path={path} active={Boolean(active)} muted={subtle} />
 				) : (
 					<FileIcon className={`size-14 shrink-0 ${tone}`} />
 				)}

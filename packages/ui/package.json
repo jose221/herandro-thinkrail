@@ -11,6 +11,7 @@
 		"./dialog": "./dialog.tsx",
 		"./diff-stat-badge": "./diff-stat-badge.tsx",
 		"./dropdown-menu": "./dropdown-menu.tsx",
+		"./file-icon": "./file-icon.tsx",
 		"./focus": "./focus.ts",
 		"./folder-chains": "./folder-chains.ts",
 		"./fonts": "./fonts.ts",

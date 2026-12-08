@@ -17,6 +17,7 @@ import type {
 	BrowserStorageSnapshot,
 	CaptureFrame,
 } from "@thinkrail/contracts";
+import { getBrowserPreferencesSync } from "./prefs";
 import {
 	browserSession,
 	normalizeBrowserUrl,
@@ -722,12 +723,17 @@ class CdpBrowserDaemon {
 	private ensureWorkspaceState(workspaceId: string): WorkspaceEngineState {
 		let state = this.workspaces.get(workspaceId);
 		if (!state) {
+			const prefs = getBrowserPreferencesSync();
 			state = {
 				workspaceId,
 				tabs: new Map(),
 				activeTabId: "",
 				streaming: false,
-				viewport: { width: 1280, height: 800, deviceScaleFactor: 1 },
+				viewport: {
+					width: prefs.width ?? 1280,
+					height: prefs.height ?? 800,
+					deviceScaleFactor: 1,
+				},
 				consoleLogs: [],
 				networkLogs: new Map(),
 				networkOrder: [],

@@ -89,6 +89,7 @@ export const LAYOUT_TOOLS: readonly LayoutToolId[] = [
 	"requests",
 	"memory",
 	"git",
+	"debug",
 ];
 
 export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
@@ -103,6 +104,7 @@ export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
 	requests: "right",
 	memory: "right",
 	git: "right",
+	debug: "right",
 };
 
 const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
@@ -117,6 +119,7 @@ const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
 	requests: "HTTP Requests",
 	memory: "Memory",
 	git: "Git",
+	debug: "Debug",
 };
 
 const LAYOUT_TOOL_NAME_KEYS = {
@@ -131,6 +134,7 @@ const LAYOUT_TOOL_NAME_KEYS = {
 	requests: "workbench.tool.requests",
 	memory: "workbench.tool.memory",
 	git: "workbench.tool.git",
+	debug: "workbench.tool.debug",
 } as const satisfies Record<LayoutToolId, MessageKey>;
 
 export type ChatFirstPrompts = Readonly<Record<string, string>>;

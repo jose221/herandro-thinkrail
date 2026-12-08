@@ -172,6 +172,11 @@ export {
 	type TitleToolHost,
 } from "./titleTool";
 export * from "./toolResponses";
+export {
+	publishToolReveal,
+	setToolRevealPublisher,
+	type ToolRevealPublisher,
+} from "./toolReveal";
 export * from "./webUiContext";
 export {
 	START_WORKSPACE_TOOL_NAME,

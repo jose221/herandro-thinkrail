@@ -5,12 +5,15 @@ import type {
 	AcpSessionEvent,
 	AcpSessionSnapshot,
 	AcpSessionSummary,
+	AndroidDisplayMode,
 	AndroidEmulatorDetails,
 	AndroidEmulatorLogs,
+	AndroidEmulatorPreferences,
 	AndroidEmulatorRecordingStatus,
 	AndroidEmulatorScreenshot,
 	AndroidEmulatorStatus,
 	AndroidKeyEvent,
+	AndroidPerformanceMode,
 	AppConfig,
 	AppConfigUpdate,
 	AppSurvey,
@@ -27,6 +30,7 @@ import type {
 	BrowserEngineStatus,
 	BrowserNetworkEntry,
 	BrowserPageSnapshot,
+	BrowserPreferences,
 	BrowserSession,
 	BrowserStorageSnapshot,
 	CaptureFrame,
@@ -34,6 +38,15 @@ import type {
 	CaptureMimeType,
 	ChangeReceipt,
 	CompletionDelivery,
+	DebugAdapterAvailability,
+	DebugBreakpoint,
+	DebugConfiguration,
+	DebugOutputEntry,
+	DebugScope,
+	DebugSessionMode,
+	DebugSessionSnapshot,
+	DebugStackFrame,
+	DebugVariable,
 	DelegationRunStatus,
 	DetectedAccount,
 	DevServerPort,
@@ -215,7 +228,10 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 145;
+export const PROTOCOL_VERSION = 148;
+export const TOOL_SYNC_PROTOCOL_VERSION = 148;
+export const DEBUG_PROTOCOL_VERSION = 147;
+export const EDITOR_CODING_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
 export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;
 export const TERMINAL_FONT_SIZE_PROTOCOL_VERSION = 143;
@@ -575,6 +591,9 @@ export const WS_METHODS = {
 	prAuthors: "pr.authors",
 	fsReadDir: "fs.readDir",
 	fsReadFile: "fs.readFile",
+	fsWriteFile: "fs.writeFile",
+	fsCreateFile: "fs.createFile",
+	fsCreateDir: "fs.createDir",
 	fsCopy: "fs.copy",
 	fsDelete: "fs.delete",
 	fsRename: "fs.rename",
@@ -749,6 +768,7 @@ export const WS_METHODS = {
 	acpClientModels: "acp.client.models",
 	acpClientAuthenticate: "acp.client.authenticate",
 	acpClientAuthenticateCancel: "acp.client.authenticate.cancel",
+	acpClientLogout: "acp.client.logout",
 	acpAuthTerminalStart: "acp.client.authTerminal.start",
 	acpAuthTerminalCancelStart: "acp.client.authTerminal.cancelStart",
 	acpAuthTerminalWrite: "acp.client.authTerminal.write",
@@ -770,7 +790,16 @@ export const WS_METHODS = {
 	androidEmulatorKeyevent: "android.emulator.keyevent",
 	androidEmulatorStreamStart: "android.emulator.stream.start",
 	androidEmulatorStreamStop: "android.emulator.stream.stop",
+	androidEmulatorPerformanceSet: "android.emulator.performance.set",
+	androidEmulatorLogcatStart: "android.emulator.logcat.start",
+	androidEmulatorLogcatStop: "android.emulator.logcat.stop",
+	androidEmulatorLogcatClear: "android.emulator.logcat.clear",
+	androidEmulatorReverse: "android.emulator.reverse",
+	androidEmulatorPrefsGet: "android.emulator.prefs.get",
+	androidEmulatorPrefsSet: "android.emulator.prefs.set",
 	browserState: "browser.state",
+	browserPrefsGet: "browser.prefs.get",
+	browserPrefsSet: "browser.prefs.set",
 	browserNavigate: "browser.navigate",
 	browserOpenTab: "browser.openTab",
 	browserCloseTab: "browser.closeTab",
@@ -846,17 +875,39 @@ export const WS_METHODS = {
 	acpPermissionReply: "acp.permission.reply",
 	acpSessionSetMode: "acp.session.setMode",
 	acpSessionSetConfigOption: "acp.session.setConfigOption",
+	debugConfigsList: "debug.configs.list",
+	debugConfigsSave: "debug.configs.save",
+	debugResolveAuto: "debug.resolveAuto",
+	debugBreakpointsList: "debug.breakpoints.list",
+	debugBreakpointsSet: "debug.breakpoints.set",
+	debugRun: "debug.run",
+	debugStart: "debug.start",
+	debugStop: "debug.stop",
+	debugRestart: "debug.restart",
+	debugContinue: "debug.continue",
+	debugPause: "debug.pause",
+	debugStepOver: "debug.stepOver",
+	debugStepInto: "debug.stepInto",
+	debugStepOut: "debug.stepOut",
+	debugStackTrace: "debug.stackTrace",
+	debugScopes: "debug.scopes",
+	debugVariables: "debug.variables",
+	debugEvaluate: "debug.evaluate",
 } as const;
 
 export const WS_CHANNELS = {
 	serverWelcome: "server.welcome",
 	projectUpdated: "project.updated",
+	debugEvent: "debug.event",
 	browserChanged: "browser.changed",
 	browserFrame: "browser.frame",
 	browserConsole: "browser.console",
 	browserNetwork: "browser.network",
 	browserDialog: "browser.dialog",
 	androidFrame: "android.frame",
+	androidLog: "android.log",
+	androidStatus: "android.status",
+	toolReveal: "tool.reveal",
 	piEvent: "pi.event",
 	piExtensionUi: "pi.extensionUi",
 	sessionCreated: "session.created",
@@ -891,6 +942,7 @@ export const WS_CHANNELS = {
 	acpEvent: "acp.event",
 	acpAuthTerminalData: "acp.authTerminal.data",
 	acpAuthTerminalExit: "acp.authTerminal.exit",
+	acpAuthEvent: "acp.auth.event",
 	packagesChanged: "packages.changed",
 	extensionsChanged: "extensions.changed",
 	fontsChanged: "fonts.changed",
@@ -1424,6 +1476,24 @@ export interface WsMethodMap {
 	"fs.readFile": {
 		params: { workspaceId: string; path: string; maxBytes?: number };
 		result: { content: string; meta: ResourceMeta };
+	};
+	"fs.writeFile": {
+		params: {
+			workspaceId: string;
+			path: string;
+			content: string;
+			expectedHash?: string | null;
+			force?: boolean;
+		};
+		result: { path: string; meta: ResourceMeta };
+	};
+	"fs.createFile": {
+		params: { workspaceId: string; path: string; content?: string };
+		result: { path: string; meta: ResourceMeta };
+	};
+	"fs.createDir": {
+		params: { workspaceId: string; path: string };
+		result: { path: string };
 	};
 	"fs.copy": {
 		params: {
@@ -1961,6 +2031,10 @@ export interface WsMethodMap {
 		result: Ack;
 	};
 	"acp.client.authenticate.cancel": { params: { clientId: string }; result: Ack };
+	"acp.client.logout": {
+		params: { clientId: string };
+		result: { ok: boolean; supported: boolean };
+	};
 	"acp.client.authTerminal.start": {
 		params: {
 			workspaceId?: string;
@@ -1980,7 +2054,14 @@ export interface WsMethodMap {
 	"acp.client.authTerminal.stop": { params: { id: string }; result: Ack };
 	"android.avds.list": { params: Record<string, never>; result: string[] };
 	"android.emulator.status": { params: Record<string, never>; result: AndroidEmulatorStatus };
-	"android.emulator.start": { params: { avdName: string }; result: AndroidEmulatorStatus };
+	"android.emulator.start": {
+		params: {
+			avdName?: string;
+			performanceMode?: AndroidPerformanceMode;
+			displayMode?: AndroidDisplayMode;
+		};
+		result: AndroidEmulatorStatus;
+	};
 	"android.emulator.stop": { params: Record<string, never>; result: AndroidEmulatorStatus };
 	"android.emulator.details": {
 		params: Record<string, never>;
@@ -2016,9 +2097,39 @@ export interface WsMethodMap {
 		params: { key: AndroidKeyEvent };
 		result: Ack;
 	};
-	"android.emulator.stream.start": { params: Record<string, never>; result: Ack };
+	"android.emulator.stream.start": {
+		params: { performanceMode?: AndroidPerformanceMode };
+		result: Ack;
+	};
 	"android.emulator.stream.stop": { params: Record<string, never>; result: Ack };
+	"android.emulator.performance.set": {
+		params: { mode: AndroidPerformanceMode };
+		result: AndroidEmulatorStatus;
+	};
+	"android.emulator.logcat.start": { params: Record<string, never>; result: Ack };
+	"android.emulator.logcat.stop": { params: Record<string, never>; result: Ack };
+	"android.emulator.logcat.clear": { params: Record<string, never>; result: Ack };
+	"android.emulator.reverse": {
+		params: { devicePort: number; hostPort: number };
+		result: Ack;
+	};
+	"android.emulator.prefs.get": {
+		params: Record<string, never>;
+		result: AndroidEmulatorPreferences;
+	};
+	"android.emulator.prefs.set": {
+		params: AndroidEmulatorPreferences;
+		result: AndroidEmulatorPreferences;
+	};
 	"browser.state": { params: { workspaceId: string }; result: BrowserSession };
+	"browser.prefs.get": {
+		params: Record<string, never>;
+		result: BrowserPreferences;
+	};
+	"browser.prefs.set": {
+		params: BrowserPreferences;
+		result: BrowserPreferences;
+	};
 	"browser.navigate": {
 		params: { workspaceId: string; url: string };
 		result: BrowserSession;
@@ -2276,6 +2387,79 @@ export interface WsMethodMap {
 	"git.control.stashDrop": {
 		params: { workspaceId: string; ref: string };
 		result: { output: string };
+	};
+	"debug.configs.list": {
+		params: { workspaceId: string; currentFile?: string };
+		result: {
+			configs: DebugConfiguration[];
+			configPath: string;
+			adapters: DebugAdapterAvailability[];
+			activeSession: DebugSessionSnapshot | null;
+			sessions?: DebugSessionSnapshot[];
+			breakpoints: DebugBreakpoint[];
+			output: DebugOutputEntry[];
+			outputBySession?: Record<string, DebugOutputEntry[]>;
+			resolvedAuto?: DebugConfiguration | null;
+		};
+	};
+	"debug.configs.save": {
+		params: { workspaceId: string; configs: DebugConfiguration[] };
+		result: { configs: DebugConfiguration[]; configPath: string };
+	};
+	"debug.resolveAuto": {
+		params: { workspaceId: string; currentFile?: string; mode?: DebugSessionMode };
+		result: { config: DebugConfiguration | null };
+	};
+	"debug.breakpoints.list": {
+		params: { workspaceId: string };
+		result: { breakpoints: DebugBreakpoint[] };
+	};
+	"debug.breakpoints.set": {
+		params: { workspaceId: string; breakpoints: DebugBreakpoint[] };
+		result: { breakpoints: DebugBreakpoint[] };
+	};
+	"debug.run": {
+		params: { workspaceId: string; configId?: string; currentFile?: string };
+		result: { session: DebugSessionSnapshot; sessions?: DebugSessionSnapshot[] };
+	};
+	"debug.start": {
+		params: { workspaceId: string; configId?: string; currentFile?: string };
+		result: { session: DebugSessionSnapshot; sessions?: DebugSessionSnapshot[] };
+	};
+	"debug.stop": {
+		params: { workspaceId: string; sessionId?: string; stopAll?: boolean };
+		result: Ack;
+	};
+	"debug.restart": {
+		params: { workspaceId: string; sessionId?: string };
+		result: { session: DebugSessionSnapshot };
+	};
+	"debug.continue": { params: { workspaceId: string; sessionId?: string }; result: Ack };
+	"debug.pause": { params: { workspaceId: string; sessionId?: string }; result: Ack };
+	"debug.stepOver": { params: { workspaceId: string; sessionId?: string }; result: Ack };
+	"debug.stepInto": { params: { workspaceId: string; sessionId?: string }; result: Ack };
+	"debug.stepOut": { params: { workspaceId: string; sessionId?: string }; result: Ack };
+	"debug.stackTrace": {
+		params: { workspaceId: string; sessionId?: string };
+		result: { frames: DebugStackFrame[] };
+	};
+	"debug.scopes": {
+		params: { workspaceId: string; sessionId?: string; frameId: number };
+		result: { scopes: DebugScope[] };
+	};
+	"debug.variables": {
+		params: { workspaceId: string; sessionId?: string; variablesReference: number };
+		result: { variables: DebugVariable[] };
+	};
+	"debug.evaluate": {
+		params: {
+			workspaceId: string;
+			sessionId?: string;
+			expression: string;
+			frameId?: number;
+			context?: "watch" | "repl" | "hover";
+		};
+		result: { result: string; type?: string; variablesReference: number };
 	};
 	"acp.session.list": { params: { workspaceId: string }; result: AcpSessionSummary[] };
 	"acp.session.get": {

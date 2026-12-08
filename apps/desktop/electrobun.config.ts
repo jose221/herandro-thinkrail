@@ -17,7 +17,7 @@ export default {
 		exitOnLastWindowClosed: true,
 	},
 	release: {
-		baseUrl: "",
+		baseUrl: "https://github.com/jose221/herandro-thinkrail/releases/latest/download",
 		generatePatch: false,
 	},
 	build: {

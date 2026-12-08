@@ -242,6 +242,7 @@ describe("frontend-local layout state", () => {
 			toolTab("review"),
 			toolTab("requests"),
 			toolTab("memory"),
+			toolTab("debug"),
 		]);
 		expect(first.bottom).toMatchObject({ visible: true, groups: [{ tabs: [] }] });
 		expect(second).toBe(first);

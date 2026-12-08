@@ -1,4 +1,4 @@
-import { RiCollapseVerticalLine } from "@remixicon/react";
+import { RiCollapseVerticalLine, RiFileAddLine, RiFolderAddLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { Toolbar } from "@thinkrail/ui/toolbar";
@@ -17,13 +17,17 @@ import {
 	type ChangeMarks,
 	changeTreeFolderPaths,
 } from "./changesModel";
+import { FileEntryDialog, type FileEntryDialogMode } from "./FileEntryDialog";
 import { FileTree, type RevealTarget } from "./FileTree";
+import { createDirEntry, createFileEntry, supportsEditorCoding } from "./fileTreeActions";
 import { HeaderIconButton } from "./HeaderIconButton";
 import { RememberedScrollArea } from "./RememberedScrollArea";
 import { useGitStatus } from "./useGitStatus";
 
 export function FilesPanel({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
+	const [entryDialog, setEntryDialog] = useState<FileEntryDialogMode | null>(null);
+	const canCreate = useAppStore((s) => supportsEditorCoding(s.protocolVersion));
 	const chat = useAppStore((s) => {
 		const workspace = selectWorkspaceById(s, workspaceId);
 		return workspace !== null && isChatWorkspace(workspace);
@@ -70,16 +74,32 @@ export function FilesPanel({ workspaceId }: { workspaceId: string }) {
 						onClick={() => setMode("changed")}
 					/>
 				)}
-				{canCollapse ? (
-					<div className="ml-auto flex shrink-0">
+				<div className="ml-auto flex shrink-0 items-center gap-2">
+					{mode === "all" && canCreate ? (
+						<>
+							<HeaderIconButton
+								testid="files-new-file"
+								label={t("panels.files.newFile")}
+								onClick={() => setEntryDialog({ kind: "create-file", parentDirectory: "." })}
+								icon={RiFileAddLine}
+							/>
+							<HeaderIconButton
+								testid="files-new-folder"
+								label={t("panels.files.newFolder")}
+								onClick={() => setEntryDialog({ kind: "create-dir", parentDirectory: "." })}
+								icon={RiFolderAddLine}
+							/>
+						</>
+					) : null}
+					{canCollapse ? (
 						<HeaderIconButton
 							testid="files-collapse-all"
 							label={t("panels.files.collapseAll")}
 							onClick={collapseAll}
 							icon={RiCollapseVerticalLine}
 						/>
-					</div>
-				) : null}
+					) : null}
+				</div>
 			</Toolbar>
 			{mode === "all" ? (
 				<AllFiles workspaceId={workspaceId} marks={marks} />
@@ -88,6 +108,20 @@ export function FilesPanel({ workspaceId }: { workspaceId: string }) {
 					<ChangesPanel workspaceId={workspaceId} status={status} error={error} reload={reload} />
 				</div>
 			)}
+			<FileEntryDialog
+				mode={entryDialog}
+				onOpenChange={(open) => {
+					if (!open) setEntryDialog(null);
+				}}
+				onConfirm={async (value) => {
+					if (!entryDialog) return;
+					if (entryDialog.kind === "create-file") {
+						await createFileEntry(workspaceId, entryDialog.parentDirectory, value);
+					} else if (entryDialog.kind === "create-dir") {
+						await createDirEntry(workspaceId, entryDialog.parentDirectory, value);
+					}
+				}}
+			/>
 		</div>
 	);
 }

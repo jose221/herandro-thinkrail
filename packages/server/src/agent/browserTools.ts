@@ -25,6 +25,7 @@ import {
 	resizeBrowserEngine,
 	selectBrowserTab,
 } from "../browser";
+import { publishToolReveal } from "./toolReveal";
 import { workspaceIdAt } from "./workspaceTools";
 
 const NavigateSchema = Type.Object({
@@ -135,6 +136,7 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 			if (browserEngineStatus().available) {
 				await browserEngineNavigate(workspaceId, params.url).catch(() => {});
 			}
+			publishToolReveal({ tool: "browser", workspaceId });
 			return json(session);
 		},
 	});
@@ -149,6 +151,7 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 			if (params.url && browserEngineStatus().available) {
 				await browserEngineNavigate(workspaceId, params.url).catch(() => {});
 			}
+			publishToolReveal({ tool: "browser", workspaceId });
 			return json(session);
 		},
 	});
@@ -167,7 +170,10 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 		description: "Bring one workspace browser tab to the front by id.",
 		parameters: TabSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			return json(selectBrowserTab(workspaceIdAt(ctx.cwd), params.tabId));
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			const session = selectBrowserTab(workspaceId, params.tabId);
+			publishToolReveal({ tool: "browser", workspaceId });
+			return json(session);
 		},
 	});
 	pi.registerTool({

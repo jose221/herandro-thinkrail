@@ -29,9 +29,9 @@ highlights. When Chrome/Chromium is unavailable, the panel falls back to the emb
   links, and writes nothing to disk.
 - **Public surface (barrel):** `browserSession`, `navigateBrowser`, `openBrowserTab`, `closeBrowserTab`,
   `selectBrowserTab`, `activeBrowserUrl`, `forgetBrowserSession`, `setBrowserPublisher`,
-  `listDevServerPorts`, `fetchPageSnapshot`, and the CDP engine controls (`browserEngine*`,
-  `startBrowserStream`, `stopBrowserStream`, `resizeBrowserEngine`, `setBrowserRealtimePublishers`,
-  `stopBrowserEngine`).
+  `listDevServerPorts`, `fetchPageSnapshot`, `getBrowserPreferences`, `setBrowserPreferences`, and the
+  CDP engine controls (`browserEngine*`, `startBrowserStream`, `stopBrowserStream`, `resizeBrowserEngine`,
+  `setBrowserRealtimePublishers`, `stopBrowserEngine`).
 - **Allowed deps:** `contracts`, Node `fs`/`crypto`, the subprocess runner, and native `WebSocket` / Chrome CDP.
 - **Forbidden:** exposing filesystem paths outside explicit workspace roots; persisting URLs across
   host restarts; polling dev-server ports; importing web or host modules.

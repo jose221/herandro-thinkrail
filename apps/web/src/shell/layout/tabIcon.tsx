@@ -3,6 +3,8 @@ import {
 	RiApps2Line,
 	RiBookOpenFill,
 	RiBookOpenLine,
+	RiBugFill,
+	RiBugLine,
 	RiChat2Fill,
 	RiChat2Line,
 	RiDiscussFill,
@@ -32,6 +34,7 @@ import {
 	RiTerminalBoxFill,
 	RiTerminalBoxLine,
 } from "@remixicon/react";
+import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import type { ReactNode } from "react";
 import { CustomIcon } from "../../components/CustomIcon";
 import type { LayoutTab } from "./types";
@@ -39,7 +42,7 @@ import type { LayoutTab } from "./types";
 export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"): ReactNode {
 	switch (tab.kind) {
 		case "file":
-			return active ? <RiFileFill className={cls} /> : <RiFileLine className={cls} />;
+			return <FileTypeIcon path={tab.path} active={active} className={cls} />;
 		case "diff":
 			return active ? (
 				<RiGitPullRequestFill className={cls} />
@@ -85,6 +88,8 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 					return active ? <RiLineChartFill className={cls} /> : <RiLineChartLine className={cls} />;
 				case "git":
 					return <RiGitBranchLine className={cls} />;
+				case "debug":
+					return active ? <RiBugFill className={cls} /> : <RiBugLine className={cls} />;
 				default:
 					return active ? <RiLayout2Fill className={cls} /> : <RiLayout2Line className={cls} />;
 			}

@@ -1,0 +1,86 @@
+name: Sync Upstream
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Check & Sync JetBrains/thinkrail
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream
+        id: fetch
+        run: |
+          git config user.name "herandro-sync-bot"
+          git config user.email "sync-bot@herandro.com.mx"
+          git remote add upstream https://github.com/JetBrains/thinkrail.git || true
+          git fetch upstream main
+          AHEAD=$(git rev-list --count HEAD..upstream/main)
+          echo "ahead=$AHEAD" >> "$GITHUB_OUTPUT"
+
+      - name: Try merge into sync/upstream-main
+        if: steps.fetch.outputs.ahead != '0'
+        id: merge
+        run: |
+          git checkout -B sync/upstream-main
+          if git merge --no-edit upstream/main; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.fetch.outputs.ahead != '0' && steps.merge.outputs.clean == 'true'
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@v7
+        if: steps.fetch.outputs.ahead != '0' && steps.merge.outputs.clean == 'true'
+        with:
+          node-version: 22
+
+      - name: Verify merged tree
+        if: steps.fetch.outputs.ahead != '0' && steps.merge.outputs.clean == 'true'
+        id: verify
+        run: |
+          bun install --frozen-lockfile
+          if bun run typecheck && bun run lint; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push sync branch & open/update PR
+        if: steps.fetch.outputs.ahead != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ steps.merge.outputs.clean }}" = "true" ] && [ "${{ steps.verify.outputs.passed }}" = "true" ]; then
+            git push origin sync/upstream-main --force
+            gh pr create --base main --head sync/upstream-main \
+              --title "chore: sync upstream JetBrains/thinkrail" \
+              --body "Automated upstream sync (${{ steps.fetch.outputs.ahead }} new commit(s)). Clean merge and typecheck/lint passed." \
+              || true
+          else
+            gh issue create \
+              --title "Upstream sync needs AI resolution (${{ steps.fetch.outputs.ahead }} commits)" \
+              --body "Upstream \`JetBrains/thinkrail\` has ${{ steps.fetch.outputs.ahead }} new commit(s) with conflicts or check failures. Run \`bun scripts/sync-upstream.ts --resolve\` with the \`sync-upstream\` skill." \
+              || true
+          fi

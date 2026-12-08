@@ -10,18 +10,23 @@ import {
 	lstatSync,
 	mkdirSync,
 	openSync,
+	readFileSync,
 	readlinkSync,
 	realpathSync,
 	renameSync,
 	symlinkSync,
+	unlinkSync,
+	writeFileSync,
 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import type { ResourceMeta } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { DELETE_CLAIM_PREFIX } from "@thinkrail/shared/paths";
 import { claimAndTrashFile } from "../trash";
+import { hashBytes, resourceMeta } from "./content";
 import { isWorktreeContent, posixRelative, resolveInWorktree } from "./files";
 
 export const MAX_COPY_ENTRIES = 10_000;
@@ -387,4 +392,153 @@ export function moveWorktreeEntry(params: CopyWorktreeEntryParams): MovedEntry {
 	}
 	const moved = posixRelative(destinationRoot, target);
 	return { from: fromPath, path: moved, directory, written: [moved] };
+}
+
+const MAX_WRITE_BYTES = 16 * 1024 * 1024;
+
+function validateRelativeSegments(input: string): string[] {
+	const normalized = input.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+	if (!normalized) throw new Error("Path must not be empty");
+	const segments = normalized.split("/");
+	for (const segment of segments) {
+		if (!usableName(segment)) throw new Error(`${segment} can't be used as a path segment`);
+	}
+	return segments;
+}
+
+export interface WrittenFileResult {
+	path: string;
+	meta: ResourceMeta;
+	written: string[];
+}
+
+export function writeWorktreeFile(
+	workspaceId: string,
+	path: string,
+	content: string,
+	options: { expectedHash?: string | null; force?: boolean } = {},
+): WrittenFileResult {
+	const bytes = Buffer.from(content, "utf8");
+	if (bytes.byteLength > MAX_WRITE_BYTES) {
+		throw new CodedError("FILE_TOO_LARGE", "File exceeds the maximum editable size");
+	}
+	const resolved = resolveInWorktree(workspaceId, path, true);
+	const realRoot = realpathSync(resolved.root);
+	const target = resolved.real;
+	if (target === realRoot || !isWorktreeContent(realRoot, target)) {
+		throw new Error("Path escapes the worktree");
+	}
+	const existing = lstatSync(target, { bigint: true, throwIfNoEntry: false });
+	let preservedMode: number | null = null;
+	if (existing) {
+		if (!existing.isFile()) {
+			throw new CodedError("RESOURCE_UNAVAILABLE", "Target is not a regular file");
+		}
+		preservedMode = Number(existing.mode & 0o777n);
+		if (!options.force && options.expectedHash !== undefined) {
+			const currentHash = hashBytes(readFileSync(target));
+			if (options.expectedHash !== currentHash) {
+				throw new CodedError("STALE_VIEW", "File changed on disk since it was loaded");
+			}
+		}
+	} else if (
+		!options.force &&
+		options.expectedHash !== undefined &&
+		options.expectedHash !== null
+	) {
+		throw new CodedError("STALE_VIEW", "File no longer exists on disk");
+	}
+	const parentDir = dirname(target);
+	if (!isWorktreeContent(realRoot, parentDir)) {
+		throw new Error("Path escapes the worktree");
+	}
+	mkdirSync(parentDir, { recursive: true });
+	const tempPath = join(parentDir, `.thinkrail-write-${randomUUID()}`);
+	const fd = openSync(tempPath, CREATE_EXCLUSIVE, preservedMode ?? 0o644);
+	try {
+		writeFileSync(fd, bytes);
+		if (preservedMode !== null) fchmodSync(fd, preservedMode);
+	} catch (error) {
+		closeSync(fd);
+		try {
+			unlinkSync(tempPath);
+		} catch {}
+		throw error;
+	}
+	closeSync(fd);
+	try {
+		renameSync(tempPath, target);
+	} catch (error) {
+		try {
+			unlinkSync(tempPath);
+		} catch {}
+		throw error;
+	}
+	const relPath = posixRelative(realRoot, target);
+	return { path: relPath, meta: resourceMeta(bytes, relPath), written: [relPath] };
+}
+
+export function createWorktreeFile(
+	workspaceId: string,
+	path: string,
+	content = "",
+): WrittenFileResult {
+	const segments = validateRelativeSegments(path);
+	const bytes = Buffer.from(content, "utf8");
+	if (bytes.byteLength > MAX_WRITE_BYTES) {
+		throw new CodedError("FILE_TOO_LARGE", "File exceeds the maximum editable size");
+	}
+	const relInput = segments.join("/");
+	const resolved = resolveInWorktree(workspaceId, relInput, false);
+	const realRoot = realpathSync(resolved.root);
+	const parentDir = resolved.real;
+	if (!isWorktreeContent(realRoot, parentDir)) {
+		throw new Error("Path escapes the worktree");
+	}
+	mkdirSync(parentDir, { recursive: true });
+	const verifiedParent = realpathSync(parentDir);
+	if (!isWorktreeContent(realRoot, verifiedParent)) {
+		throw new Error("Path escapes the worktree");
+	}
+	const leaf = segments[segments.length - 1] ?? "";
+	const target = join(verifiedParent, leaf);
+	let fd: number;
+	try {
+		fd = openSync(target, CREATE_EXCLUSIVE, 0o644);
+	} catch (error) {
+		if (errorCode(error) === "EEXIST") throw taken(leaf);
+		throw error;
+	}
+	try {
+		if (bytes.byteLength > 0) writeFileSync(fd, bytes);
+	} finally {
+		closeSync(fd);
+	}
+	const relPath = posixRelative(realRoot, target);
+	return { path: relPath, meta: resourceMeta(bytes, relPath), written: [relPath] };
+}
+
+export function createWorktreeDir(
+	workspaceId: string,
+	path: string,
+): { path: string; written: string[] } {
+	const segments = validateRelativeSegments(path);
+	const relInput = segments.join("/");
+	const resolved = resolveInWorktree(workspaceId, relInput, false);
+	const realRoot = realpathSync(resolved.root);
+	const parentDir = resolved.real;
+	if (!isWorktreeContent(realRoot, parentDir)) {
+		throw new Error("Path escapes the worktree");
+	}
+	mkdirSync(parentDir, { recursive: true });
+	const verifiedParent = realpathSync(parentDir);
+	if (!isWorktreeContent(realRoot, verifiedParent)) {
+		throw new Error("Path escapes the worktree");
+	}
+	const leaf = segments[segments.length - 1] ?? "";
+	const target = join(verifiedParent, leaf);
+	if (lstatSync(target, { throwIfNoEntry: false })) throw taken(leaf);
+	mkdirSync(target);
+	const relPath = posixRelative(realRoot, target);
+	return { path: relPath, written: [relPath] };
 }

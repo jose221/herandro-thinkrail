@@ -2,16 +2,26 @@
 import type { Translator } from "@thinkrail/locales/react";
 import "monaco-editor/features/codicon/register.js";
 import "monaco-editor/features/bracketMatching/register.js";
+import "monaco-editor/features/caretOperations/register.js";
 import "monaco-editor/features/clipboard/register.js";
+import "monaco-editor/features/comment/register.js";
 import "monaco-editor/features/contextmenu/register.js";
+import "monaco-editor/features/cursorUndo/register.js";
 import "monaco-editor/features/find/register.js";
 import "monaco-editor/features/folding/register.js";
 import "monaco-editor/features/hover/register.js";
+import "monaco-editor/features/indentation/register.js";
+import "monaco-editor/features/lineSelection/register.js";
+import "monaco-editor/features/linesOperations/register.js";
 import "monaco-editor/features/links/register.js";
+import "monaco-editor/features/multicursor/register.js";
 import "monaco-editor/features/readOnlyMessage/register.js";
+import "monaco-editor/features/smartSelect/register.js";
 import "monaco-editor/features/stickyScroll/register.js";
+import "monaco-editor/features/suggest/register.js";
 import "monaco-editor/features/unicodeHighlighter/register.js";
 import "monaco-editor/features/wordHighlighter/register.js";
+import "monaco-editor/features/wordOperations/register.js";
 import "monaco-editor/features/quickCommand/register.js";
 import "monaco-editor/features/gotoLine/register.js";
 import { fontsLoaded, fontsRevision, type ResolvedFont, resolveFont } from "@thinkrail/ui/fonts";
@@ -108,12 +118,15 @@ export function fileEditorOptions(
 	bounded: boolean,
 	path: string,
 	font: ResolvedFont,
+	editable = false,
+	glyphMargin = false,
 ) {
 	const lineHeight = Number.parseFloat(cssVar("--tr-line-height-default") ?? "") || undefined;
 	const paddingTop = Number.parseFloat(cssVar("--space-8") ?? "");
 	const options: editor.IStandaloneEditorConstructionOptions = {
-		readOnly: true,
+		readOnly: !editable,
 		readOnlyMessage: { value: t("panels.monacoSetup.readOnly") },
+		glyphMargin,
 		ariaLabel: path,
 		unicodeHighlight: { ambiguousCharacters: false },
 		lineNumbersMinChars: 3,
@@ -181,7 +194,73 @@ export function syncFileModel(
 		current?.dispose();
 		return;
 	}
-	if (input.text !== appliedText) current.setValue(input.text);
+	if (input.text !== appliedText && current.getValue() !== input.text) {
+		current.setValue(input.text);
+	}
+}
+
+export function attachEditorSaveCommand(
+	codeEditor: editor.IStandaloneCodeEditor,
+	onSave: () => void,
+): { dispose(): void } {
+	const command = codeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, onSave);
+	return {
+		dispose() {
+			void command;
+		},
+	};
+}
+
+export function attachDebugGutter(
+	codeEditor: editor.IStandaloneCodeEditor,
+	onToggleBreakpoint: (line: number) => void,
+): { dispose(): void } {
+	return codeEditor.onMouseDown((event) => {
+		if (event.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) return;
+		const line = event.target.position?.lineNumber;
+		if (line !== undefined && line > 0) onToggleBreakpoint(line);
+	});
+}
+
+export function applyDebugDecorations(
+	codeEditor: editor.IStandaloneCodeEditor,
+	previous: string[],
+	breakpoints: readonly {
+		line: number;
+		enabled: boolean;
+		verified?: boolean;
+		condition?: string;
+	}[],
+	pausedLine: number | null | undefined,
+): string[] {
+	const next: editor.IModelDeltaDecoration[] = [];
+	for (const bp of breakpoints) {
+		if (bp.line < 1) continue;
+		const glyphClass = !bp.enabled
+			? "debug-bp-disabled"
+			: bp.verified === false
+				? "debug-bp-unverified"
+				: "debug-bp-glyph";
+		next.push({
+			range: new monaco.Range(bp.line, 1, bp.line, 1),
+			options: {
+				isWholeLine: false,
+				glyphMarginClassName: glyphClass,
+				...(bp.condition ? { glyphMarginHoverMessage: { value: bp.condition } } : {}),
+			},
+		});
+	}
+	if (pausedLine !== null && pausedLine !== undefined && pausedLine >= 1) {
+		next.push({
+			range: new monaco.Range(pausedLine, 1, pausedLine, 1),
+			options: {
+				isWholeLine: true,
+				className: "debug-paused-line",
+				glyphMarginClassName: "debug-paused-glyph",
+			},
+		});
+	}
+	return codeEditor.deltaDecorations(previous, next);
 }
 
 export function revealLineNow(codeEditor: editor.IStandaloneCodeEditor, line: number): void {

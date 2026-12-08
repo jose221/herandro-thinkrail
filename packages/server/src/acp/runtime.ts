@@ -20,6 +20,7 @@ import {
 	ACP_START_TIMEOUT_MAX_MS,
 	ACP_START_TIMEOUT_MIN_MS,
 	type AcpAuthMethodSummary,
+	type AcpAuthStatusEvent,
 	type AcpAuthTerminalEvent,
 	type AcpAvailableCommand,
 	type AcpClientCheckResult,
@@ -108,10 +109,69 @@ type WireConnection =
 	| { version: typeof ACP_V1; child: ChildProcess; connection: ClientConnection }
 	| { version: typeof ACP_V2; child: ChildProcess; connection: AcpV2.ClientConnection };
 
+const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[a-zA-Z]`, "g");
+
+function isLoopbackHost(hostname: string): boolean {
+	return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+function extractSafeAuthUrlAndCode(raw: string): { url?: string; code?: string } {
+	const cleaned = raw.replace(ANSI_ESCAPE_RE, "");
+	let url: string | undefined;
+	for (const match of cleaned.matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)) {
+		const candidate = (match[0] ?? "").replace(/[.,;:!?]+$/, "");
+		try {
+			const parsed = new URL(candidate);
+			if (
+				parsed.protocol === "https:" ||
+				(parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))
+			) {
+				url = parsed.toString();
+				break;
+			}
+		} catch {
+			// Skip malformed URL candidates.
+		}
+	}
+	const codeMatch =
+		/(?:code|codigo|código)[:\s]+([A-Z0-9]{4}-[A-Z0-9]{4,5})\b/i.exec(cleaned) ??
+		/[?&]user_code=([A-Z0-9-]{4,16})/i.exec(cleaned);
+	const code = codeMatch?.[1]?.toUpperCase();
+	return {
+		...(url ? { url } : {}),
+		...(code ? { code } : {}),
+	};
+}
+
+function extractUrlFromAuthResult(result: unknown): string | undefined {
+	if (!result || typeof result !== "object") return undefined;
+	const rec = result as Record<string, unknown>;
+	const candidates = [
+		rec.url,
+		rec.authUrl,
+		rec.loginUrl,
+		rec.verificationUri,
+		rec.verification_uri,
+		rec.verificationUriComplete,
+		rec.verification_uri_complete,
+		rec._meta && typeof rec._meta === "object"
+			? (rec._meta as Record<string, unknown>).url
+			: undefined,
+	];
+	for (const candidate of candidates) {
+		if (typeof candidate === "string") {
+			const extracted = extractSafeAuthUrlAndCode(candidate);
+			if (extracted.url) return extracted.url;
+		}
+	}
+	return undefined;
+}
+
 interface AcpInitialization {
 	protocolVersion: number;
 	authMethods: RuntimeAuthMethod[];
 	canResumeSession: boolean;
+	canLogout: boolean;
 }
 
 type ConnectedAcp = WireConnection & { initialized: AcpInitialization };
@@ -225,6 +285,7 @@ export interface AcpSessionManagerOptions {
 	resolveWorkspaceCwd: (workspaceId: string) => string;
 	publish: (event: AcpSessionEvent) => void;
 	publishAuthTerminal: (clientKey: string, event: AcpAuthTerminalEvent) => boolean;
+	publishAuthEvent?: (clientKey: string, event: AcpAuthStatusEvent) => void;
 	clientVersion: string;
 }
 
@@ -1145,6 +1206,7 @@ export class AcpSessionManager {
 			return {
 				available: true,
 				authMethods: authMethodSummaries(connection.initialized.authMethods),
+				canLogout: connection.initialized.canLogout,
 			};
 		} catch (error) {
 			if (error instanceof UnsupportedAcpProtocolError) {
@@ -1191,6 +1253,26 @@ export class AcpSessionManager {
 			resolveSettled,
 		};
 		this.authenticationByClient.set(clientId, pending);
+		let lastEmittedUrl = "";
+		let stderrBuffer = "";
+		const handleAuthStderr = (chunk: string) => {
+			stderrBuffer = `${stderrBuffer}${chunk}`.slice(-4096);
+			const found = extractSafeAuthUrlAndCode(stderrBuffer);
+			if (found.url && found.url !== lastEmittedUrl) {
+				lastEmittedUrl = found.url;
+				this.options.publishAuthEvent?.(clientKey, {
+					type: "url",
+					clientId,
+					url: found.url,
+					...(found.code ? { code: found.code } : {}),
+				});
+			}
+		};
+		this.options.publishAuthEvent?.(clientKey, {
+			type: "status",
+			clientId,
+			step: "connecting",
+		});
 		try {
 			connection = await Promise.race([
 				this.connectClient(
@@ -1203,6 +1285,7 @@ export class AcpSessionManager {
 					},
 					() => pending.cancelled,
 					pending.cancelledPromise,
+					handleAuthStderr,
 				),
 				pending.cancelledPromise,
 			]);
@@ -1212,11 +1295,24 @@ export class AcpSessionManager {
 				throw new Error("This method requires terminal authentication.");
 			}
 			this.assertCurrentAuthClient(config);
-			await this.requestWithTimeout(
+			this.options.publishAuthEvent?.(clientKey, {
+				type: "status",
+				clientId,
+				step: "waiting-browser",
+			});
+			const authResult = await this.requestWithTimeout(
 				this.authenticateAgent(connection, methodId),
 				ACP_AUTH_TIMEOUT_MS,
 				pending.cancelledPromise,
 			);
+			const returnedUrl = extractUrlFromAuthResult(authResult);
+			if (returnedUrl && returnedUrl !== lastEmittedUrl) {
+				this.options.publishAuthEvent?.(clientKey, {
+					type: "url",
+					clientId,
+					url: returnedUrl,
+				});
+			}
 			this.assertCurrentAuthClient(config);
 			return { ok: true };
 		} catch (error) {
@@ -1232,6 +1328,53 @@ export class AcpSessionManager {
 			} finally {
 				this.activeAuthClients.delete(clientId);
 				pending.resolveSettled();
+			}
+		}
+	}
+
+	async logoutClient(
+		clientId: string,
+		_clientKey: string,
+	): Promise<{ ok: boolean; supported: boolean }> {
+		const config = this.requireEnabledClient(clientId);
+		this.claimAuthClient(clientId);
+		let connection: ConnectedAcp | undefined;
+		try {
+			connection = await this.connectClient(config, process.cwd());
+			if (connection.version === ACP_V2) {
+				if (!connection.initialized.canLogout) {
+					return { ok: false, supported: false };
+				}
+				await this.requestWithTimeout(
+					connection.connection.agent.request(AcpV2.methods.agent.auth.logout, {}),
+					this.startTimeoutMs(),
+				);
+				return { ok: true, supported: true };
+			}
+			if (!connection.initialized.canLogout) {
+				try {
+					await this.requestWithTimeout(
+						connection.connection.agent.request(methods.agent.logout, {}),
+						this.startTimeoutMs(),
+					);
+					return { ok: true, supported: true };
+				} catch {
+					return { ok: false, supported: false };
+				}
+			}
+			await this.requestWithTimeout(
+				connection.connection.agent.request(methods.agent.logout, {}),
+				this.startTimeoutMs(),
+			);
+			return { ok: true, supported: true };
+		} catch (error) {
+			log.warn("ACP client logout failed", error);
+			throw new Error("ACP sign-out failed. Try again or sign out using the agent CLI.");
+		} finally {
+			try {
+				if (connection) await this.closeChild(connection);
+			} finally {
+				this.activeAuthClients.delete(clientId);
 			}
 		}
 	}
@@ -2248,7 +2391,11 @@ export class AcpSessionManager {
 		return { live, initialized: connected.initialized };
 	}
 
-	private spawnChild(config: AcpClientConfig, cwd: string): ChildProcess {
+	private spawnChild(
+		config: AcpClientConfig,
+		cwd: string,
+		onStderr?: (chunk: string) => void,
+	): ChildProcess {
 		const executable = resolveExecutable(config.command);
 		if (!executable) throw new AcpExecutableUnavailableError();
 		try {
@@ -2260,7 +2407,9 @@ export class AcpSessionManager {
 				stdio: ["pipe", "pipe", "pipe"],
 			});
 			child.stderr.setEncoding("utf8");
-			child.stderr.on("data", () => {});
+			child.stderr.on("data", (chunk: string) => {
+				onStderr?.(chunk);
+			});
 			return child;
 		} catch (error) {
 			if (error instanceof Error && isExecutableUnavailable(error)) {
@@ -2275,8 +2424,9 @@ export class AcpSessionManager {
 		cwd: string,
 		app: ClientApp = client(),
 		onChildError?: (error: Error) => void,
+		onStderr?: (chunk: string) => void,
 	): Extract<WireConnection, { version: typeof ACP_V1 }> {
-		const child = this.spawnChild(config, cwd);
+		const child = this.spawnChild(config, cwd, onStderr);
 		const stream = ndJsonStream(Writable.toWeb(child.stdin), readableWebStream(child.stdout));
 		const connection = app.connect(stream);
 		child.once("error", (error) => {
@@ -2291,8 +2441,9 @@ export class AcpSessionManager {
 		cwd: string,
 		app: AcpV2.ClientApp = AcpV2.client(),
 		onChildError?: (error: Error) => void,
+		onStderr?: (chunk: string) => void,
 	): Extract<WireConnection, { version: typeof ACP_V2 }> {
-		const child = this.spawnChild(config, cwd);
+		const child = this.spawnChild(config, cwd, onStderr);
 		const stream = AcpV2.ndJsonStream(Writable.toWeb(child.stdin), readableWebStream(child.stdout));
 		const connection = app.connect(stream);
 		child.once("error", (error) => {
@@ -2308,10 +2459,11 @@ export class AcpSessionManager {
 		version: AcpProtocolVersion,
 		apps?: { v1?: ClientApp; v2?: AcpV2.ClientApp },
 		onChildError?: (error: Error) => void,
+		onStderr?: (chunk: string) => void,
 	): WireConnection {
 		return version === ACP_V1
-			? this.spawnV1Connection(config, cwd, apps?.v1, onChildError)
-			: this.spawnV2Connection(config, cwd, apps?.v2, onChildError);
+			? this.spawnV1Connection(config, cwd, apps?.v1, onChildError, onStderr)
+			: this.spawnV2Connection(config, cwd, apps?.v2, onChildError, onStderr);
 	}
 
 	private shouldTryNextProtocol(error: unknown, isCancelled?: () => boolean): boolean {
@@ -2333,13 +2485,21 @@ export class AcpSessionManager {
 		isCancelled: (() => boolean) | undefined,
 		cancelledPromise: Promise<never> | undefined,
 		timeoutMs: number,
+		onStderr?: (chunk: string) => void,
 	): Promise<ConnectedAcp> {
 		if (isCancelled?.()) throw new Error("ACP connection start was cancelled.");
 		let spawnError: Error | undefined;
-		const connection = this.spawnConnection(config, cwd, version, apps, (error) => {
-			spawnError = error;
-			onChildError?.(error);
-		});
+		const connection = this.spawnConnection(
+			config,
+			cwd,
+			version,
+			apps,
+			(error) => {
+				spawnError = error;
+				onChildError?.(error);
+			},
+			onStderr,
+		);
 		onConnection?.(connection);
 		try {
 			if (isCancelled?.()) throw new Error("ACP connection start was cancelled.");
@@ -2363,6 +2523,7 @@ export class AcpSessionManager {
 		onConnection?: (connection: WireConnection) => void,
 		isCancelled?: () => boolean,
 		cancelledPromise?: Promise<never>,
+		onStderr?: (chunk: string) => void,
 	): Promise<ConnectedAcp> {
 		const signature = sessionSignature(config);
 		const timeoutMs = this.startTimeoutMs();
@@ -2380,6 +2541,7 @@ export class AcpSessionManager {
 					isCancelled,
 					cancelledPromise,
 					timeoutMs,
+					onStderr,
 				);
 				if (connected.initialized.protocolVersion === cached) return connected;
 				await this.closeChild(connected);
@@ -2403,6 +2565,7 @@ export class AcpSessionManager {
 				isCancelled,
 				cancelledPromise,
 				timeoutMs,
+				onStderr,
 			);
 			if (connected.initialized.protocolVersion === ACP_V1) {
 				this.protocolVersions.set(signature, ACP_V1);
@@ -2425,6 +2588,7 @@ export class AcpSessionManager {
 				isCancelled,
 				cancelledPromise,
 				timeoutMs,
+				onStderr,
 			);
 			if (connected.initialized.protocolVersion === ACP_V2) {
 				this.protocolVersions.set(signature, ACP_V2);
@@ -2463,6 +2627,7 @@ export class AcpSessionManager {
 				protocolVersion: initialized.protocolVersion,
 				authMethods: (initialized.authMethods ?? []).map(normalizeV1AuthMethod),
 				canResumeSession: initialized.agentCapabilities?.loadSession === true,
+				canLogout: initialized.agentCapabilities?.auth?.logout != null,
 			};
 		}
 		const initialized = await this.requestWithTimeout(
@@ -2474,10 +2639,12 @@ export class AcpSessionManager {
 			timeoutMs,
 			cancelledPromise,
 		);
+		const v2AuthMethods = normalizeV2AuthMethods(initialized.authMethods);
 		return {
 			protocolVersion: initialized.protocolVersion,
-			authMethods: normalizeV2AuthMethods(initialized.authMethods),
+			authMethods: v2AuthMethods,
 			canResumeSession: initialized.capabilities?.session != null,
+			canLogout: v2AuthMethods.length > 0,
 		};
 	}
 
@@ -2548,12 +2715,11 @@ export class AcpSessionManager {
 		return normalizeV2SessionSetup(sessionId, setup);
 	}
 
-	private async authenticateAgent(connection: ConnectedAcp, methodId: string): Promise<void> {
+	private async authenticateAgent(connection: ConnectedAcp, methodId: string): Promise<unknown> {
 		if (connection.version === ACP_V1) {
-			await connection.connection.agent.request(methods.agent.authenticate, { methodId });
-			return;
+			return connection.connection.agent.request(methods.agent.authenticate, { methodId });
 		}
-		await connection.connection.agent.request(AcpV2.methods.agent.auth.login, { methodId });
+		return connection.connection.agent.request(AcpV2.methods.agent.auth.login, { methodId });
 	}
 
 	private async cancelAgentSession(connection: ConnectedAcp, sessionId: string): Promise<void> {

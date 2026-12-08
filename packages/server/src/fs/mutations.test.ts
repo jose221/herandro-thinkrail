@@ -22,10 +22,13 @@ import { setTrashImplementationForTests } from "../trash";
 import {
 	copyName,
 	copyWorktreeEntry,
+	createWorktreeDir,
+	createWorktreeFile,
 	deleteWorktreeEntry,
 	MAX_COPY_ENTRIES,
 	moveWorktreeEntry,
 	renameWorktreeEntry,
+	writeWorktreeFile,
 } from "./mutations";
 
 let dataDir: string;
@@ -402,4 +405,52 @@ test("a move across file systems is refused and changes nothing", () => {
 	expect(readFileSync(join(root, "repo", ".git", "HEAD"), "utf8")).toBe("ref: refs/heads/main\n");
 	expect(readdirSync(other)).toEqual([]);
 	expect(trashed).toEqual([]);
+});
+
+test("createWorktreeFile and createWorktreeDir create entries safely and refuse collisions or escapes", () => {
+	const dir = createWorktreeDir("w1", "src/nested/utils");
+	expect(dir.path).toBe("src/nested/utils");
+	expect(existsSync(join(root, "src", "nested", "utils"))).toBe(true);
+	expect(() => createWorktreeDir("w1", "src/nested/utils")).toThrow("already exists");
+
+	const file = createWorktreeFile("w1", "src/nested/utils/math.ts", "export const x = 1;\n");
+	expect(file.path).toBe("src/nested/utils/math.ts");
+	expect(file.meta.text).toBe(true);
+	expect(readFileSync(join(root, "src", "nested", "utils", "math.ts"), "utf8")).toBe(
+		"export const x = 1;\n",
+	);
+	expect(() => createWorktreeFile("w1", "src/nested/utils/math.ts")).toThrow("already exists");
+	expect(() => createWorktreeFile("w1", "../escape.ts")).toThrow();
+	expect(() => createWorktreeFile("w1", ".git/config")).toThrow();
+	expect(() => createWorktreeDir("w1", "../escape")).toThrow();
+	expect(() => createWorktreeDir("w1", ".git/hooks")).toThrow();
+});
+
+test("writeWorktreeFile writes atomically with CAS conflict detection and force override", () => {
+	const created = createWorktreeFile("w1", "src/edit.ts", "const a = 1;\n");
+	const updated = writeWorktreeFile("w1", "src/edit.ts", "const a = 2;\n", {
+		expectedHash: created.meta.hash,
+	});
+	expect(updated.path).toBe("src/edit.ts");
+	expect(readFileSync(join(root, "src", "edit.ts"), "utf8")).toBe("const a = 2;\n");
+
+	let staleError: unknown;
+	try {
+		writeWorktreeFile("w1", "src/edit.ts", "const a = 3;\n", {
+			expectedHash: created.meta.hash,
+		});
+	} catch (error) {
+		staleError = error;
+	}
+	expect(staleError).toMatchObject({ code: "STALE_VIEW" });
+	expect(readFileSync(join(root, "src", "edit.ts"), "utf8")).toBe("const a = 2;\n");
+
+	const forced = writeWorktreeFile("w1", "src/edit.ts", "const a = 3;\n", {
+		expectedHash: created.meta.hash,
+		force: true,
+	});
+	expect(forced.meta.hash).not.toBe(updated.meta.hash);
+	expect(readFileSync(join(root, "src", "edit.ts"), "utf8")).toBe("const a = 3;\n");
+	expect(() => writeWorktreeFile("w1", "../escape.ts", "nope")).toThrow();
+	expect(() => writeWorktreeFile("w1", ".git/HEAD", "nope")).toThrow();
 });
