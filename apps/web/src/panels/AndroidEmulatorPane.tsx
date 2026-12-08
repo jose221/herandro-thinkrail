@@ -256,6 +256,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	);
 	const [recordedMs, setRecordedMs] = useState(0);
 	const pointerStart = useRef<ScreenPoint | null>(null);
+	const screenButtonRef = useRef<HTMLButtonElement | null>(null);
 	const suppressClick = useRef(false);
 	const keyBufferRef = useRef("");
 	const keyFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -747,28 +748,32 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	};
 
 	const handleScreenKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-		if (!running || isBusy) return;
+		if (!running) return;
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		if (event.key === "Enter") {
 			event.preventDefault();
+			event.stopPropagation();
 			flushScreenKeys();
 			sendKeyevent("enter");
 			return;
 		}
 		if (event.key === "Backspace") {
 			event.preventDefault();
+			event.stopPropagation();
 			flushScreenKeys();
 			sendKeyevent("backspace");
 			return;
 		}
 		if (event.key === "Escape") {
 			event.preventDefault();
+			event.stopPropagation();
 			flushScreenKeys();
 			sendKeyevent("back");
 			return;
 		}
 		if (event.key.length === 1 && event.key !== "%") {
 			event.preventDefault();
+			event.stopPropagation();
 			keyBufferRef.current += event.key;
 			if (keyFlushTimerRef.current) clearTimeout(keyFlushTimerRef.current);
 			keyFlushTimerRef.current = setTimeout(() => flushScreenKeys(), 45);
@@ -1314,13 +1319,15 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 							<div className="flex min-w-0 justify-center overflow-hidden rounded-sm border border-border-default bg-container-content-bg p-8">
 								{screen && running ? (
 									<button
+										ref={screenButtonRef}
 										type="button"
-										disabled={isBusy}
+										tabIndex={0}
 										aria-label={t("androidEmulator.screenAlt", {
 											width: screen.width,
 											height: screen.height,
 										})}
 										onClick={(event) => {
+											screenButtonRef.current?.focus({ preventScroll: true });
 											if (suppressClick.current) {
 												suppressClick.current = false;
 												return;
@@ -1338,6 +1345,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 											void tap(point.x, point.y);
 										}}
 										onPointerDown={(event) => {
+											event.currentTarget.focus({ preventScroll: true });
 											if (!running || isBusy) return;
 											suppressClick.current = false;
 											pointerStart.current = readScreenPoint(
