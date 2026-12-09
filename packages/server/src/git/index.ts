@@ -31,6 +31,7 @@ export {
 	resolveCommitOid,
 	resolveDiffRange,
 } from "./diffScope";
+export { gitBlameFile, gitFileHistory } from "./fileHistory";
 export {
 	canonicalPath,
 	commitsAheadOf,

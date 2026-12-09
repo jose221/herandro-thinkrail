@@ -1,4 +1,13 @@
-import { RiArrowGoBackLine, RiErrorWarningLine, RiSave3Line } from "@remixicon/react";
+import {
+	RiArrowGoBackLine,
+	RiCloseLine,
+	RiCodeSSlashLine,
+	RiErrorWarningLine,
+	RiGroupLine,
+	RiHistoryLine,
+	RiSave3Line,
+} from "@remixicon/react";
+import type { GitBlameLine, GitFileCommit, IdeReferenceItem } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import {
 	describeResource,
@@ -12,7 +21,7 @@ import {
 	UnplacedReviewStrip,
 	useRendererSelection,
 } from "@thinkrail/resource-renderers";
-import { Button } from "@thinkrail/ui/button";
+import { Button, IconButton } from "@thinkrail/ui/button";
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { Toolbar } from "@thinkrail/ui/toolbar";
@@ -28,6 +37,7 @@ import { getTransport } from "../transport";
 import { supportsDebug, toggleWorkspaceBreakpoint } from "./debugActions";
 import { saveFileTab, supportsEditorCoding } from "./fileTreeActions";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
+import { openFileAtLine } from "./openTabs";
 import { resourceBytesUrl, useResetViewStateOnImplementationChange } from "./resourcePane";
 import { reviewFlagFor } from "./reviewModel";
 import { SendReviewButton } from "./SendReviewButton";
@@ -36,9 +46,30 @@ import { useFileReview } from "./useReviewCommenting";
 
 const loading = <LoadingRegion rows={12} className="h-full p-12" testId="file-pane-loading" />;
 
+function wordAtPosition(text: string | undefined, line: number, column: number): string {
+	if (!text) return "";
+	const lines = text.split(/\r?\n/);
+	const raw = lines[line - 1] ?? "";
+	let start = Math.max(0, Math.min(raw.length, column - 1));
+	let end = start;
+	const isWord = (ch: string) => /[A-Za-z0-9_$]/.test(ch);
+	while (start > 0 && isWord(raw[start - 1] ?? "")) start--;
+	while (end < raw.length && isWord(raw[end] ?? "")) end++;
+	return raw.slice(start, end);
+}
+
 export function FilePane({ tab }: { tab: FileTab }) {
 	const t = useT();
 	const [cursor, setCursor] = useState({ line: 1, column: 1 });
+	const [usagesPopup, setUsagesPopup] = useState<{
+		symbol: string;
+		items: IdeReferenceItem[];
+		loading: boolean;
+	} | null>(null);
+	const [blameOpen, setBlameOpen] = useState(false);
+	const [blameLines, setBlameLines] = useState<GitBlameLine[]>([]);
+	const [historyOpen, setHistoryOpen] = useState(false);
+	const [historyCommits, setHistoryCommits] = useState<GitFileCommit[]>([]);
 	const setTabRenderer = useAppStore((state) => state.setTabRenderer);
 	const codingSupported = useAppStore((state) => supportsEditorCoding(state.protocolVersion));
 	const debugSupported = useAppStore((state) => supportsDebug(state.protocolVersion));
@@ -204,6 +235,69 @@ export function FilePane({ tab }: { tab: FileTab }) {
 						) : null}
 						<OpenInBrowserButton workspaceId={tab.workspaceId} path={tab.path} />
 						<SendReviewButton workspaceId={tab.workspaceId} path={tab.path} />
+						{canEdit ? (
+							<>
+								<Button
+									size="s"
+									variant={usagesPopup ? "primary" : "ghost"}
+									iconLeft={RiCodeSSlashLine}
+									onClick={() => {
+										const symbol = wordAtPosition(content?.text, cursor.line, cursor.column);
+										if (!symbol) return;
+										setUsagesPopup({ symbol, items: [], loading: true });
+										void getTransport()
+											.request("ide.usages", {
+												workspaceId: tab.workspaceId,
+												symbol,
+												mode: "all",
+												limit: 100,
+											})
+											.then((items) => setUsagesPopup({ symbol, items, loading: false }))
+											.catch(() => setUsagesPopup({ symbol, items: [], loading: false }));
+									}}
+								>
+									{t("panels.filePane.usages")}
+								</Button>
+								<Button
+									size="s"
+									variant={blameOpen ? "primary" : "ghost"}
+									iconLeft={RiGroupLine}
+									onClick={() => {
+										const next = !blameOpen;
+										setBlameOpen(next);
+										if (next) {
+											void getTransport()
+												.request("git.blame", { workspaceId: tab.workspaceId, path: tab.path })
+												.then(setBlameLines)
+												.catch(() => setBlameLines([]));
+										}
+									}}
+								>
+									{t("panels.filePane.blame")}
+								</Button>
+								<Button
+									size="s"
+									variant={historyOpen ? "primary" : "ghost"}
+									iconLeft={RiHistoryLine}
+									onClick={() => {
+										const next = !historyOpen;
+										setHistoryOpen(next);
+										if (next) {
+											void getTransport()
+												.request("git.fileHistory", {
+													workspaceId: tab.workspaceId,
+													path: tab.path,
+													limit: 25,
+												})
+												.then(setHistoryCommits)
+												.catch(() => setHistoryCommits([]));
+										}
+									}}
+								>
+									{t("panels.filePane.history")}
+								</Button>
+							</>
+						) : null}
 						<RendererToggles
 							candidates={candidates}
 							renderer={renderer}
@@ -246,7 +340,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				{...(placedThreadIds ? { placedThreadIds } : {})}
 				onSelectRenderer={(rendererId) => setTabRenderer(tab.workspaceId, tab.id, rendererId)}
 			/>
-			<div className="min-h-0 flex-1">
+			<div className="relative min-h-0 flex-1">
 				<Suspense fallback={loading}>
 					<RendererView
 						key={implementationKey}
@@ -277,7 +371,127 @@ export function FilePane({ tab }: { tab: FileTab }) {
 							: {})}
 					/>
 				</Suspense>
+				{usagesPopup ? (
+					<div className="absolute top-12 right-12 z-30 flex max-h-80 w-96 max-w-full flex-col overflow-hidden rounded-md border border-border-default bg-container-elevated-bg shadow-lg">
+						<div className="flex items-center justify-between border-border-muted border-b px-12 py-6 tr-text-metadata text-text-default">
+							<span className="truncate tr-title-compact">
+								{t("panels.filePane.usagesTitle", {
+									symbol: usagesPopup.symbol,
+									count: usagesPopup.items.length,
+								})}
+							</span>
+							<IconButton
+								size="s"
+								variant="ghost"
+								icon={RiCloseLine}
+								label={t("panels.filePane.usages")}
+								onClick={() => setUsagesPopup(null)}
+							/>
+						</div>
+						<div className="flex-1 overflow-y-auto p-4">
+							{usagesPopup.loading ? (
+								<div className="p-8 tr-text-metadata text-text-muted">
+									{t("panels.filePane.loading")}
+								</div>
+							) : usagesPopup.items.length === 0 ? (
+								<div className="p-8 tr-text-metadata text-text-muted">
+									{t("panels.filePane.noResults")}
+								</div>
+							) : (
+								usagesPopup.items.map((item, idx) => (
+									<button
+										key={`${item.path}:${item.line}:${idx}`}
+										type="button"
+										onClick={() => {
+											void openFileAtLine(
+												tab.workspaceId,
+												item.path,
+												{ line: item.line, column: item.column },
+												"keep",
+											);
+											setUsagesPopup(null);
+										}}
+										className="flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered"
+									>
+										<div className="flex items-center gap-6 tr-text-metadata">
+											<span className="rounded-xs bg-primary-soft px-4 py-2 text-primary">
+												{item.kind}
+											</span>
+											<span className="truncate tr-title-compact text-text-default">
+												{item.path}:{item.line}
+											</span>
+										</div>
+										<code className="truncate tr-code-text text-text-muted">{item.preview}</code>
+									</button>
+								))
+							)}
+						</div>
+					</div>
+				) : null}
 			</div>
+			{blameOpen ? (
+				<div className="flex h-44 shrink-0 flex-col border-border-default border-t bg-container-sidebar-bg">
+					<div className="flex items-center justify-between border-border-muted border-b px-12 py-4 tr-text-metadata text-text-muted">
+						<span>{t("panels.filePane.blameTitle", { count: blameLines.length })}</span>
+						<IconButton
+							size="s"
+							variant="ghost"
+							icon={RiCloseLine}
+							label={t("panels.filePane.blame")}
+							onClick={() => setBlameOpen(false)}
+						/>
+					</div>
+					<div className="flex-1 overflow-y-auto tr-code-text">
+						{blameLines.map((b) => (
+							<button
+								key={`${b.commit}:${b.line}`}
+								type="button"
+								onClick={() =>
+									void openFileAtLine(tab.workspaceId, tab.path, { line: b.line }, "keep")
+								}
+								className="flex w-full items-center gap-8 px-12 py-2 text-left hover:bg-control-bg-hovered"
+							>
+								<span className="w-10 shrink-0 text-text-muted">{b.line}</span>
+								<span className="w-16 shrink-0 text-primary">{b.dateLabel}</span>
+								<span className="w-28 shrink-0 truncate text-text-default">{b.author}</span>
+								<span className="w-16 shrink-0 text-text-muted">{b.shortHash}</span>
+								<span className="truncate text-text-muted">{b.summary}</span>
+							</button>
+						))}
+					</div>
+				</div>
+			) : null}
+			{historyOpen ? (
+				<div className="flex h-48 shrink-0 flex-col border-border-default border-t bg-container-sidebar-bg">
+					<div className="flex items-center justify-between border-border-muted border-b px-12 py-4 tr-text-metadata text-text-muted">
+						<span>{t("panels.filePane.historyTitle", { count: historyCommits.length })}</span>
+						<IconButton
+							size="s"
+							variant="ghost"
+							icon={RiCloseLine}
+							label={t("panels.filePane.history")}
+							onClick={() => setHistoryOpen(false)}
+						/>
+					</div>
+					<div className="flex-1 overflow-y-auto px-12 py-4 tr-text-metadata">
+						{historyCommits.map((c) => (
+							<div key={c.commit} className="border-border-muted border-b py-4">
+								<div className="flex items-center gap-8">
+									<code className="tr-code-text text-primary">{c.shortHash}</code>
+									<span className="tr-title-compact text-text-default">{c.author}</span>
+									<span className="text-text-muted">{c.date}</span>
+									<span className="min-w-0 flex-1 truncate text-text-default">{c.subject}</span>
+								</div>
+								{c.files && c.files.length > 0 ? (
+									<div className="mt-2 truncate text-text-muted">
+										{t("panels.filePane.changedFiles", { files: c.files.join(", ") })}
+									</div>
+								) : null}
+							</div>
+						))}
+					</div>
+				</div>
+			) : null}
 			{canEdit ? (
 				<div
 					data-testid="file-pane-status"

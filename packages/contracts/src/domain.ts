@@ -3912,3 +3912,38 @@ export interface DebugEvent {
 	output?: DebugOutputEntry;
 	breakpoints?: DebugBreakpoint[];
 }
+
+export interface IdeSymbolItem {
+	name: string;
+	kind: string;
+	path: string;
+	line: number;
+	signature?: string;
+}
+
+export interface IdeReferenceItem {
+	path: string;
+	line: number;
+	column: number;
+	preview: string;
+	kind: "definition" | "implementation" | "usage";
+}
+
+export interface GitBlameLine {
+	line: number;
+	commit: string;
+	shortHash: string;
+	author: string;
+	authorTime: number;
+	dateLabel: string;
+	summary: string;
+}
+
+export interface GitFileCommit {
+	commit: string;
+	shortHash: string;
+	author: string;
+	date: string;
+	subject: string;
+	files?: string[];
+}

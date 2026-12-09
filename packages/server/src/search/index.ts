@@ -1,3 +1,4 @@
+export { findWorkspaceUsages, searchWorkspaceSymbols } from "./ideIndex";
 export {
 	createSearchService,
 	type SearchReaders,

@@ -248,6 +248,7 @@ import {
 	commitsAheadOf,
 	countPushDivergence,
 	countPushTargetDivergence,
+	gitBlameFile,
 	gitControlAbort,
 	gitControlBranches,
 	gitControlCherryPick,
@@ -273,6 +274,7 @@ import {
 	gitControlSwitchBranch,
 	gitControlUnstage,
 	gitDiffFile,
+	gitFileHistory,
 	gitStatus,
 	ignoredPaths,
 	listBranches,
@@ -341,6 +343,7 @@ import {
 	sendableComments,
 	updateComment,
 } from "../reviews";
+import { findWorkspaceUsages, searchWorkspaceSymbols } from "../search";
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
 import { cancelSpeechInstall, installSpeech, removeSpeech } from "../speech";
@@ -1281,6 +1284,26 @@ const handlers: WsHandlers = {
 			character: p.character,
 			...(p.triggerCharacter ? { triggerCharacter: p.triggerCharacter } : {}),
 		});
+	},
+	"ide.symbols": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return [];
+		return searchWorkspaceSymbols(workspaceRoot, p.query, p.kind ?? "all", p.limit ?? 80);
+	},
+	"ide.usages": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return [];
+		return findWorkspaceUsages(workspaceRoot, p.symbol, p.mode ?? "all", p.limit ?? 150);
+	},
+	"git.blame": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return [];
+		return gitBlameFile(workspaceRoot, p.path);
+	},
+	"git.fileHistory": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return [];
+		return gitFileHistory(workspaceRoot, p.path, p.limit ?? 25);
 	},
 	"fs.createFile": (p) => {
 		void ensureWatch(p.workspaceId);

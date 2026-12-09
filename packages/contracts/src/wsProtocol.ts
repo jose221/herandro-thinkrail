@@ -58,6 +58,7 @@ import type {
 	ExtensionCatalogEntry,
 	ExtensionQueryParams,
 	FileNode,
+	GitBlameLine,
 	GitCommit,
 	GitControlBranches,
 	GitControlCommitFile,
@@ -68,6 +69,7 @@ import type {
 	GitControlStashEntry,
 	GitControlStatus,
 	GitDiffScope,
+	GitFileCommit,
 	GithubAuthStatus,
 	GitStatus,
 	HistoryScope,
@@ -79,6 +81,8 @@ import type {
 	HttpHistoryEntry,
 	HttpRequestInput,
 	HttpResponseResult,
+	IdeReferenceItem,
+	IdeSymbolItem,
 	InstalledFontsResult,
 	JbcentralActionResult,
 	JbcentralConnectResult,
@@ -596,6 +600,10 @@ export const WS_METHODS = {
 	fsReadFile: "fs.readFile",
 	fsWriteFile: "fs.writeFile",
 	editorComplete: "editor.complete",
+	ideSymbols: "ide.symbols",
+	ideUsages: "ide.usages",
+	gitBlame: "git.blame",
+	gitFileHistory: "git.fileHistory",
 	fsCreateFile: "fs.createFile",
 	fsCreateDir: "fs.createDir",
 	fsCopy: "fs.copy",
@@ -1493,6 +1501,32 @@ export interface WsMethodMap {
 			triggerCharacter?: string;
 		};
 		result: EditorCompletionItem[];
+	};
+	"ide.symbols": {
+		params: {
+			workspaceId: string;
+			query: string;
+			kind?: "all" | "classes";
+			limit?: number;
+		};
+		result: IdeSymbolItem[];
+	};
+	"ide.usages": {
+		params: {
+			workspaceId: string;
+			symbol: string;
+			mode?: "all" | "definition" | "implementations";
+			limit?: number;
+		};
+		result: IdeReferenceItem[];
+	};
+	"git.blame": {
+		params: { workspaceId: string; path: string };
+		result: GitBlameLine[];
+	};
+	"git.fileHistory": {
+		params: { workspaceId: string; path: string; limit?: number };
+		result: GitFileCommit[];
 	};
 	"fs.writeFile": {
 		params: {

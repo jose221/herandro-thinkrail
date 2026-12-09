@@ -286,7 +286,36 @@ export function useGlobalHotkeys(actions: GlobalHotkeyActions): void {
 			} else if (!useAppStore.getState().searchOpen) openChatHistory();
 		};
 		const detector = createDoubleShiftDetector();
+		let lastTabAt = 0;
 		const onDoubleShiftKeyDown = (event: KeyboardEvent) => {
+			if (
+				event.key === "Tab" &&
+				!event.metaKey &&
+				!event.ctrlKey &&
+				!event.altKey &&
+				!event.shiftKey &&
+				!keyboardClaimed()
+			) {
+				const target = event.target as HTMLElement | null;
+				const inEditable =
+					target &&
+					(target.tagName === "INPUT" ||
+						target.tagName === "TEXTAREA" ||
+						target.tagName === "SELECT" ||
+						target.isContentEditable);
+				const now = Date.now();
+				if (!inEditable && now - lastTabAt < 280) {
+					lastTabAt = 0;
+					event.preventDefault();
+					const state = useAppStore.getState();
+					if (!hasModalOtherThanSearch()) {
+						if (state.searchOpen) state.closeSearch();
+						else state.openSearch();
+					}
+					return;
+				}
+				lastTabAt = now;
+			}
 			if (keyboardClaimed()) detector.reset();
 			else detector.keydown(event);
 		};
