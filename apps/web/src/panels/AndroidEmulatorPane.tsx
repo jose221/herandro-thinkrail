@@ -264,7 +264,6 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	const [requestFailed, setRequestFailed] = useState(false);
 	const [tapX, setTapX] = useState("");
 	const [tapY, setTapY] = useState("");
-	const [text, setText] = useState("");
 	const [fromX, setFromX] = useState("");
 	const [fromY, setFromY] = useState("");
 	const [toX, setToX] = useState("");
@@ -841,6 +840,24 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		}
 	};
 
+	const handleScreenPaste = (event: React.ClipboardEvent<HTMLButtonElement>) => {
+		if (!running) return;
+		const pasted = event.clipboardData?.getData("text");
+		if (!pasted) return;
+		event.preventDefault();
+		event.stopPropagation();
+		flushScreenKeys();
+		void getTransport()
+			.request("android.emulator.type", { text: pasted })
+			.then(async () => {
+				noteActivity();
+				if (!liveStreamActive) {
+					setScreen(await getTransport().request("android.emulator.screen", {}));
+				}
+			})
+			.catch(() => setRequestFailed(true));
+	};
+
 	const startAnnotate = async () => {
 		if (!running) return;
 		setCaptureBusy(true);
@@ -925,16 +942,6 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		event.preventDefault();
 		if (tapX === "" || tapY === "") return;
 		void tap(Number(tapX), Number(tapY));
-	};
-
-	const submitText = (event: FormEvent<HTMLFormElement>) => {
-		event.preventDefault();
-		if (!text.trim()) return;
-		void runAction(async () => {
-			await getTransport().request("android.emulator.type", { text });
-			setText("");
-			setScreen(await getTransport().request("android.emulator.screen", {}));
-		});
 	};
 
 	const submitSwipe = (event: FormEvent<HTMLFormElement>) => {
@@ -1506,6 +1513,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 											pointerStart.current = null;
 										}}
 										onKeyDown={handleScreenKeyDown}
+										onPaste={handleScreenPaste}
 										className="flex max-h-[58vh] w-fit min-w-0 max-w-full cursor-pointer touch-none items-center justify-center overflow-hidden rounded-md border border-border-default bg-container-content-bg p-0 shadow-md focus-visible:focus-ring disabled:cursor-default"
 										data-testid="android-emulator-screen"
 									>
@@ -1537,38 +1545,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 					</section>
 
 					<section className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-container-sidebar-bg p-12">
-						<form onSubmit={submitText} className="flex min-w-0 flex-col gap-6">
-							<label htmlFor="android-emulator-text" className="text-text-default tr-title-compact">
-								{t("androidEmulator.text")}
-							</label>
-							<div className="flex min-w-0 flex-col gap-8 sm:flex-row">
-								<input
-									id="android-emulator-text"
-									type="text"
-									autoComplete="off"
-									maxLength={2000}
-									value={text}
-									placeholder={t("androidEmulator.textPlaceholder")}
-									onChange={(event) => setText(event.currentTarget.value)}
-									disabled={!running || isBusy}
-									className={`${INPUT_CLASS} flex-1`}
-								/>
-								<Button
-									type="submit"
-									variant="outline"
-									size="m"
-									disabled={!running || isBusy || !text.trim()}
-									data-testid="android-emulator-type"
-								>
-									{t("androidEmulator.type")}
-								</Button>
-							</div>
-						</form>
-
-						<form
-							onSubmit={submitInstall}
-							className="flex min-w-0 flex-col gap-6 border-border-default border-t pt-12"
-						>
+						<form onSubmit={submitInstall} className="flex min-w-0 flex-col gap-6">
 							<div className="flex flex-wrap items-baseline justify-between gap-4">
 								<h3 className="tr-title-compact text-text-default">
 									{t("androidEmulator.installTitle")}
