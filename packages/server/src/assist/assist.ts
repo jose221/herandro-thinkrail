@@ -227,6 +227,9 @@ export interface CommitMessageInput {
 	files: string[];
 	diff: string;
 	systemPrompt?: string | undefined;
+	model?: string | undefined;
+	thinking?: string | undefined;
+	extraParams?: Record<string, unknown> | undefined;
 }
 
 export async function suggestCommitMessage(input: CommitMessageInput): Promise<string | null> {
@@ -251,6 +254,9 @@ export async function suggestCommitMessage(input: CommitMessageInput): Promise<s
 			system,
 			prompt: parts.join("\n\n"),
 			tier: "cheap",
+			...(input.model ? { model: input.model } : {}),
+			...(input.thinking ? { thinking: input.thinking } : {}),
+			...(input.extraParams ? { extraParams: input.extraParams } : {}),
 			maxTokens: COMMIT_MESSAGE_MAX_TOKENS,
 			signal: AbortSignal.timeout(COMMIT_MESSAGE_TIMEOUT_MS),
 		});

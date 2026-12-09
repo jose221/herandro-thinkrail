@@ -15,12 +15,7 @@ test("renders an explicit, stopped-by-default Android emulator surface", () => {
 	expect(markup).toContain('data-testid="android-emulator-stop"');
 	expect(markup).toContain('data-testid="android-emulator-screen-refresh"');
 	expect(markup).toContain('data-testid="android-emulator-install"');
-	expect(markup).toContain(
-		'data-testid="android-emulator-perf-balanced" data-active="true" aria-pressed="true"',
-	);
-	expect(markup).toContain(
-		'data-testid="android-emulator-display-embedded" data-active="true" aria-pressed="true"',
-	);
+	expect(markup).toContain('data-testid="android-emulator-settings-toggle"');
 	expect(markup).toContain('data-testid="android-emulator-logcat-console"');
 	expect(markup).toContain("Start an emulator to inspect its screen.");
 	expect(markup).not.toContain('data-testid="android-emulator-screen-live" aria-pressed="true"');

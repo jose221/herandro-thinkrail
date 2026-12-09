@@ -2177,6 +2177,9 @@ const handlers: WsHandlers = {
 			files: targetFiles.map((f) => `${f.status}: ${f.path}`),
 			diff: diffChunks.join("\n\n"),
 			systemPrompt: params.systemPrompt,
+			model: params.model,
+			thinking: params.thinking,
+			extraParams: params.extraParams,
 		});
 		return { message };
 	},

@@ -2378,7 +2378,13 @@ export interface WsMethodMap {
 		result: GitControlCommitResult;
 	};
 	"git.control.suggestCommitMessage": {
-		params: { workspaceId: string; systemPrompt?: string };
+		params: {
+			workspaceId: string;
+			systemPrompt?: string;
+			model?: string;
+			thinking?: string;
+			extraParams?: Record<string, unknown>;
+		};
 		result: { message: string | null };
 	};
 	"git.control.fetch": {

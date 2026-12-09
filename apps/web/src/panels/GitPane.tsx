@@ -3,7 +3,6 @@ import {
 	RiArrowDownSLine,
 	RiArrowGoBackLine,
 	RiCheckLine,
-	RiCloseLine,
 	RiDeleteBin6Line,
 	RiFileCopyLine,
 	RiGitBranchLine,
@@ -28,6 +27,13 @@ import {
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@thinkrail/ui/dialog";
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -40,25 +46,36 @@ import { openDiffInTab } from "./openTabs";
 
 const COMMIT_PROMPT_STORAGE_KEY = "thinkrail:git:commit-prompt";
 const AUTO_STAGE_STORAGE_KEY = "thinkrail:git:auto-stage";
+const COMMIT_MODEL_STORAGE_KEY = "thinkrail:git:commit-model";
+const COMMIT_THINKING_STORAGE_KEY = "thinkrail:git:commit-thinking";
+const COMMIT_EXTRA_PARAMS_STORAGE_KEY = "thinkrail:git:commit-extra-params";
 
-function loadCommitPrompt(): string {
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+
+function readStorage(key: string, fallback = ""): string {
 	try {
-		return typeof localStorage !== "undefined"
-			? (localStorage.getItem(COMMIT_PROMPT_STORAGE_KEY) ?? "")
-			: "";
+		return typeof localStorage !== "undefined" ? (localStorage.getItem(key) ?? fallback) : fallback;
 	} catch {
-		return "";
+		return fallback;
 	}
 }
 
-function loadAutoStage(): boolean {
+function writeStorage(key: string, value: string): void {
 	try {
-		return typeof localStorage !== "undefined"
-			? localStorage.getItem(AUTO_STAGE_STORAGE_KEY) === "true"
-			: false;
-	} catch {
-		return false;
-	}
+		if (typeof localStorage !== "undefined") localStorage.setItem(key, value);
+	} catch {}
+}
+
+function parseExtraParamsJson(raw: string): Record<string, unknown> | undefined {
+	const trimmed = raw.trim();
+	if (!trimmed) return undefined;
+	try {
+		const parsed = JSON.parse(trimmed) as unknown;
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			return parsed as Record<string, unknown>;
+		}
+	} catch {}
+	return undefined;
 }
 
 const INPUT_CLASS =
@@ -119,6 +136,7 @@ function fileDir(path: string): string {
 export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
+	const availableModels = useAppStore((state) => state.models);
 	const supported = protocolVersion !== null && protocolVersion >= WORKSPACE_TOOLS_PROTOCOL_VERSION;
 	const [status, setStatus] = useState<GitControlStatus | null>(null);
 	const [branches, setBranches] = useState<GitControlBranches | null>(null);
@@ -132,8 +150,17 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [commitDetail, setCommitDetail] = useState<CommitDetail | null>(null);
 	const [commitMessage, setCommitMessage] = useState("");
 	const [amend, setAmend] = useState(false);
-	const [commitPrompt, setCommitPrompt] = useState(loadCommitPrompt);
-	const [autoStageOnCommit, setAutoStageOnCommit] = useState(loadAutoStage);
+	const [commitPrompt, setCommitPrompt] = useState(() => readStorage(COMMIT_PROMPT_STORAGE_KEY));
+	const [autoStageOnCommit, setAutoStageOnCommit] = useState(
+		() => readStorage(AUTO_STAGE_STORAGE_KEY) === "true",
+	);
+	const [commitModel, setCommitModel] = useState(() => readStorage(COMMIT_MODEL_STORAGE_KEY));
+	const [commitThinking, setCommitThinking] = useState(
+		() => readStorage(COMMIT_THINKING_STORAGE_KEY) || "off",
+	);
+	const [commitExtraParams, setCommitExtraParams] = useState(() =>
+		readStorage(COMMIT_EXTRA_PARAMS_STORAGE_KEY),
+	);
 	const [commitSettingsOpen, setCommitSettingsOpen] = useState(false);
 	const [branchName, setBranchName] = useState("");
 	const [createOpen, setCreateOpen] = useState(false);
@@ -278,9 +305,13 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 	const generateCommitWithAi = () =>
 		run("ai-commit", async () => {
+			const extraParams = parseExtraParamsJson(commitExtraParams);
 			const res = await getTransport().request("git.control.suggestCommitMessage", {
 				workspaceId,
 				...(commitPrompt.trim() ? { systemPrompt: commitPrompt.trim() } : {}),
+				...(commitModel ? { model: commitModel } : {}),
+				...(commitThinking && commitThinking !== "off" ? { thinking: commitThinking } : {}),
+				...(extraParams ? { extraParams } : {}),
 			});
 			if (res.message) {
 				setCommitMessage(res.message);
@@ -937,63 +968,80 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								</div>
 							</aside>
 						) : null}
-						<aside className="flex min-h-0 max-h-[45%] w-full shrink-0 flex-col border-border-default border-b @xl:max-h-none @xl:w-[42%] @xl:border-r @xl:border-b-0">
-							<div className="flex shrink-0 gap-2 overflow-x-auto border-border-default border-b px-8">
+						<aside
+							className={cn(
+								"flex min-h-0 w-full shrink-0 flex-col border-border-default bg-container-sidebar-bg @xl:max-h-none @xl:w-[44%] @xl:border-r @xl:border-b-0",
+								view === "changes" ? "flex-1 @xl:flex-none" : "max-h-[45%] border-b",
+							)}
+						>
+							<div className="flex shrink-0 items-center gap-4 overflow-x-auto border-border-default border-b bg-container-header-bg px-8 py-4">
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "history"}
 									className={cn(
-										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
 										view === "history"
-											? "border-primary text-text-default"
+											? "border-border-default bg-control-bg text-text-default"
 											: "border-transparent text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("history")}
 								>
-									{t("git.history")} ({log.length})
+									<span>{t("git.history")}</span>
+									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
+										{log.length}
+									</span>
 								</button>
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "changes"}
 									className={cn(
-										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
 										view === "changes"
-											? "border-primary text-text-default"
+											? "border-border-default bg-control-bg text-text-default"
 											: "border-transparent text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("changes")}
 								>
-									{t("git.changes")} ({status.files.length})
+									<span>{t("git.changes")}</span>
+									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
+										{status.files.length}
+									</span>
 								</button>
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "worktrees"}
 									className={cn(
-										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
 										view === "worktrees"
-											? "border-primary text-text-default"
+											? "border-border-default bg-control-bg text-text-default"
 											: "border-transparent text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("worktrees")}
 								>
-									{t("git.worktrees")} ({branches.worktrees?.length ?? 0})
+									<span>{t("git.worktrees")}</span>
+									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
+										{branches.worktrees?.length ?? 0}
+									</span>
 								</button>
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "stash"}
 									className={cn(
-										"shrink-0 border-b-2 px-8 py-6 tr-text-metadata",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
 										view === "stash"
-											? "border-primary text-text-default"
+											? "border-border-default bg-control-bg text-text-default"
 											: "border-transparent text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("stash")}
 								>
-									{t("git.stash")} ({stashes.length})
+									<span>{t("git.stash")}</span>
+									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
+										{stashes.length}
+									</span>
 								</button>
 							</div>
 
@@ -1043,149 +1091,234 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									</div>
 								</>
 							) : view === "changes" ? (
-								<div className="min-h-0 flex-1 overflow-auto">
-									{status.files.length === 0 ? (
-										<p className="p-8 text-text-muted tr-text-metadata">{t("git.noChanges")}</p>
-									) : (
-										<>
-											<section className="flex min-w-0 flex-col">
-												<div className="flex items-center gap-4 px-8 py-4">
-													<h3 className="flex-1 tr-text-eyebrow text-text-muted">
-														{t("git.staged")} ({staged.length})
-													</h3>
-													{staged.length > 0 ? (
-														<Button
-															variant="ghost"
-															size="s"
-															disabled={busy !== null}
-															onClick={() => void unstage(staged.map((file) => file.path))}
-														>
-															{t("git.unstageAll")}
-														</Button>
-													) : null}
-												</div>
-												{staged.length === 0 ? (
-													<p className="px-8 pb-4 text-text-subtle tr-text-metadata">
-														{t("git.noneStaged")}
-													</p>
-												) : (
-													staged.map((file) => (
-														<div
-															key={`staged:${file.path}`}
-															className={cn(
-																"flex min-w-0 items-center gap-4 px-8 py-4",
-																selectedFile?.path === file.path && selectedFile.staged
-																	? "bg-primary-subtle"
-																	: "hover:bg-control-bg-hovered",
-															)}
-														>
-															<button
-																type="button"
-																className="flex min-w-0 flex-1 items-center gap-6 text-left"
-																onClick={() => void openDiff(file, true, "preview")}
-																onDoubleClick={() => void openDiff(file, true, "keep")}
-																title={file.path}
-															>
-																<span
-																	className={cn(
-																		"w-12 shrink-0 tr-code-text",
-																		STATUS_CLASS[file.status],
-																	)}
-																>
-																	{STATUS_LABEL[file.status]}
-																</span>
-																<FileTypeIcon path={file.path} className="size-14 shrink-0" />
-																<span className="truncate text-text-default tr-text-metadata">
-																	{file.path}
-																</span>
-															</button>
-															<IconButton
-																icon={RiSubtractLine}
-																label={t("git.unstage")}
+								<>
+									<div className="min-h-0 flex-1 overflow-auto">
+										{status.files.length === 0 ? (
+											<p className="p-8 text-text-muted tr-text-metadata">{t("git.noChanges")}</p>
+										) : (
+											<>
+												<section className="flex min-w-0 flex-col">
+													<div className="flex items-center gap-4 px-8 py-4">
+														<h3 className="flex-1 tr-text-eyebrow text-text-muted">
+															{t("git.staged")} ({staged.length})
+														</h3>
+														{staged.length > 0 ? (
+															<Button
 																variant="ghost"
 																size="s"
 																disabled={busy !== null}
-																onClick={() => void unstage([file.path])}
-															/>
-														</div>
-													))
-												)}
-											</section>
+																onClick={() => void unstage(staged.map((file) => file.path))}
+															>
+																{t("git.unstageAll")}
+															</Button>
+														) : null}
+													</div>
+													{staged.length === 0 ? (
+														<p className="px-8 pb-4 text-text-subtle tr-text-metadata">
+															{t("git.noneStaged")}
+														</p>
+													) : (
+														staged.map((file) => (
+															<div
+																key={`staged:${file.path}`}
+																className={cn(
+																	"flex min-w-0 items-center gap-4 px-8 py-4",
+																	selectedFile?.path === file.path && selectedFile.staged
+																		? "bg-primary-subtle"
+																		: "hover:bg-control-bg-hovered",
+																)}
+															>
+																<button
+																	type="button"
+																	className="flex min-w-0 flex-1 items-center gap-6 text-left"
+																	onClick={() => void openDiff(file, true, "preview")}
+																	onDoubleClick={() => void openDiff(file, true, "keep")}
+																	title={file.path}
+																>
+																	<span
+																		className={cn(
+																			"w-12 shrink-0 tr-code-text",
+																			STATUS_CLASS[file.status],
+																		)}
+																	>
+																		{STATUS_LABEL[file.status]}
+																	</span>
+																	<FileTypeIcon path={file.path} className="size-14 shrink-0" />
+																	<span className="truncate text-text-default tr-text-metadata">
+																		{file.path}
+																	</span>
+																</button>
+																<IconButton
+																	icon={RiSubtractLine}
+																	label={t("git.unstage")}
+																	variant="ghost"
+																	size="s"
+																	disabled={busy !== null}
+																	onClick={() => void unstage([file.path])}
+																/>
+															</div>
+														))
+													)}
+												</section>
 
-											<section className="flex min-w-0 flex-col border-border-default border-t">
-												<div className="flex items-center gap-4 px-8 py-4">
-													<h3 className="flex-1 tr-text-eyebrow text-text-muted">
-														{t("git.unstaged")} ({unstaged.length})
-													</h3>
-													{unstaged.length > 0 ? (
-														<Button
-															variant="ghost"
-															size="s"
-															disabled={busy !== null}
-															onClick={() => void stage(unstaged.map((file) => file.path))}
-														>
-															{t("git.stageAll")}
-														</Button>
-													) : null}
-												</div>
-												{unstaged.length === 0 ? (
-													<p className="px-8 pb-4 text-text-subtle tr-text-metadata">
-														{t("git.noneUnstaged")}
-													</p>
-												) : (
-													unstaged.map((file) => (
-														<div
-															key={`unstaged:${file.path}`}
-															className={cn(
-																"flex min-w-0 items-center gap-4 px-8 py-4",
-																selectedFile?.path === file.path && !selectedFile.staged
-																	? "bg-primary-subtle"
-																	: "hover:bg-control-bg-hovered",
-															)}
-														>
-															<button
-																type="button"
-																className="flex min-w-0 flex-1 items-center gap-6 text-left"
-																onClick={() => void openDiff(file, false, "preview")}
-																onDoubleClick={() => void openDiff(file, false, "keep")}
-																title={file.path}
+												<section className="flex min-w-0 flex-col border-border-default border-t">
+													<div className="flex items-center gap-4 px-8 py-4">
+														<h3 className="flex-1 tr-text-eyebrow text-text-muted">
+															{t("git.unstaged")} ({unstaged.length})
+														</h3>
+														{unstaged.length > 0 ? (
+															<Button
+																variant="ghost"
+																size="s"
+																disabled={busy !== null}
+																onClick={() => void stage(unstaged.map((file) => file.path))}
 															>
-																<span
-																	className={cn(
-																		"w-12 shrink-0 tr-code-text",
-																		STATUS_CLASS[file.status],
-																	)}
+																{t("git.stageAll")}
+															</Button>
+														) : null}
+													</div>
+													{unstaged.length === 0 ? (
+														<p className="px-8 pb-4 text-text-subtle tr-text-metadata">
+															{t("git.noneUnstaged")}
+														</p>
+													) : (
+														unstaged.map((file) => (
+															<div
+																key={`unstaged:${file.path}`}
+																className={cn(
+																	"flex min-w-0 items-center gap-4 px-8 py-4",
+																	selectedFile?.path === file.path && !selectedFile.staged
+																		? "bg-primary-subtle"
+																		: "hover:bg-control-bg-hovered",
+																)}
+															>
+																<button
+																	type="button"
+																	className="flex min-w-0 flex-1 items-center gap-6 text-left"
+																	onClick={() => void openDiff(file, false, "preview")}
+																	onDoubleClick={() => void openDiff(file, false, "keep")}
+																	title={file.path}
 																>
-																	{STATUS_LABEL[file.status]}
-																</span>
-																<FileTypeIcon path={file.path} className="size-14 shrink-0" />
-																<span className="truncate text-text-default tr-text-metadata">
-																	{file.path}
-																</span>
-															</button>
-															<IconButton
-																icon={RiArrowGoBackLine}
-																label={t("git.discard")}
-																variant="ghost"
-																size="s"
-																disabled={busy !== null}
-																onClick={() => discardFiles([file.path])}
-															/>
-															<IconButton
-																icon={RiAddLine}
-																label={t("git.stage")}
-																variant="ghost"
-																size="s"
-																disabled={busy !== null}
-																onClick={() => void stage([file.path])}
-															/>
-														</div>
-													))
-												)}
-											</section>
-										</>
-									)}
-								</div>
+																	<span
+																		className={cn(
+																			"w-12 shrink-0 tr-code-text",
+																			STATUS_CLASS[file.status],
+																		)}
+																	>
+																		{STATUS_LABEL[file.status]}
+																	</span>
+																	<FileTypeIcon path={file.path} className="size-14 shrink-0" />
+																	<span className="truncate text-text-default tr-text-metadata">
+																		{file.path}
+																	</span>
+																</button>
+																<IconButton
+																	icon={RiArrowGoBackLine}
+																	label={t("git.discard")}
+																	variant="ghost"
+																	size="s"
+																	disabled={busy !== null}
+																	onClick={() => discardFiles([file.path])}
+																/>
+																<IconButton
+																	icon={RiAddLine}
+																	label={t("git.stage")}
+																	variant="ghost"
+																	size="s"
+																	disabled={busy !== null}
+																	onClick={() => void stage([file.path])}
+																/>
+															</div>
+														))
+													)}
+												</section>
+											</>
+										)}
+									</div>
+									<div className="shrink-0 border-border-default border-t bg-container-elevated-bg p-8">
+										<div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+											<div className="flex flex-wrap items-center gap-6">
+												<label className="flex items-center gap-4 text-text-subtle tr-text-metadata">
+													<input
+														type="checkbox"
+														checked={amend}
+														onChange={(event) => setAmend(event.currentTarget.checked)}
+													/>
+													<span>{t("git.amend")}</span>
+												</label>
+												<Button
+													variant="ghost"
+													size="s"
+													iconLeft={RiArrowGoBackLine}
+													loading={busy === "reset-soft"}
+													disabled={busy !== null || log.length === 0}
+													onClick={resetSoftLastCommit}
+												>
+													{t("git.undoCommit")}
+												</Button>
+											</div>
+											<div className="flex items-center gap-2">
+												<Button
+													variant="outline"
+													size="s"
+													iconLeft={RiSparklingLine}
+													loading={busy === "ai-commit"}
+													disabled={busy !== null || status.files.length === 0}
+													onClick={() => void generateCommitWithAi()}
+													data-testid="git-commit-generate-ai"
+												>
+													{t("git.generateCommitAi")}
+												</Button>
+												<IconButton
+													icon={RiSettings3Line}
+													label={t("git.commitSettings")}
+													tooltip={t("git.commitSettings")}
+													variant={commitSettingsOpen ? "primary" : "ghost"}
+													size="s"
+													onClick={() => setCommitSettingsOpen(true)}
+													data-testid="git-commit-settings"
+												/>
+											</div>
+										</div>
+
+										<textarea
+											className={cn(INPUT_CLASS, "min-h-[4.5rem] w-full py-6")}
+											value={commitMessage}
+											onChange={(event) => setCommitMessage(event.currentTarget.value)}
+											placeholder={t("git.commitPlaceholder")}
+											data-testid="git-commit-message"
+											maxLength={4_000}
+										/>
+
+										<div className="mt-6 flex flex-wrap items-center justify-between gap-6">
+											<p className="text-text-subtle tr-text-metadata">{t("git.commitHint")}</p>
+											<div className="flex items-center gap-6">
+												<Button
+													variant="primary"
+													size="s"
+													iconLeft={RiCheckLine}
+													loading={busy === "commit"}
+													disabled={!canCommit}
+													onClick={() => void commitStaged(false)}
+													data-testid="git-commit-submit"
+												>
+													{amend ? t("git.amendCommit") : t("git.commit")}
+												</Button>
+												<Button
+													variant="outline"
+													size="s"
+													iconLeft={RiUploadLine}
+													loading={busy === "commit-push"}
+													disabled={!canCommit}
+													onClick={() => void commitStaged(true)}
+													data-testid="git-commit-and-push"
+												>
+													{t("git.commitAndPush")}
+												</Button>
+											</div>
+										</div>
+									</div>
+								</>
 							) : view === "worktrees" ? (
 								<div className="min-h-0 flex-1 overflow-auto">
 									{worktrees.length === 0 ? (
@@ -1605,150 +1738,127 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							)}
 						</section>
 					</div>
-
-					{view === "changes" ? (
-						<div className="relative shrink-0 border-border-default border-t bg-container-elevated-bg p-8">
-							{commitSettingsOpen ? (
-								<div
-									data-testid="git-commit-settings-popover"
-									className="mb-8 flex min-w-0 flex-col gap-8 rounded-md border border-border-default bg-container-content-bg p-12 shadow-md"
-								>
-									<div className="flex items-center justify-between gap-8">
-										<span className="tr-title-compact text-text-default">
-											{t("git.commitSettings")}
-										</span>
-										<IconButton
-											icon={RiCloseLine}
-											label={t("common.close")}
-											variant="ghost"
-											size="s"
-											onClick={() => setCommitSettingsOpen(false)}
-										/>
-									</div>
-									<label className="flex items-center gap-6 text-text-default tr-text-metadata">
-										<input
-											type="checkbox"
-											checked={autoStageOnCommit}
-											onChange={(event) => {
-												const next = event.currentTarget.checked;
-												setAutoStageOnCommit(next);
-												try {
-													localStorage.setItem(AUTO_STAGE_STORAGE_KEY, String(next));
-												} catch {}
-											}}
-										/>
-										<span>{t("git.autoStageOnCommit")}</span>
-									</label>
-									<label className="flex min-w-0 flex-col gap-4">
-										<span className="tr-text-metadata text-text-muted">
-											{t("git.commitPromptLabel")}
-										</span>
-										<textarea
-											value={commitPrompt}
-											onChange={(event) => {
-												const next = event.currentTarget.value;
-												setCommitPrompt(next);
-												try {
-													localStorage.setItem(COMMIT_PROMPT_STORAGE_KEY, next);
-												} catch {}
-											}}
-											placeholder={t("git.commitPromptPlaceholder")}
-											rows={3}
-											className={cn(INPUT_CLASS, "min-h-48 w-full py-6")}
-											data-testid="git-commit-prompt-input"
-										/>
-										<span className="text-text-subtle tr-text-metadata">
-											{t("git.commitPromptHint")}
-										</span>
-									</label>
-								</div>
-							) : null}
-
-							<div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-								<div className="flex flex-wrap items-center gap-6">
-									<label className="flex items-center gap-4 text-text-subtle tr-text-metadata">
-										<input
-											type="checkbox"
-											checked={amend}
-											onChange={(event) => setAmend(event.currentTarget.checked)}
-										/>
-										<span>{t("git.amend")}</span>
-									</label>
-									<Button
-										variant="ghost"
-										size="s"
-										iconLeft={RiArrowGoBackLine}
-										loading={busy === "reset-soft"}
-										disabled={busy !== null || log.length === 0}
-										onClick={resetSoftLastCommit}
-									>
-										{t("git.undoCommit")}
-									</Button>
-								</div>
-								<div className="flex items-center gap-2">
-									<Button
-										variant="outline"
-										size="s"
-										iconLeft={RiSparklingLine}
-										loading={busy === "ai-commit"}
-										disabled={busy !== null || status.files.length === 0}
-										onClick={() => void generateCommitWithAi()}
-										data-testid="git-commit-generate-ai"
-									>
-										{t("git.generateCommitAi")}
-									</Button>
-									<IconButton
-										icon={RiSettings3Line}
-										label={t("git.commitSettings")}
-										tooltip={t("git.commitSettings")}
-										variant={commitSettingsOpen ? "primary" : "ghost"}
-										size="s"
-										onClick={() => setCommitSettingsOpen((prev) => !prev)}
-										data-testid="git-commit-settings"
-									/>
-								</div>
-							</div>
-
-							<textarea
-								className={cn(INPUT_CLASS, "min-h-[4.5rem] w-full py-6")}
-								value={commitMessage}
-								onChange={(event) => setCommitMessage(event.currentTarget.value)}
-								placeholder={t("git.commitPlaceholder")}
-								data-testid="git-commit-message"
-								maxLength={4_000}
-							/>
-
-							<div className="mt-6 flex flex-wrap items-center justify-between gap-6">
-								<p className="text-text-subtle tr-text-metadata">{t("git.commitHint")}</p>
-								<div className="flex items-center gap-6">
-									<Button
-										variant="primary"
-										size="s"
-										iconLeft={RiCheckLine}
-										loading={busy === "commit"}
-										disabled={!canCommit}
-										onClick={() => void commitStaged(false)}
-										data-testid="git-commit-submit"
-									>
-										{amend ? t("git.amendCommit") : t("git.commit")}
-									</Button>
-									<Button
-										variant="outline"
-										size="s"
-										iconLeft={RiUploadLine}
-										loading={busy === "commit-push"}
-										disabled={!canCommit}
-										onClick={() => void commitStaged(true)}
-										data-testid="git-commit-and-push"
-									>
-										{t("git.commitAndPush")}
-									</Button>
-								</div>
-							</div>
-						</div>
-					) : null}
 				</div>
 			) : null}
+			<Dialog open={commitSettingsOpen} onOpenChange={setCommitSettingsOpen}>
+				<DialogContent className="max-w-[32rem]" data-testid="git-commit-settings-modal">
+					<DialogHeader>
+						<DialogTitle>{t("git.commitSettings")}</DialogTitle>
+					</DialogHeader>
+					<div className="flex min-w-0 flex-col gap-12">
+						<label className="flex items-center gap-6 text-text-default tr-text-ui">
+							<input
+								type="checkbox"
+								checked={autoStageOnCommit}
+								onChange={(event) => {
+									const next = event.currentTarget.checked;
+									setAutoStageOnCommit(next);
+									writeStorage(AUTO_STAGE_STORAGE_KEY, String(next));
+								}}
+							/>
+							<span>{t("git.autoStageOnCommit")}</span>
+						</label>
+
+						<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+							<label className="flex min-w-0 flex-col gap-4">
+								<span className="tr-text-metadata text-text-muted">
+									{t("git.commitModelLabel")}
+								</span>
+								<select
+									value={commitModel}
+									onChange={(event) => {
+										const next = event.currentTarget.value;
+										setCommitModel(next);
+										writeStorage(COMMIT_MODEL_STORAGE_KEY, next);
+									}}
+									className={INPUT_CLASS}
+									data-testid="git-commit-model-select"
+								>
+									<option value="">{t("git.commitModelAuto")}</option>
+									{availableModels.map((m) => {
+										const value = `${m.provider}/${m.id}`;
+										return (
+											<option key={value} value={value}>
+												{m.provider} · {m.name || m.id}
+											</option>
+										);
+									})}
+								</select>
+							</label>
+
+							<label className="flex min-w-0 flex-col gap-4">
+								<span className="tr-text-metadata text-text-muted">
+									{t("git.commitThinkingLabel")}
+								</span>
+								<select
+									value={commitThinking}
+									onChange={(event) => {
+										const next = event.currentTarget.value;
+										setCommitThinking(next);
+										writeStorage(COMMIT_THINKING_STORAGE_KEY, next);
+									}}
+									className={INPUT_CLASS}
+									data-testid="git-commit-thinking-select"
+								>
+									{THINKING_LEVELS.map((lvl) => (
+										<option key={lvl} value={lvl}>
+											{lvl}
+										</option>
+									))}
+								</select>
+							</label>
+						</div>
+
+						<label className="flex min-w-0 flex-col gap-4">
+							<span className="tr-text-metadata text-text-muted">{t("git.commitPromptLabel")}</span>
+							<textarea
+								value={commitPrompt}
+								onChange={(event) => {
+									const next = event.currentTarget.value;
+									setCommitPrompt(next);
+									writeStorage(COMMIT_PROMPT_STORAGE_KEY, next);
+								}}
+								placeholder={t("git.commitPromptPlaceholder")}
+								rows={3}
+								className={cn(INPUT_CLASS, "min-h-48 w-full py-6")}
+								data-testid="git-commit-prompt-input"
+							/>
+							<span className="text-text-subtle tr-text-metadata">{t("git.commitPromptHint")}</span>
+						</label>
+
+						<label className="flex min-w-0 flex-col gap-4">
+							<span className="tr-text-metadata text-text-muted">
+								{t("git.commitExtraParamsLabel")}
+							</span>
+							<textarea
+								value={commitExtraParams}
+								onChange={(event) => {
+									const next = event.currentTarget.value;
+									setCommitExtraParams(next);
+									writeStorage(COMMIT_EXTRA_PARAMS_STORAGE_KEY, next);
+								}}
+								placeholder={t("git.commitExtraParamsPlaceholder")}
+								rows={2}
+								className={cn(INPUT_CLASS, "min-h-40 w-full py-6 tr-code-text-small")}
+								data-testid="git-commit-extra-params-input"
+							/>
+							<span className="text-text-subtle tr-text-metadata">
+								{t("git.commitExtraParamsHint")}
+							</span>
+						</label>
+					</div>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="primary"
+							size="m"
+							onClick={() => setCommitSettingsOpen(false)}
+						>
+							{t("common.close")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			<ConfirmDialog
 				open={confirmAction !== null}
 				onOpenChange={(open) => {

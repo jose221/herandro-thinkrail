@@ -9,6 +9,9 @@ export interface OneShotRequest {
 	system?: string;
 	prompt: string;
 	tier?: ModelTier;
+	model?: string;
+	thinking?: string;
+	extraParams?: Record<string, unknown>;
 	maxTokens?: number;
 	temperature?: number;
 	signal?: AbortSignal;
@@ -29,9 +32,19 @@ const CHEAP_MODELS: ReadonlyArray<readonly [provider: string, idPrefix: string]>
 	["xai", "grok-build"],
 ];
 
-function pickModelFromRuntime(runtime: AvailableModelsRuntime, tier: ModelTier): Model<Api> | null {
+function pickModelFromRuntime(
+	runtime: AvailableModelsRuntime,
+	tier: ModelTier,
+	preferred?: string,
+): Model<Api> | null {
 	const available = settledAvailableModels(runtime);
 	if (available.length === 0) return null;
+	if (preferred) {
+		const explicit = available.find(
+			(model) => `${model.provider}/${model.id}` === preferred || model.id === preferred,
+		);
+		if (explicit) return explicit;
+	}
 	if (tier === "default") return preferredDefaultModel(available) ?? null;
 	for (const [provider, prefix] of CHEAP_MODELS) {
 		const hit = available.find(
@@ -59,7 +72,7 @@ export function pickModel(tier: ModelTier = "cheap"): Promise<Model<Api> | null>
 
 export function completeOnce(req: OneShotRequest): Promise<OneShotResult> {
 	return usePiRuntime(async (runtime) => {
-		const model = pickModelFromRuntime(runtime, req.tier ?? "cheap");
+		const model = pickModelFromRuntime(runtime, req.tier ?? "cheap", req.model);
 		if (!model) throw new Error("no-model");
 
 		const context: Context = {
@@ -69,8 +82,10 @@ export function completeOnce(req: OneShotRequest): Promise<OneShotResult> {
 		const message = await runtime.completeSimple(model, context, {
 			maxTokens: req.maxTokens ?? 256,
 			temperature: req.temperature ?? 0.2,
+			...(req.thinking && req.thinking !== "off" ? { reasoning: req.thinking } : {}),
+			...(req.extraParams ?? {}),
 			...(req.signal ? { signal: req.signal } : {}),
-		});
+		} as Parameters<typeof runtime.completeSimple>[2]);
 
 		const text = message.content
 			.filter((content) => content.type === "text")
