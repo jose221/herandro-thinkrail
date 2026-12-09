@@ -5,18 +5,18 @@ describe("resolveFileIcon", () => {
 	test("maps common source languages and document extensions to semantic kinds", () => {
 		expect(resolveFileIcon("src/app.ts")).toEqual({
 			kind: "typescript",
-			colorClass: "text-text-muted",
+			colorClass: "text-feedback-info",
 		});
 		expect(resolveFileIcon("src/types.d.ts").kind).toBe("typescript");
 		expect(resolveFileIcon("src/App.tsx").kind).toBe("typescript-react");
 		expect(resolveFileIcon("scripts/run.mjs").kind).toBe("javascript");
 		expect(resolveFileIcon("cmd/server/main.go")).toEqual({
 			kind: "go",
-			colorClass: "text-text-muted",
+			colorClass: "text-feedback-info",
 		});
 		expect(resolveFileIcon("src/lib.rs")).toEqual({
 			kind: "rust",
-			colorClass: "text-text-muted",
+			colorClass: "text-feedback-info",
 		});
 		expect(resolveFileIcon("scripts/train.py").kind).toBe("python");
 		expect(resolveFileIcon("src/Program.cs").kind).toBe("csharp");
