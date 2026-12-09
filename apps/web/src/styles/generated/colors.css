@@ -66,7 +66,7 @@
 	--editor-selection-bg: var(--editor-selection);
 	--editor-selection-text: var(--editor-selection-foreground); /* read by Monaco and xterm through getComputedStyle; a utility would be dead weight */
 	--editor-selection-highlight-bg: color-mix(in srgb, var(--editor-selection) 20%, transparent); /* Monaco's secondary matches of the active selection */
-	--editor-find-match-bg: color-mix(in srgb, var(--warning) 40%, transparent); /* Monaco's active find match */
+	--editor-find-match-bg: color-mix(in srgb, var(--warning) 20%, transparent); /* Monaco's active find match */
 	--widget-shadow: color-mix(in srgb, var(--text) 20%, transparent); /* Monaco widget, sticky-scroll, and scrollbar shadows */
 	--media-checker-tile: color-mix(in srgb, var(--text) 20%, transparent); /* the transparency checkerboard tile behind images and vector previews: the text colour at the soft (20%) step — the contrast of the conventional #ccc-on-white checkerboard — over the content canvas, so a dark logo on a transparent PNG stays visible on a dark theme and a light one on a light theme; index.css's `.media-backdrop` is the only consumer */
 	--series-1: var(--info); /* categorical palette (COLOR.md, Categorical series) — blue: the first categorical series (trace: search and discovery tools) */

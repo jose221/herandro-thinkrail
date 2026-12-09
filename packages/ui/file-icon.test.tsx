@@ -5,18 +5,18 @@ describe("resolveFileIcon", () => {
 	test("maps common source languages and document extensions to semantic kinds", () => {
 		expect(resolveFileIcon("src/app.ts")).toEqual({
 			kind: "typescript",
-			colorClass: "text-series-1",
+			colorClass: "text-text-muted",
 		});
 		expect(resolveFileIcon("src/types.d.ts").kind).toBe("typescript");
 		expect(resolveFileIcon("src/App.tsx").kind).toBe("typescript-react");
 		expect(resolveFileIcon("scripts/run.mjs").kind).toBe("javascript");
 		expect(resolveFileIcon("cmd/server/main.go")).toEqual({
 			kind: "go",
-			colorClass: "text-series-1",
+			colorClass: "text-text-muted",
 		});
 		expect(resolveFileIcon("src/lib.rs")).toEqual({
 			kind: "rust",
-			colorClass: "text-series-2",
+			colorClass: "text-text-muted",
 		});
 		expect(resolveFileIcon("scripts/train.py").kind).toBe("python");
 		expect(resolveFileIcon("src/Program.cs").kind).toBe("csharp");
@@ -44,11 +44,11 @@ describe("resolveFileIcon", () => {
 	test("falls back cleanly for unknown extensions or extensionless files", () => {
 		expect(resolveFileIcon("README")).toEqual({
 			kind: "unknown",
-			colorClass: "text-text-muted",
+			colorClass: "text-text-subtle",
 		});
 		expect(resolveFileIcon("archive.mystery")).toEqual({
 			kind: "unknown",
-			colorClass: "text-text-muted",
+			colorClass: "text-text-subtle",
 		});
 	});
 });

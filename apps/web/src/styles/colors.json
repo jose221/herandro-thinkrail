@@ -302,7 +302,7 @@
 		},
 		"editor-find-match-bg": {
 			"from": "warning",
-			"alpha": "muted",
+			"alpha": "soft",
 			"publish": false,
 			"note": "Monaco's active find match"
 		},
