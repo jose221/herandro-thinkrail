@@ -1,4 +1,4 @@
-export const version = "0.5.19";
+export const version = "0.5.20";
 export const channel = "stable";
 export const commit = "";
 export const posthogProjectKey = "";
