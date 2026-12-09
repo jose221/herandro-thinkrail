@@ -28,6 +28,7 @@ import { initMarkdownOutlinePersistence } from "./shell/markdownOutlinePreferenc
 import { preferenceStorage, readPreference, writePreference } from "./shell/preferenceStorage";
 import { Shell } from "./shell/Shell";
 import { initTerminalCopyOnSelectPersistence } from "./shell/terminalCopyOnSelectPreference";
+import { DetachedToolView, readDetachedToolRoute } from "./shell/toolSurfaceMode";
 import { DictationLayer } from "./speech";
 import { selectInstalledWebHalves, useAppStore } from "./store";
 import { applyThemePreference, initializeThemes, readThemeHint } from "./themes";
@@ -86,11 +87,16 @@ const installedWebHalvesReady = followInstalledWebExtensions({
 function App() {
 	useLocaleSync();
 	const t = useT();
+	const detached = readDetachedToolRoute();
 	return (
 		<ErrorBoundary label={t("app.errorBoundary.label")} reportId="app">
 			<TooltipProvider delayDuration={250} skipDelayDuration={400}>
 				<AppResourceHost>
-					<Shell />
+					{detached ? (
+						<DetachedToolView tool={detached.tool} workspaceId={detached.workspaceId} />
+					) : (
+						<Shell />
+					)}
 				</AppResourceHost>
 				<DictationLayer />
 			</TooltipProvider>

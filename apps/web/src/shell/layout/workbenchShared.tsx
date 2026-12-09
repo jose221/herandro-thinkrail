@@ -77,6 +77,7 @@ export interface WorkbenchProps {
 	renderTabBody: (tab: LayoutCenterTab | Extract<LayoutSideTab, { kind: "terminal" }>) => ReactNode;
 	renderTabAdornment: (tab: LayoutTab) => ReactNode;
 	renderToolBody: (tool: LayoutToolId) => ReactNode;
+	renderToolActions?: (tool: LayoutToolId) => ReactNode;
 	renderEmptyCenter: (groupId: string) => ReactNode;
 	renderCenterActions: (groupId: string) => ReactNode;
 	onCommit: (document: WorkspaceLayoutDocument, attention?: LayoutAttention) => void;
@@ -663,6 +664,7 @@ export interface SharedGroupProps {
 	renderTabBody: WorkbenchProps["renderTabBody"];
 	renderTabAdornment: WorkbenchProps["renderTabAdornment"];
 	renderToolBody: WorkbenchProps["renderToolBody"];
+	renderToolActions?: WorkbenchProps["renderToolActions"];
 	onNewTerminal: WorkbenchProps["onNewTerminal"];
 	onUserNavigation: WorkbenchProps["onUserNavigation"];
 	onGestureCanceled: (() => void) | undefined;

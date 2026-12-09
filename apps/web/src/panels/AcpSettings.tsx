@@ -403,24 +403,41 @@ export function AcpSettings() {
 		}
 	};
 
-	const check = (clientId: string) => {
-		if (dirty || busy) return;
+	const check = (clientId: string): Promise<AcpClientCheckResult | null> => {
+		if (dirty || busy) return Promise.resolve(null);
 		setCheckingId(clientId);
 		setAuthResults((current) => {
 			const next = { ...current };
 			delete next[clientId];
 			return next;
 		});
-		void getTransport()
+		return getTransport()
 			.request("acp.client.check", { clientId })
-			.then((result) => setCheckResults((current) => ({ ...current, [clientId]: result })))
-			.catch(() =>
+			.then((result) => {
+				setCheckResults((current) => ({ ...current, [clientId]: result }));
+				return result;
+			})
+			.catch(() => {
+				const fallback: AcpClientCheckResult = { available: false, issue: "handshake" };
 				setCheckResults((current) => ({
 					...current,
-					[clientId]: { available: false, issue: "handshake" },
-				})),
-			)
+					[clientId]: fallback,
+				}));
+				return fallback;
+			})
 			.finally(() => setCheckingId(null));
+	};
+
+	const startLogin = (client: AcpClientConfig) => {
+		if (dirty || busy || !client.enabled) return;
+		const existing = checkResults[client.id];
+		const resolveCheck = existing ? Promise.resolve(existing) : check(client.id);
+		void resolveCheck.then((current) => {
+			const methods = current?.available ? (current.authMethods ?? []) : [];
+			if (methods.length === 1 && methods[0] && methods[0].type !== "terminal") {
+				loginWithAgent(client.id, methods[0].id);
+			}
+		});
 	};
 
 	const listModels = useCallback(
@@ -475,7 +492,13 @@ export function AcpSettings() {
 			.catch(() => setAuthResults((current) => ({ ...current, [clientId]: "failed" })))
 			.finally(() => {
 				setAuthenticating(null);
-				if (succeeded) listModels(clientId);
+				if (succeeded) {
+					listModels(clientId);
+					void getTransport()
+						.request("acp.client.check", { clientId })
+						.then((res) => setCheckResults((current) => ({ ...current, [clientId]: res })))
+						.catch(() => {});
+				}
 			});
 	};
 
@@ -518,6 +541,10 @@ export function AcpSettings() {
 				return next;
 			});
 			toast.success(t("settings.acp.logoutSucceeded", { name: client.name }));
+			void getTransport()
+				.request("acp.client.check", { clientId: client.id })
+				.then((res) => setCheckResults((current) => ({ ...current, [client.id]: res })))
+				.catch(() => {});
 		} else if (outcome === "unsupported") {
 			toast.info(t("settings.acp.logoutUnsupported", { name: client.name }));
 		} else {
@@ -742,22 +769,135 @@ export function AcpSettings() {
 						<li
 							key={client.id}
 							data-testid={`acp-client-${client.id}`}
-							className="grid min-w-0 grid-cols-1 gap-12 rounded-sm border border-border-default bg-control-bg px-12 py-12 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
+							className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-control-bg px-12 py-12"
 						>
-							<div className="flex min-w-0 flex-col gap-4">
-								<div className="flex flex-wrap items-center gap-8">
-									<span className="break-words tr-title-compact text-text-default">
-										{client.name}
-									</span>
-									{!client.enabled ? (
-										<span className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted">
-											{t("settings.acp.disabledBadge")}
+							<div className="flex min-w-0 flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
+								<div className="flex min-w-0 flex-1 flex-col gap-4">
+									<div className="flex flex-wrap items-center gap-8">
+										<span className="break-words tr-title-compact text-text-default">
+											{client.name}
 										</span>
-									) : null}
+										{result?.available && result.agentTitle ? (
+											<span className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted">
+												{result.agentVersion
+													? `${result.agentTitle} v${result.agentVersion}`
+													: result.agentTitle}
+											</span>
+										) : null}
+										{result?.available && result.authenticated === true ? (
+											<span
+												data-testid={`acp-client-auth-badge-${client.id}`}
+												className="rounded-sm border border-feedback-success px-6 py-2 tr-text-metadata text-feedback-success"
+											>
+												{result.accountLabel
+													? t("settings.acp.authActiveAccount", {
+															account: result.accountLabel,
+														})
+													: t("settings.acp.authActive")}
+											</span>
+										) : null}
+										{result?.available && result.authenticated === false ? (
+											<span
+												data-testid={`acp-client-auth-badge-${client.id}`}
+												className="rounded-sm border border-feedback-warning px-6 py-2 tr-text-metadata text-feedback-warning"
+											>
+												{t("settings.acp.authRequired")}
+											</span>
+										) : null}
+										{!client.enabled ? (
+											<span className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted">
+												{t("settings.acp.disabledBadge")}
+											</span>
+										) : null}
+									</div>
+									<code className="break-all tr-code-text text-text-muted">
+										{[client.command, ...client.args].join(" ")}
+									</code>
 								</div>
-								<code className="break-all tr-code-text text-text-muted">
-									{[client.command, ...client.args].join(" ")}
-								</code>
+								<div className="flex flex-wrap items-center gap-4 sm:shrink-0">
+									<Switch
+										label={t("settings.acp.fieldEnabled")}
+										checked={client.enabled}
+										disabled={busy || dirty}
+										onCheckedChange={(checked) => void toggleClientEnabled(client, checked)}
+									/>
+									<Button
+										type="button"
+										variant="outline"
+										size="m"
+										disabled={dirty || busy}
+										onClick={() => void check(client.id)}
+										data-testid={`acp-client-check-${client.id}`}
+									>
+										{checkingId === client.id
+											? t("settings.acp.checking")
+											: t("settings.acp.check")}
+									</Button>
+									{canLoginInline ? (
+										<>
+											<Button
+												type="button"
+												variant="outline"
+												size="m"
+												iconLeft={RiLoginBoxLine}
+												disabled={dirty || !client.enabled || busy}
+												onClick={() => void startLogin(client)}
+												data-testid={`acp-client-login-${client.id}`}
+											>
+												{t("settings.acp.login")}
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												size="m"
+												iconLeft={RiLogoutBoxRLine}
+												disabled={dirty || !client.enabled || busy}
+												onClick={() => void logoutClient(client)}
+												data-testid={`acp-client-logout-${client.id}`}
+											>
+												{loggingOutId === client.id
+													? t("settings.acp.loggingOut")
+													: t("settings.acp.logout")}
+											</Button>
+										</>
+									) : null}
+									{canListModels ? (
+										<Button
+											type="button"
+											variant="outline"
+											size="m"
+											disabled={dirty || busy || !activeWorkspaceId || !client.enabled}
+											onClick={() => void listModels(client.id)}
+											data-testid={`acp-client-models-button-${client.id}`}
+										>
+											{loadingModelsId === client.id
+												? t("settings.acp.modelsLoading")
+												: t("settings.acp.models")}
+										</Button>
+									) : null}
+									<IconButton
+										size="m"
+										variant="ghost"
+										icon={RiEditLine}
+										label={t("settings.acp.editClient")}
+										tooltip={t("settings.acp.editClient")}
+										disabled={dirty || busy}
+										onClick={() => openEditForm(client)}
+										data-testid={`acp-client-edit-${client.id}`}
+									/>
+									<IconButton
+										size="m"
+										variant="destructive"
+										icon={RiDeleteBinLine}
+										label={t("settings.acp.deleteClient")}
+										tooltip={t("settings.acp.deleteClient")}
+										disabled={dirty || busy}
+										onClick={() => void deleteClient(client)}
+										data-testid={`acp-client-delete-${client.id}`}
+									/>
+								</div>
+							</div>
+							<div className="flex min-w-0 flex-col gap-8">
 								{result ? (
 									<span
 										data-testid={`acp-client-status-${client.id}`}
@@ -1025,86 +1165,6 @@ export function AcpSettings() {
 										)}
 									</div>
 								) : null}
-							</div>
-							<div className="flex flex-wrap items-center gap-4 sm:shrink-0">
-								<Switch
-									label={t("settings.acp.fieldEnabled")}
-									checked={client.enabled}
-									disabled={busy || dirty}
-									onCheckedChange={(checked) => void toggleClientEnabled(client, checked)}
-								/>
-								<Button
-									type="button"
-									variant="outline"
-									size="m"
-									disabled={dirty || busy}
-									onClick={() => void check(client.id)}
-									data-testid={`acp-client-check-${client.id}`}
-								>
-									{checkingId === client.id ? t("settings.acp.checking") : t("settings.acp.check")}
-								</Button>
-								{canLoginInline ? (
-									<>
-										<Button
-											type="button"
-											variant="outline"
-											size="m"
-											iconLeft={RiLoginBoxLine}
-											disabled={dirty || !client.enabled || busy}
-											onClick={() => void check(client.id)}
-											data-testid={`acp-client-login-${client.id}`}
-										>
-											{t("settings.acp.login")}
-										</Button>
-										<Button
-											type="button"
-											variant="outline"
-											size="m"
-											iconLeft={RiLogoutBoxRLine}
-											disabled={dirty || !client.enabled || busy}
-											onClick={() => void logoutClient(client)}
-											data-testid={`acp-client-logout-${client.id}`}
-										>
-											{loggingOutId === client.id
-												? t("settings.acp.loggingOut")
-												: t("settings.acp.logout")}
-										</Button>
-									</>
-								) : null}
-								{canListModels ? (
-									<Button
-										type="button"
-										variant="outline"
-										size="m"
-										disabled={dirty || busy || !activeWorkspaceId || !client.enabled}
-										onClick={() => void listModels(client.id)}
-										data-testid={`acp-client-models-button-${client.id}`}
-									>
-										{loadingModelsId === client.id
-											? t("settings.acp.modelsLoading")
-											: t("settings.acp.models")}
-									</Button>
-								) : null}
-								<IconButton
-									size="m"
-									variant="ghost"
-									icon={RiEditLine}
-									label={t("settings.acp.editClient")}
-									tooltip={t("settings.acp.editClient")}
-									disabled={dirty || busy}
-									onClick={() => openEditForm(client)}
-									data-testid={`acp-client-edit-${client.id}`}
-								/>
-								<IconButton
-									size="m"
-									variant="destructive"
-									icon={RiDeleteBinLine}
-									label={t("settings.acp.deleteClient")}
-									tooltip={t("settings.acp.deleteClient")}
-									disabled={dirty || busy}
-									onClick={() => void deleteClient(client)}
-									data-testid={`acp-client-delete-${client.id}`}
-								/>
 							</div>
 						</li>
 					);

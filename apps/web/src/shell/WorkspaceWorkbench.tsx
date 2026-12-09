@@ -138,6 +138,14 @@ import {
 } from "./layoutState";
 import { syncLegacySelectionFromAttention, useLegacySelectionAdapter } from "./legacySelection";
 import { useTerminalPlacementReconciliation } from "./terminalReconciliation";
+import {
+	ExpandedToolModal,
+	isWindowableTool,
+	ToolSurfaceActions,
+	ToolSurfacePlaceholder,
+	useDetachedTools,
+	type WindowableToolId,
+} from "./toolSurfaceMode";
 import { hasNativeShortcuts } from "./useAppShortcuts";
 import { useIdleEditorPreload } from "./useIdleEditorPreload";
 import { WorkspaceChatHistory } from "./WorkspaceChatHistory";
@@ -935,7 +943,48 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		t,
 		workspaceId,
 	]);
-	const renderToolBody = useCallback((tool: LayoutToolId) => toolBodies[tool], [toolBodies]);
+	const [expandedTool, setExpandedTool] = useState<WindowableToolId | null>(null);
+	const { detached, openWindow, dockWindow } = useDetachedTools(workspaceId);
+	const renderToolBody = useCallback(
+		(tool: LayoutToolId) => {
+			if (isWindowableTool(tool)) {
+				if (expandedTool === tool) {
+					return <ToolSurfacePlaceholder mode="expanded" onRestore={() => setExpandedTool(null)} />;
+				}
+				if (detached.has(tool)) {
+					return <ToolSurfacePlaceholder mode="detached" onRestore={() => dockWindow(tool)} />;
+				}
+			}
+			return toolBodies[tool];
+		},
+		[detached, dockWindow, expandedTool, toolBodies],
+	);
+	const renderToolActions = useCallback(
+		(tool: LayoutToolId) => {
+			if (!isWindowableTool(tool)) return null;
+			const isExpanded = expandedTool === tool;
+			const isDetached = detached.has(tool);
+			return (
+				<ToolSurfaceActions
+					expanded={isExpanded}
+					detached={isDetached}
+					onToggleExpand={() => {
+						if (isDetached) dockWindow(tool);
+						setExpandedTool((current) => (current === tool ? null : tool));
+					}}
+					onToggleWindow={() => {
+						if (isDetached) {
+							dockWindow(tool);
+							return;
+						}
+						if (expandedTool === tool) setExpandedTool(null);
+						openWindow(tool);
+					}}
+				/>
+			);
+		},
+		[detached, dockWindow, expandedTool, openWindow],
+	);
 
 	const isDefault = workspace != null && isDefaultWorkspace(workspace);
 	const isExternal = workspace != null && isExternalWorkspace(workspace);
@@ -1153,6 +1202,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				renderTabAdornment={renderTabAdornment}
 				{...(fileReveal ? { fileReveal } : {})}
 				renderToolBody={renderToolBody}
+				renderToolActions={renderToolActions}
 				renderEmptyCenter={renderEmptyCenter}
 				renderCenterActions={renderCenterActions}
 				onCommit={commit}
@@ -1303,6 +1353,19 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+			{expandedTool ? (
+				<ExpandedToolModal
+					tool={expandedTool}
+					onClose={() => setExpandedTool(null)}
+					onOpenWindow={() => {
+						const target = expandedTool;
+						setExpandedTool(null);
+						openWindow(target);
+					}}
+				>
+					{toolBodies[expandedTool]}
+				</ExpandedToolModal>
+			) : null}
 		</div>
 	);
 }

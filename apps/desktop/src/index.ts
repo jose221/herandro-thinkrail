@@ -353,6 +353,7 @@ async function start(): Promise<void> {
 		writeReady(windowControlsProbePath, windowControlsProbe);
 	};
 	let mainWindow: BrowserWindow;
+	const detachedWindows = new Map<string, BrowserWindow>();
 	const handlePageZoomGesture = createPageZoomGestureHandler({
 		getPageZoom: () => mainWindow.getPageZoom(),
 		setPageZoom: (zoom) => mainWindow.setPageZoom(zoom),
@@ -410,6 +411,48 @@ async function start(): Promise<void> {
 						readImage: () => Utils.clipboardReadImage(),
 						readText: () => Utils.clipboardReadText(),
 					}),
+				openDetachedWindow: ({ key, url, title }): undefined => {
+					try {
+						if (new URL(url).origin !== new URL(origin).origin) return;
+					} catch {
+						return;
+					}
+					const existing = detachedWindows.get(key);
+					if (existing) {
+						if (existing.isMinimized()) existing.unminimize();
+						existing.show();
+						existing.activate();
+						return;
+					}
+					const win = new BrowserWindow({
+						title,
+						url,
+						preload,
+						frame: { width: 1180, height: 780 },
+					});
+					setWindowsWindowIcon(win);
+					win.webview.setNavigationRules(desktopNavigationRules(origin));
+					const removeListeners = installExternalNavigation(
+						Electrobun.events,
+						win.webview.id,
+						origin,
+						(externalUrl) => Utils.openExternal(externalUrl),
+					);
+					detachedWindows.set(key, win);
+					win.on("close", () => {
+						removeListeners();
+						if (detachedWindows.get(key) === win) {
+							detachedWindows.delete(key);
+							rpc.send.detachedWindowClosed({ key });
+						}
+					});
+				},
+				closeDetachedWindow: ({ key }): undefined => {
+					const win = detachedWindows.get(key);
+					if (!win) return;
+					detachedWindows.delete(key);
+					win.close();
+				},
 			},
 			messages: {
 				titleBarDoubleClick: () => {
@@ -572,6 +615,14 @@ async function start(): Promise<void> {
 		: undefined;
 	mainWindow.on("focus", () => rpc.send.windowFocusChanged({ focused: true }));
 	mainWindow.on("blur", () => rpc.send.windowFocusChanged({ focused: false }));
+	mainWindow.on("close", () => {
+		for (const win of [...detachedWindows.values()]) {
+			try {
+				win.close();
+			} catch {}
+		}
+		detachedWindows.clear();
+	});
 	updateController.subscribe((state) => rpc.send.updateStateChanged(state));
 	menuTarget = {
 		hintVisible: () => !mainWindow.isMinimized(),

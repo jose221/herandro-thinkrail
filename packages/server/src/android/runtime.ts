@@ -72,7 +72,7 @@ function extractHierarchyXml(raw: string): string {
 	return raw.slice(hierarchyStart).trim();
 }
 
-export const ANDROID_EMULATOR_IDLE_TTL_MS = 5 * 60 * 1000;
+export const ANDROID_EMULATOR_IDLE_TTL_MS = 30 * 60 * 1000;
 
 const AVD_NAME = /^[A-Za-z0-9._-]{1,128}$/;
 const EMULATOR_SERIAL = /^emulator-\d{4,5}$/;
@@ -297,6 +297,7 @@ function coordinate(value: number): string {
 export class AndroidEmulatorManager {
 	private readonly toolchain: AndroidToolchain;
 	private readonly customIdleTtlMs: number | undefined;
+	private prefsLoaded = false;
 	private idleTtlMs: number;
 	private lastTouchEmitAt = 0;
 	private active: ActiveEmulator | undefined;
@@ -411,6 +412,7 @@ export class AndroidEmulatorManager {
 	}
 
 	async getPreferences(): Promise<AndroidEmulatorPreferences> {
+		this.prefsLoaded = true;
 		try {
 			const raw = await readFile(this.prefsPath(), "utf8");
 			const prefs = this.sanitizePreferences(JSON.parse(raw));
@@ -452,6 +454,9 @@ export class AndroidEmulatorManager {
 	}
 
 	async status(): Promise<AndroidEmulatorStatus> {
+		if (!this.prefsLoaded && this.customIdleTtlMs === undefined) {
+			await this.getPreferences();
+		}
 		const active = this.active;
 		let transitionedToRunning = false;
 		if (active && !active.exited && active.state === "starting") {

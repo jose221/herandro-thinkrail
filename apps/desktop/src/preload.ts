@@ -1,5 +1,7 @@
 import type {
 	NativeDeepLinkBridge,
+	NativeDetachedWindowBridge,
+	NativeDetachedWindowInput,
 	NativeMenuBridge,
 	NativeNotificationBridge,
 	NativeNotificationInput,
@@ -53,6 +55,7 @@ windowChromeStyle.update(initialWindowChrome);
 const updateListeners = new Set<(state: NativeUpdateState) => void>();
 const windowStateListeners = new Set<(state: NativeWindowState) => void>();
 const deepLinkListeners = new Set<(request: NativeOpenFileRequest) => void>();
+const detachedClosedListeners = new Set<(key: string) => void>();
 const pendingDeepLinks: NativeOpenFileRequest[] = [];
 let nativeWindowFocused = document.hasFocus();
 window.addEventListener("focus", () => {
@@ -83,6 +86,9 @@ const rpc = Electroview.defineRPC<DesktopRpc>({
 			},
 			quitHintChanged: ({ hint }) => shortcuts.emitQuitHint(hint),
 			nativeCommand: ({ command }) => shortcuts.emitCommand(command),
+			detachedWindowClosed: ({ key }) => {
+				for (const listener of detachedClosedListeners) listener(key);
+			},
 		},
 	},
 });
@@ -187,6 +193,22 @@ const menuBridge: NativeMenuBridge = Object.freeze({
 });
 Object.defineProperty(globals, "__THINKRAIL_NATIVE_MENU__", {
 	value: menuBridge,
+	writable: false,
+	configurable: false,
+	enumerable: false,
+});
+const detachedWindowBridge: NativeDetachedWindowBridge = Object.freeze({
+	open: (input: NativeDetachedWindowInput) => rpc.request.openDetachedWindow(input),
+	close: (key: string) => rpc.request.closeDetachedWindow({ key }),
+	subscribeClosed: (listener: (key: string) => void) => {
+		detachedClosedListeners.add(listener);
+		return () => {
+			detachedClosedListeners.delete(listener);
+		};
+	},
+});
+Object.defineProperty(globals, "__THINKRAIL_DETACHED_WINDOW__", {
+	value: detachedWindowBridge,
 	writable: false,
 	configurable: false,
 	enumerable: false,

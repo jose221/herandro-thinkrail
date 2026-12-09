@@ -225,7 +225,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		() => initialPrefs.current?.reversePort ?? "8081",
 	);
 	const [idleTtlMinutes, setIdleTtlMinutes] = useState(
-		() => initialPrefs.current?.idleTtlMinutes ?? 5,
+		() => initialPrefs.current?.idleTtlMinutes ?? 30,
 	);
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	const [liveStreamActive, setLiveStreamActive] = useState(false);

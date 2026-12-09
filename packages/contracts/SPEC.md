@@ -95,8 +95,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
   `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
-  `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
-  (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
+  `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, `NativeMenuBridge`
+  (translated native menu labels), and `NativeDetachedWindowInput` / `NativeDetachedWindowBridge`
+  (secondary detached tool windows), the optional shell-local desktop capabilities); `attachments` (§ Chat
   attachments);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from

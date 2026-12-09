@@ -293,6 +293,7 @@ export function AuxiliaryGroupHeader({
 	const removal = removeLayoutGroup(t, shared.document, location);
 	const actions = (
 		<>
+			{selected?.kind === "tool" ? shared.renderToolActions?.(selected.tool) : null}
 			<SideGroupMenu
 				document={shared.document}
 				side={region}

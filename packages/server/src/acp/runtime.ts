@@ -172,6 +172,38 @@ interface AcpInitialization {
 	authMethods: RuntimeAuthMethod[];
 	canResumeSession: boolean;
 	canLogout: boolean;
+	agentTitle?: string;
+	agentVersion?: string;
+	accountLabel?: string;
+}
+
+function extractAccountLabel(value: unknown): string | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const rec = value as Record<string, unknown>;
+	for (const key of ["email", "account", "user", "username", "login"]) {
+		const v = rec[key];
+		if (typeof v === "string" && v.trim()) return v.trim();
+		if (v && typeof v === "object") {
+			const nested = (v as Record<string, unknown>).email ?? (v as Record<string, unknown>).name;
+			if (typeof nested === "string" && nested.trim()) return nested.trim();
+		}
+	}
+	if (rec._meta && typeof rec._meta === "object") {
+		const meta = rec._meta as Record<string, unknown>;
+		for (const inner of Object.values(meta)) {
+			const found = extractAccountLabel(inner);
+			if (found) return found;
+		}
+	}
+	return undefined;
+}
+
+function isAcpAuthRequiredError(error: unknown): boolean {
+	if (!error || typeof error !== "object") return false;
+	const code = (error as { code?: unknown }).code;
+	if (code === -32000) return true;
+	const message = error instanceof Error ? error.message : String(error);
+	return /auth|login|sign.?in|unauthoriz|credential/i.test(message);
 }
 
 type ConnectedAcp = WireConnection & { initialized: AcpInitialization };
@@ -1203,10 +1235,48 @@ export class AcpSessionManager {
 			connection = await this.connectClient(config, process.cwd(), undefined, (error) => {
 				executableUnavailable ||= isExecutableUnavailable(error);
 			});
+			let authenticated: boolean | undefined;
+			let accountLabel = connection.initialized.accountLabel;
+			if (connection.initialized.authMethods.length === 0) {
+				authenticated = true;
+			} else {
+				try {
+					const probeSession =
+						connection.version === ACP_V1
+							? await this.requestWithTimeout(
+									connection.connection.agent.request(methods.agent.session.new, {
+										cwd: process.cwd(),
+										mcpServers: [],
+									}),
+									4000,
+								)
+							: await this.requestWithTimeout(
+									connection.connection.agent.request(AcpV2.methods.agent.session.new, {
+										cwd: process.cwd(),
+										mcpServers: [],
+									}),
+									4000,
+								);
+					authenticated = true;
+					accountLabel = accountLabel ?? extractAccountLabel(probeSession);
+				} catch (probeError) {
+					if (isAcpAuthRequiredError(probeError)) {
+						authenticated = false;
+					}
+				}
+			}
 			return {
 				available: true,
 				authMethods: authMethodSummaries(connection.initialized.authMethods),
 				canLogout: connection.initialized.canLogout,
+				...(authenticated !== undefined ? { authenticated } : {}),
+				...(accountLabel ? { accountLabel } : {}),
+				...(connection.initialized.agentTitle
+					? { agentTitle: connection.initialized.agentTitle }
+					: {}),
+				...(connection.initialized.agentVersion
+					? { agentVersion: connection.initialized.agentVersion }
+					: {}),
 			};
 		} catch (error) {
 			if (error instanceof UnsupportedAcpProtocolError) {
@@ -2623,11 +2693,19 @@ export class AcpSessionManager {
 				timeoutMs,
 				cancelledPromise,
 			);
+			const agentInfo = initialized.agentInfo as
+				| { name?: string; title?: string; version?: string }
+				| undefined;
+			const agentTitle = agentInfo?.title ?? agentInfo?.name;
+			const accountLabel = extractAccountLabel(initialized);
 			return {
 				protocolVersion: initialized.protocolVersion,
 				authMethods: (initialized.authMethods ?? []).map(normalizeV1AuthMethod),
 				canResumeSession: initialized.agentCapabilities?.loadSession === true,
 				canLogout: initialized.agentCapabilities?.auth?.logout != null,
+				...(agentTitle ? { agentTitle } : {}),
+				...(agentInfo?.version ? { agentVersion: agentInfo.version } : {}),
+				...(accountLabel ? { accountLabel } : {}),
 			};
 		}
 		const initialized = await this.requestWithTimeout(
@@ -2640,11 +2718,18 @@ export class AcpSessionManager {
 			cancelledPromise,
 		);
 		const v2AuthMethods = normalizeV2AuthMethods(initialized.authMethods);
+		const v2Info = (initialized as { info?: { name?: string; title?: string; version?: string } })
+			.info;
+		const v2Title = v2Info?.title ?? v2Info?.name;
+		const v2Account = extractAccountLabel(initialized);
 		return {
 			protocolVersion: initialized.protocolVersion,
 			authMethods: v2AuthMethods,
 			canResumeSession: initialized.capabilities?.session != null,
 			canLogout: v2AuthMethods.length > 0,
+			...(v2Title ? { agentTitle: v2Title } : {}),
+			...(v2Info?.version ? { agentVersion: v2Info.version } : {}),
+			...(v2Account ? { accountLabel: v2Account } : {}),
 		};
 	}
 

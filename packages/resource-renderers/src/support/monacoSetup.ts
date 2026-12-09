@@ -174,6 +174,12 @@ export function fileEditorOptions(
 					tabCompletion: "on",
 					wordBasedSuggestions: "currentDocument",
 					parameterHints: { enabled: true },
+					suggestLineHeight: 24,
+					suggestFontSize: 12,
+					suggest: {
+						showIcons: true,
+						preview: true,
+					},
 				}
 			: {}),
 	};

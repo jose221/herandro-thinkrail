@@ -76,6 +76,43 @@ body {
 .monaco-editor .monaco-scrollable-element > .scrollbar > .slider {
 	border-radius: var(--radius-sm);
 }
+#root .monaco-editor .suggest-widget,
+#root .monaco-editor .suggest-details {
+	background-color: var(--container-elevated-bg);
+	border: 1px solid var(--border-default);
+	border-radius: var(--radius-md);
+	color: var(--text-default);
+	box-shadow: 0 8px 24px var(--widget-shadow);
+	overflow: hidden;
+}
+#root .monaco-editor .suggest-widget .monaco-list {
+	background-color: var(--container-elevated-bg);
+	border-radius: var(--radius-md);
+	padding: var(--space-4);
+}
+#root .monaco-editor .suggest-widget .monaco-list .monaco-list-row {
+	border-radius: var(--radius-sm);
+	padding-inline: var(--space-8);
+}
+#root .monaco-editor .suggest-widget .monaco-list .monaco-list-row.focused {
+	background-color: var(--control-bg-selected);
+	color: var(--text-default);
+	outline: none;
+}
+#root .monaco-editor .suggest-widget .monaco-list .monaco-list-row:hover:not(.focused) {
+	background-color: var(--control-bg-hovered);
+}
+#root .monaco-editor .suggest-widget .monaco-list .monaco-list-row .suggest-icon {
+	margin-right: var(--space-8);
+}
+#root .monaco-editor .suggest-widget .monaco-list .monaco-list-row .highlight {
+	color: var(--primary);
+	font-weight: 600;
+}
+#root .monaco-editor .suggest-widget .monaco-list .monaco-list-row .details-label {
+	color: var(--text-muted);
+	margin-left: var(--space-12);
+}
 .monaco-editor .debug-bp-glyph,
 .monaco-editor .debug-bp-unverified,
 .monaco-editor .debug-bp-disabled,

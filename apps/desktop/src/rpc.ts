@@ -1,6 +1,7 @@
 import type {
 	NativeClipboardContent,
 	NativeCommand,
+	NativeDetachedWindowInput,
 	NativeNotificationInput,
 	NativeOpenFileRequest,
 	NativeQuitHint,
@@ -25,6 +26,8 @@ export type DesktopRpc = {
 			dismissInstallResult: { params: undefined; response: undefined };
 			showNotification: { params: NativeNotificationInput; response: undefined };
 			readClipboard: { params: undefined; response: NativeClipboardContent };
+			openDetachedWindow: { params: NativeDetachedWindowInput; response: undefined };
+			closeDetachedWindow: { params: { key: string }; response: undefined };
 		};
 		messages: {
 			routeChanged: { hash: string };
@@ -46,6 +49,7 @@ export type DesktopRpc = {
 			windowFocusChanged: { focused: boolean };
 			quitHintChanged: { hint: NativeQuitHint };
 			nativeCommand: { command: NativeCommand };
+			detachedWindowClosed: { key: string };
 		};
 	};
 };

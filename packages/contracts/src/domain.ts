@@ -2301,6 +2301,10 @@ export interface AcpClientCheckResult {
 	issue?: "executable" | "handshake" | "protocol" | "timeout";
 	authMethods?: AcpAuthMethodSummary[];
 	canLogout?: boolean;
+	authenticated?: boolean;
+	accountLabel?: string;
+	agentTitle?: string;
+	agentVersion?: string;
 }
 
 export interface ExtensionCatalogEntry {

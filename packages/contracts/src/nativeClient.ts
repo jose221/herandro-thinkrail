@@ -137,3 +137,16 @@ export interface NativeClipboardBridge {
 export interface NativeMenuBridge {
 	setLabels(labels: Readonly<Record<string, string>>): void;
 }
+
+export interface NativeDetachedWindowInput {
+	key: string;
+	url: string;
+	title: string;
+}
+
+/** Optional desktop bridge for opening and closing secondary detached tool windows. */
+export interface NativeDetachedWindowBridge {
+	open(input: NativeDetachedWindowInput): Promise<void>;
+	close(key: string): Promise<void>;
+	subscribeClosed(listener: (key: string) => void): () => void;
+}
