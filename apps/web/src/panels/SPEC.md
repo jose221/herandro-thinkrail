@@ -62,10 +62,13 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
 
 All four wait for a compatible host before making requests and show no controls on an older client.
 
-File tabs with an editable source surface expose a Usage button whose `ide.references` answer renders in
-`FileUsagesPanel`: references grouped per file with the file icon, line number and a preview of the line with
-the symbol highlighted, and a chip naming the source (`Language server` when a real LSP answered, `Symbol
-index` otherwise). Clicking a row opens that file at the position and closes the panel.
+File tabs with a source surface expose a Usage button, and every code lens / Shift+F12 in the editor fires
+`IDE_USAGES_EVENT` (`thinkrail:show-usages`, carrying workspace, path, position and mode) that the pane turns
+into the same popup: `FileUsagesPanel` renders `ide.references` or `ide.implementations` as a JetBrains-style
+list — the symbol and its file in the header with the count and a chip naming the source (`Language server`
+when a real LSP answered, `Symbol index` otherwise), rows grouped per file with the file icon, line number and
+a preview of the line with the symbol highlighted, the selected row in the selection color and the selected
+path in the footer. It takes focus for ↑↓/↵/esc and clicking a row opens that file at the position.
 
 Files (both modes) and Review keep their fixed toolbars outside a panel-owned `components/QuietScrollArea`
 (Files through `RememberedScrollArea`); Projects and Specs expose content for the shell-owned scroll wrapper

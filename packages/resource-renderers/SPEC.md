@@ -156,11 +156,12 @@ A host wraps renderers in `ResourceHostProvider` with one static `ResourceHost` 
   plus the 1-based position, maps results to read-only `thinkrail-nav:` models (an LRU of 12, evicting only
   models no editor shows), and routes "go to definition" through `openFile(path, { line, column, keep })`
   so a jump opens a real tab. `Ctrl/Cmd`+click is handled directly on mouse-down (the same request as F12),
-  the editor context menu gets Go to Definition / Peek / Find All References from the standard Monaco
-  contributions, and declarations get a "Show usages" code lens that opens the references peek on click
-  with no request of its own. While the host owns navigation, the TypeScript worker's built-in definition
-  and reference providers are switched off so results are never duplicated; local symbols fall back to a
-  document scan. Hover appends the declaration's `path:line` as a trusted command link; markdown coming
+  and the editor owns its own localized actions instead of Monaco's English contributions: F12 goes to the
+  definition, Shift+F12 and the "Show usages" code lens (which costs no request on its own) fire a
+  `thinkrail:show-usages` window event the file pane turns into its usages popup, and the context menu
+  offers the same three entries. While the host owns navigation, the TypeScript worker's built-in
+  definition and reference providers are switched off so results are never duplicated; local symbols fall
+  back to a document scan. Hover appends the declaration's `path:line` as a trusted command link; markdown coming
   from an external language server is stripped of `command:`/`javascript:` links first.
 - `bytesUrl(workspaceId, path, oid?)` — the host byte route for images, PDFs and relative markdown assets.
 - `openFile(workspaceId, path, { keep? })` and `openComparison(workspaceId, before, path)` — navigation for

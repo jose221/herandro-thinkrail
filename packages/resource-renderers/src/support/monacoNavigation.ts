@@ -1,10 +1,24 @@
-import type { IdeHover, IdeLocation } from "@thinkrail/contracts";
+import type { IdeHover, IdeLocation, IdeUsagesMode } from "@thinkrail/contracts";
+import { IDE_USAGES_EVENT } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import type { ResourceCodeHost } from "../host";
 
 const OPEN_LOCATION_COMMAND = "thinkrail.openLocation";
+const USAGES_COMMAND = "thinkrail.showUsages";
 const MAX_LENSES = 200;
+
+interface UsagesEventDetail {
+	workspaceId: string;
+	path: string;
+	line: number;
+	column: number;
+	mode: IdeUsagesMode;
+}
+
+function emitUsages(detail: UsagesEventDetail): void {
+	window.dispatchEvent(new CustomEvent<UsagesEventDetail>(IDE_USAGES_EVENT, { detail }));
+}
 
 const DECLARATION =
 	/^\s*(?:export\s+)?(?:default\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:declare\s+|abstract\s+|static\s+|final\s+|open\s+|public\s+|private\s+|protected\s+|internal\s+|override\s+|async\s+|suspend\s+|inline\s+|data\s+|sealed\s+|partial\s+)*(function|fn|def|fun|func|class|interface|struct|trait|enum|record|type|typealias|protocol|object|module|namespace)\s+(\([^)]*\)\s*)?([A-Za-z_$][\w$]*)/;
@@ -27,12 +41,12 @@ export interface CodeNavigationDeps {
 }
 
 let openLocationRef: CodeNavigationDeps["openLocation"] | null = null;
-let commandRegistered = false;
+let commandsRegistered = false;
 
-function ensureOpenLocationCommand(deps: CodeNavigationDeps): void {
+function ensureNavigationCommands(deps: CodeNavigationDeps): void {
 	openLocationRef = deps.openLocation;
-	if (commandRegistered) return;
-	commandRegistered = true;
+	if (commandsRegistered) return;
+	commandsRegistered = true;
 	monaco.editor.registerCommand(OPEN_LOCATION_COMMAND, (_accessor: unknown, location: unknown) => {
 		if (!location || typeof location !== "object") return;
 		const { workspaceId, path, line, column } = location as Record<string, unknown>;
@@ -44,6 +58,22 @@ function ensureOpenLocationCommand(deps: CodeNavigationDeps): void {
 			...(typeof column === "number" ? { column } : {}),
 		});
 	});
+	monaco.editor.registerCommand(
+		USAGES_COMMAND,
+		(_accessor: unknown, target: unknown, line: unknown, column: unknown, mode: unknown) => {
+			if (!target || typeof target !== "object") return;
+			const { workspaceId, path } = target as { workspaceId?: unknown; path?: unknown };
+			if (typeof workspaceId !== "string" || typeof path !== "string") return;
+			if (typeof line !== "number" || typeof column !== "number") return;
+			emitUsages({
+				workspaceId,
+				path,
+				line,
+				column,
+				mode: mode === "implementations" ? "implementations" : "references",
+			});
+		},
+	);
 }
 
 function openLocationLink(workspaceId: string, location: IdeLocation): string {
@@ -106,7 +136,26 @@ function attachModifierClick(code: ResourceCodeHost, deps: CodeNavigationDeps): 
 			})
 			.catch(() => {});
 	};
+	const showUsages = (
+		editor: monaco.editor.ICodeEditor,
+		position: monaco.Position | null,
+		mode: IdeUsagesMode,
+	): void => {
+		const model = editor.getModel();
+		if (!model || !position) return;
+		const target = deps.targetOf(model);
+		if (!target) return;
+		emitUsages({
+			workspaceId: target.workspaceId,
+			path: target.path,
+			line: position.lineNumber,
+			column: position.column,
+			mode,
+		});
+	};
 	monaco.editor.onDidCreateEditor((editor) => {
+		if (!("addAction" in editor)) return;
+		const standalone = editor as monaco.editor.IStandaloneCodeEditor;
 		editor.onMouseDown((event) => {
 			const press = event.event;
 			if (!press.metaKey && !press.ctrlKey) return;
@@ -115,7 +164,51 @@ function attachModifierClick(code: ResourceCodeHost, deps: CodeNavigationDeps): 
 			press.preventDefault();
 			follow(editor, event.target.position);
 		});
+		standalone.addAction({
+			id: "thinkrail.goToDefinition",
+			label: t("editor.navigation.goToDefinition"),
+			contextMenuGroupId: "navigation",
+			contextMenuOrder: 1.1,
+			run: (instance: monaco.editor.ICodeEditor) => follow(instance, instance.getPosition()),
+		});
+		standalone.addAction({
+			id: "thinkrail.showUsages",
+			label: t("editor.navigation.showUsages"),
+			contextMenuGroupId: "navigation",
+			contextMenuOrder: 1.2,
+			run: (instance: monaco.editor.ICodeEditor) =>
+				showUsages(instance, instance.getPosition(), "references"),
+		});
+		standalone.addAction({
+			id: "thinkrail.showImplementations",
+			label: t("editor.navigation.showImplementations"),
+			contextMenuGroupId: "navigation",
+			contextMenuOrder: 1.3,
+			run: (instance: monaco.editor.ICodeEditor) =>
+				showUsages(instance, instance.getPosition(), "implementations"),
+		});
 	});
+	document.addEventListener(
+		"keydown",
+		(event) => {
+			if (event.defaultPrevented) return;
+			const editor = monaco.editor.getEditors().find((candidate) => candidate.hasTextFocus());
+			const position = editor?.getPosition();
+			if (!editor || !position) return;
+			if (event.key.toLowerCase() === "b" && (event.ctrlKey || event.metaKey) && event.altKey) {
+				event.preventDefault();
+				event.stopPropagation();
+				showUsages(editor, position, "implementations");
+				return;
+			}
+			if (event.key !== "F12" || event.ctrlKey || event.metaKey || event.altKey) return;
+			event.preventDefault();
+			event.stopPropagation();
+			if (event.shiftKey) showUsages(editor, position, "references");
+			else follow(editor, position);
+		},
+		true,
+	);
 }
 
 const DECLARED_NAME =
@@ -163,7 +256,7 @@ export function registerCodeNavigation(code: ResourceCodeHost, deps: CodeNavigat
 	if (!code.definition && !code.references && !code.implementations && !code.hover) {
 		return;
 	}
-	ensureOpenLocationCommand(deps);
+	ensureNavigationCommands(deps);
 	attachModifierClick(code, deps);
 
 	const readTarget = (model: monaco.editor.ITextModel) => {
@@ -258,6 +351,8 @@ export function registerCodeNavigation(code: ResourceCodeHost, deps: CodeNavigat
 
 			monaco.languages.registerCodeLensProvider(id, {
 				provideCodeLenses(model) {
+					const target = readTarget(model);
+					if (!target) return { lenses: [] };
 					const lenses: monaco.languages.CodeLens[] = [];
 					const total = model.getLineCount();
 					for (let line = 1; line <= total; line += 1) {
@@ -266,9 +361,9 @@ export function registerCodeNavigation(code: ResourceCodeHost, deps: CodeNavigat
 						lenses.push({
 							range: new monaco.Range(line, 1, line, 1),
 							command: {
-								id: "editor.action.findReferences",
+								id: USAGES_COMMAND,
 								title: t("panels.filePane.usagesLens"),
-								arguments: [model.uri, new monaco.Position(line, declaration.column)],
+								arguments: [target, line, declaration.column, "references"],
 							},
 						});
 						if (lenses.length >= MAX_LENSES) break;

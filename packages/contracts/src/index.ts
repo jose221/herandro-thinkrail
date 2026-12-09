@@ -42,6 +42,7 @@ export {
 	GIT_CONTROL_LIMITS,
 	HTTP_REQUEST_LIMITS,
 	hasControlCharacter,
+	IDE_USAGES_EVENT,
 	IMAGE_MAX_BASE64_BYTES,
 	interruptedResource,
 	isAcpClientCatalog,

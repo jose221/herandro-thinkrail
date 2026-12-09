@@ -7,11 +7,13 @@ import {
 	RiHistoryLine,
 	RiSave3Line,
 } from "@remixicon/react";
-import type {
-	GitBlameLine,
-	GitFileCommit,
-	IdeLocation,
-	IdeNavigationSource,
+import {
+	type GitBlameLine,
+	type GitFileCommit,
+	IDE_USAGES_EVENT,
+	type IdeLocation,
+	type IdeNavigationSource,
+	type IdeUsagesMode,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import {
@@ -30,7 +32,7 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { Toolbar } from "@thinkrail/ui/toolbar";
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { isPhoneViewport } from "../lib";
 import {
 	EMPTY_WORKSPACE_DEBUG_STATE,
@@ -69,6 +71,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const [cursor, setCursor] = useState({ line: 1, column: 1 });
 	const [usagesPopup, setUsagesPopup] = useState<{
 		symbol: string;
+		mode: IdeUsagesMode;
 		items: IdeLocation[];
 		source: IdeNavigationSource;
 		loading: boolean;
@@ -117,6 +120,62 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const content = resourceContent(displayedText, tab.meta, () =>
 		resourceBytesUrl(tab.workspaceId, tab.path),
 	);
+	const openUsages = useCallback(
+		(line: number, column: number, mode: IdeUsagesMode) => {
+			const symbol = wordAtPosition(displayedText, line, column);
+			if (!symbol) return;
+			setUsagesPopup({ symbol, mode, items: [], source: "index", loading: true });
+			const request =
+				mode === "implementations"
+					? getTransport().request("ide.implementations", {
+							workspaceId: tab.workspaceId,
+							path: tab.path,
+							text: displayedText,
+							line,
+							column,
+						})
+					: getTransport().request("ide.references", {
+							workspaceId: tab.workspaceId,
+							path: tab.path,
+							text: displayedText,
+							line,
+							column,
+							includeDeclaration: true,
+						});
+			void request
+				.then((result) =>
+					setUsagesPopup({
+						symbol,
+						mode,
+						items: result.locations,
+						source: result.source,
+						loading: false,
+					}),
+				)
+				.catch(() => setUsagesPopup({ symbol, mode, items: [], source: "index", loading: false }));
+		},
+		[displayedText, tab.path, tab.workspaceId],
+	);
+
+	useEffect(() => {
+		const onUsages = (event: Event) => {
+			const detail = (
+				event as CustomEvent<{
+					workspaceId?: string;
+					path?: string;
+					line?: number;
+					column?: number;
+					mode?: IdeUsagesMode;
+				}>
+			).detail;
+			if (!detail || detail.workspaceId !== tab.workspaceId || detail.path !== tab.path) return;
+			if (typeof detail.line !== "number" || typeof detail.column !== "number") return;
+			openUsages(detail.line, detail.column, detail.mode ?? "references");
+		};
+		window.addEventListener(IDE_USAGES_EVENT, onUsages);
+		return () => window.removeEventListener(IDE_USAGES_EVENT, onUsages);
+	}, [openUsages, tab.workspaceId, tab.path]);
+
 	const reviews = reviewable ? [review.worktree] : [];
 	const opensInBrowser = useOpensInBrowser(tab.path);
 	const canEdit =
@@ -250,36 +309,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 									variant={usagesPopup ? "primary" : "ghost"}
 									iconLeft={RiCodeSSlashLine}
 									data-testid="file-pane-usages"
-									onClick={() => {
-										const symbol = wordAtPosition(content?.text, cursor.line, cursor.column);
-										if (!symbol) return;
-										setUsagesPopup({ symbol, items: [], source: "index", loading: true });
-										void getTransport()
-											.request("ide.references", {
-												workspaceId: tab.workspaceId,
-												path: tab.path,
-												text: displayedText,
-												line: cursor.line,
-												column: cursor.column,
-												includeDeclaration: true,
-											})
-											.then((result) =>
-												setUsagesPopup({
-													symbol,
-													items: result.locations,
-													source: result.source,
-													loading: false,
-												}),
-											)
-											.catch(() =>
-												setUsagesPopup({
-													symbol,
-													items: [],
-													source: "index",
-													loading: false,
-												}),
-											);
-									}}
+									onClick={() => openUsages(cursor.line, cursor.column, "references")}
 								>
 									{t("panels.filePane.usages")}
 								</Button>
@@ -399,6 +429,8 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				{usagesPopup ? (
 					<FileUsagesPanel
 						symbol={usagesPopup.symbol}
+						sourcePath={tab.path}
+						mode={usagesPopup.mode}
 						locations={usagesPopup.items}
 						source={usagesPopup.source}
 						loading={usagesPopup.loading}

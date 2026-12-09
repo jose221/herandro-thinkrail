@@ -3932,6 +3932,12 @@ export interface IdeReferenceItem {
 
 export type IdeNavigationSource = "lsp" | "index";
 
+export type IdeUsagesMode = "references" | "implementations";
+
+/** Browser event a code lens, keybinding or context-menu action fires so the file pane opens its
+ * usages popup: `detail: { workspaceId, path, line, column, mode }`. */
+export const IDE_USAGES_EVENT = "thinkrail:show-usages";
+
 export interface IdeLocation {
 	path: string;
 	line: number;
