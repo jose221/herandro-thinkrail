@@ -1,1 +1,9 @@
-export { completeEditorCode, stopAllLspServers } from "./manager";
+export {
+	completeEditorCode,
+	editorHover,
+	findEditorDefinition,
+	findEditorImplementations,
+	findEditorReferences,
+	type NavigationInput,
+	stopAllLspServers,
+} from "./manager";

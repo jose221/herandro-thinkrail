@@ -52,7 +52,7 @@ function isEditorViewState(value: unknown): value is editor.ICodeEditorViewState
 }
 
 export function warm(host: ResourceHost): void {
-	ensureMonaco(host.code);
+	ensureMonaco(host);
 }
 
 export default function MonacoEditor({
@@ -72,7 +72,7 @@ export default function MonacoEditor({
 	const t = useT();
 	const readerKeys = useReaderKeys();
 	const { fileLineWidth, fileLineWidthBounded } = useResourcePreferences();
-	ensureMonaco(useResourceHost().code);
+	ensureMonaco(useResourceHost());
 	const scope = useId().replace(/[^\w-]/g, "");
 	const path = resource.path;
 	const text = content.kind === "text" ? content.text : "";

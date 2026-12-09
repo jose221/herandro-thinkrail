@@ -17,7 +17,7 @@ import { cssColorToHex, usePhoneViewport } from "../lib";
 import { CODE_LANGUAGES, codeLanguageId } from "../lib/codeLanguages";
 import { FileHostActions } from "../panels/FileHostActions";
 import { OpenInBrowserButton } from "../panels/OpenInBrowserButton";
-import { openFileComparisonInTab, openFileInTab } from "../panels/openTabs";
+import { openFileAtLine, openFileComparisonInTab, openFileInTab } from "../panels/openTabs";
 import { resourceBytesUrl } from "../panels/resourcePane";
 import { SendReviewButton } from "../panels/SendReviewButton";
 import { useFileReview } from "../panels/useReviewCommenting";
@@ -58,9 +58,25 @@ const HOST: ResourceHost = {
 			resolveThinkrailEditorTheme({ readVariable, toHex: cssColorToHex }),
 		pierreTheme: THINKRAIL_PIERRE_THEME,
 		completeCode: (input) => getTransport().request("editor.complete", input),
+		definition: (input) => getTransport().request("ide.definition", input),
+		references: (input) => getTransport().request("ide.references", input),
+		implementations: (input) => getTransport().request("ide.implementations", input),
+		hover: (input) => getTransport().request("ide.hover", input),
 	},
 	bytesUrl: resourceBytesUrl,
 	openFile: (workspaceId, path, options) => {
+		if (options?.line !== undefined) {
+			void openFileAtLine(
+				workspaceId,
+				path,
+				{
+					line: options.line,
+					...(options.column !== undefined ? { column: options.column } : {}),
+				},
+				options.keep ? "keep" : "preview",
+			);
+			return;
+		}
 		void openFileInTab(workspaceId, path, options?.keep ? "keep" : "preview");
 	},
 	openComparison: (workspaceId, before, path) => {

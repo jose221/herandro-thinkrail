@@ -151,6 +151,17 @@ A host wraps renderers in `ResourceHostProvider` with one static `ResourceHost` 
   chunk loads), and every later editor reuses that setup. `ensureMonaco` owns the one page-lifetime theme
   watch, so a swap between a preload and the first editor still re-themes, and N open editors cost one
   refresh per swap. The Pierre tokenizer loads on the first model of a registered language, never on a preload.
+  The optional `definition`, `references`, `implementations` and `hover` seams turn the same host into IDE
+  navigation: `monacoNavigation` registers Monaco providers for every language and forwards the model text
+  plus the 1-based position, maps results to read-only `thinkrail-nav:` models (an LRU of 12, evicting only
+  models no editor shows), and routes "go to definition" through `openFile(path, { line, column, keep })`
+  so a jump opens a real tab. `Ctrl/Cmd`+click is handled directly on mouse-down (the same request as F12),
+  the editor context menu gets Go to Definition / Peek / Find All References from the standard Monaco
+  contributions, and declarations get a "Show usages" code lens that opens the references peek on click
+  with no request of its own. While the host owns navigation, the TypeScript worker's built-in definition
+  and reference providers are switched off so results are never duplicated; local symbols fall back to a
+  document scan. Hover appends the declaration's `path:line` as a trusted command link; markdown coming
+  from an external language server is stripped of `command:`/`javascript:` links first.
 - `bytesUrl(workspaceId, path, oid?)` — the host byte route for images, PDFs and relative markdown assets.
 - `openFile(workspaceId, path, { keep? })` and `openComparison(workspaceId, before, path)` — navigation for
   relative document links (preview) and explicit Open-in-tab actions (keep).

@@ -1,5 +1,10 @@
 import type { Theme } from "@pierre/highlights";
-import type { EditorCompletionItem, ResourceMeta } from "@thinkrail/contracts";
+import type {
+	EditorCompletionItem,
+	IdeHover,
+	IdeLocations,
+	ResourceMeta,
+} from "@thinkrail/contracts";
 import type { editor } from "monaco-editor/editor/editor.api.js";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { createContext, useContext } from "react";
@@ -28,6 +33,14 @@ export interface ResourceCodeLanguage {
 	filenames?: readonly string[];
 }
 
+export interface ResourceCodePosition {
+	workspaceId: string;
+	path: string;
+	text: string;
+	line: number;
+	column: number;
+}
+
 export interface ResourceCodeHost {
 	languages: readonly ResourceCodeLanguage[];
 	languageId(value: string): string | null;
@@ -43,6 +56,12 @@ export interface ResourceCodeHost {
 		character: number;
 		triggerCharacter?: string;
 	}): Promise<EditorCompletionItem[]>;
+	definition?(input: ResourceCodePosition): Promise<IdeLocations>;
+	references?(
+		input: ResourceCodePosition & { includeDeclaration?: boolean },
+	): Promise<IdeLocations>;
+	implementations?(input: ResourceCodePosition): Promise<IdeLocations>;
+	hover?(input: ResourceCodePosition): Promise<IdeHover | null>;
 }
 
 export interface ResourceScope {
@@ -73,7 +92,11 @@ export interface ResourceHost {
 	markdown: ResourceMarkdown;
 	code: ResourceCodeHost;
 	bytesUrl(workspaceId: string, path: string, oid?: string | null): string;
-	openFile(workspaceId: string, path: string, options?: { keep?: boolean }): void;
+	openFile(
+		workspaceId: string,
+		path: string,
+		options?: { keep?: boolean; line?: number; column?: number },
+	): void;
 	openComparison(workspaceId: string, before: string, path: string): void;
 	readFile(
 		workspaceId: string,

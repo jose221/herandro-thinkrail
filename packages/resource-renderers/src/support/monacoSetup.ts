@@ -24,6 +24,11 @@ import "monaco-editor/features/wordHighlighter/register.js";
 import "monaco-editor/features/wordOperations/register.js";
 import "monaco-editor/features/quickCommand/register.js";
 import "monaco-editor/features/gotoLine/register.js";
+import "monaco-editor/features/gotoSymbol/register.js";
+import "monaco-editor/features/referenceSearch/register.js";
+import "monaco-editor/features/codelens/register.js";
+import "monaco-editor/editor/common/services/treeViewsDndService.js";
+import "monaco-editor/editor/contrib/gotoSymbol/browser/goToCommands.js";
 import "monaco-editor/language/css/monaco.contribution.js";
 import "monaco-editor/language/html/monaco.contribution.js";
 import "monaco-editor/language/json/monaco.contribution.js";
@@ -42,11 +47,16 @@ import editorWorker from "monaco-editor/editor/editor.worker?worker";
 import cssWorker from "monaco-editor/language/css/css.worker?worker";
 import htmlWorker from "monaco-editor/language/html/html.worker?worker";
 import jsonWorker from "monaco-editor/language/json/json.worker?worker";
+import {
+	javascriptDefaults,
+	typescriptDefaults,
+} from "monaco-editor/language/typescript/monaco.contribution.js";
 import tsWorker from "monaco-editor/language/typescript/ts.worker?worker";
-import type { ResourceCodeHost, ResourceCodeLanguage } from "../host";
+import type { ResourceCodeHost, ResourceCodeLanguage, ResourceHost } from "../host";
 import { readingAnchor } from "./codeReading";
 import { editorLanguages } from "./editorLanguages";
 import { editorWrappingOptions } from "./editorWrapping";
+import { registerCodeNavigation, registerCodeNavigationOpener } from "./monacoNavigation";
 import { createPierreTokens } from "./pierreTokens";
 
 declare global {
@@ -525,15 +535,115 @@ function registerCodeCompletion(code: ResourceCodeHost): void {
 	}
 }
 
-export function ensureMonaco(code: ResourceCodeHost): void {
+export function ensureMonaco(host: ResourceHost): void {
 	if (ready) return;
+	const code = host.code;
 	const tokens = createPierreTokens();
 	const languages = editorLanguages(code.languages);
 	registerLanguages(languages);
 	for (const { id } of languages) registerTokenProvider(id, tokens);
+	disableBuiltinNavigation(code);
 	registerCodeCompletion(code);
+	registerCodeNavigationHost(host);
 	watchModels(tokens);
 	defineTheme(currentTheme(code));
 	ready = true;
 	onThemeSwap(() => defineTheme(currentTheme(code)));
+}
+
+function disableBuiltinNavigation(code: ResourceCodeHost): void {
+	if (!code.definition || !code.references) return;
+	for (const defaults of [typescriptDefaults, javascriptDefaults]) {
+		defaults.setModeConfiguration({
+			...defaults.modeConfiguration,
+			definitions: false,
+			references: false,
+		});
+	}
+}
+
+const NAVIGATION_SCHEME = "thinkrail-nav";
+const MAX_NAVIGATION_MODELS = 12;
+const navigationTargets = new Map<string, { workspaceId: string; path: string }>();
+const navigationModels = new Map<string, editor.ITextModel>();
+
+function navigationUri(workspaceId: string, path: string) {
+	return monaco.Uri.from({
+		scheme: NAVIGATION_SCHEME,
+		authority: workspaceId.replace(/[^\w.-]/g, "_"),
+		path: `/${path}`,
+	});
+}
+
+function targetOfUri(uri: monaco.Uri) {
+	if (uri.scheme === NAVIGATION_SCHEME) {
+		return navigationTargets.get(uri.toString());
+	}
+	const registered = modelTargets.get(uri.toString());
+	if (registered) return registered;
+	return undefined;
+}
+
+async function ensureNavigationModel(
+	host: ResourceHost,
+	workspaceId: string,
+	path: string,
+): Promise<editor.ITextModel | null> {
+	const uri = navigationUri(workspaceId, path);
+	const existing = navigationModels.get(uri.toString());
+	if (existing && !existing.isDisposed()) return existing;
+	try {
+		const file = await host.readFile(workspaceId, path);
+		const model = monaco.editor.createModel(file.content, languageForPath(path), uri);
+		navigationModels.set(uri.toString(), model);
+		navigationTargets.set(uri.toString(), { workspaceId, path });
+		model.onWillDispose(() => {
+			navigationModels.delete(uri.toString());
+			navigationTargets.delete(uri.toString());
+		});
+		if (navigationModels.size > MAX_NAVIGATION_MODELS) {
+			for (const candidate of navigationModels.values()) {
+				if (navigationModels.size <= MAX_NAVIGATION_MODELS) break;
+				if (candidate === model || candidate.isDisposed()) continue;
+				const attached = monaco.editor
+					.getEditors()
+					.some((instance) => instance.getModel() === candidate);
+				if (attached) continue;
+				candidate.dispose();
+			}
+		}
+		return model;
+	} catch {
+		return null;
+	}
+}
+
+function registerCodeNavigationHost(host: ResourceHost): void {
+	const code = host.code;
+	if (!code.definition && !code.references && !code.implementations && !code.hover) return;
+	const deps = {
+		targetOf: (model: editor.ITextModel) => targetOfUri(model.uri),
+		targetOfUri,
+		ensureModel: (workspaceId: string, path: string) =>
+			ensureNavigationModel(host, workspaceId, path),
+		openLocation: ({
+			workspaceId,
+			path,
+			line,
+			column,
+		}: {
+			workspaceId: string;
+			path: string;
+			line?: number;
+			column?: number;
+		}) => {
+			host.openFile(workspaceId, path, {
+				keep: true,
+				...(line !== undefined ? { line } : {}),
+				...(column !== undefined ? { column } : {}),
+			});
+		},
+	};
+	registerCodeNavigationOpener(deps);
+	registerCodeNavigation(code, deps);
 }

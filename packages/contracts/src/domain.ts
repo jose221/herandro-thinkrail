@@ -3918,6 +3918,7 @@ export interface IdeSymbolItem {
 	kind: string;
 	path: string;
 	line: number;
+	column?: number;
 	signature?: string;
 }
 
@@ -3927,6 +3928,36 @@ export interface IdeReferenceItem {
 	column: number;
 	preview: string;
 	kind: "definition" | "implementation" | "usage";
+}
+
+export type IdeNavigationSource = "lsp" | "index";
+
+export interface IdeLocation {
+	path: string;
+	line: number;
+	column: number;
+	endLine?: number;
+	endColumn?: number;
+	preview?: string;
+}
+
+export interface IdeLocations {
+	locations: IdeLocation[];
+	source: IdeNavigationSource;
+}
+
+export interface IdeHoverRange {
+	startLine: number;
+	startColumn: number;
+	endLine: number;
+	endColumn: number;
+}
+
+export interface IdeHover {
+	markdown: string;
+	range?: IdeHoverRange;
+	location?: IdeLocation;
+	source: IdeNavigationSource;
 }
 
 export interface GitBlameLine {
@@ -3946,4 +3977,31 @@ export interface GitFileCommit {
 	date: string;
 	subject: string;
 	files?: string[];
+}
+
+export type GitCommitCheckState = "success" | "failure" | "pending" | "none";
+
+export interface GitCommitCheck {
+	name: string;
+	app?: string;
+	status: "queued" | "in_progress" | "completed" | "pending" | "waiting" | "requested";
+	conclusion?:
+		| "success"
+		| "failure"
+		| "neutral"
+		| "cancelled"
+		| "skipped"
+		| "timed_out"
+		| "action_required"
+		| "stale"
+		| "startup_failure";
+	url?: string;
+	startedAt?: string;
+	completedAt?: string;
+}
+
+export interface GitCommitChecks {
+	sha: string;
+	state: GitCommitCheckState;
+	checks: GitCommitCheck[];
 }

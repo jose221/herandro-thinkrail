@@ -39,7 +39,8 @@ surface** — no wire method; consumers are host-side flows.
     their bodies; `toPrDescription(raw)` is the output guard (strip a code fence, clamp length, `null` when
     empty).
 - **Public surface (barrel):** `setOneShotRunner`, `suggestPlanSummary`, `toPlanSummary`,
-  `suggestPrDescription`, `toPrDescription`, `OneShotRunner`, `PlanSummaryStep`, `PrDescriptionInput`.
+  `suggestPrDescription`, `suggestCommitMessage`, `toPrDescription`, `CommitMessageInput`,
+  `OneShotRunner`, `PlanSummaryStep`, `PrDescriptionInput`.
 - **Allowed deps:** `agent` (the `completeOnce`/`OneShotRequest`/`OneShotResult` primitive, via its
   barrel); Node.
 - **Forbidden:** `host`; **`@earendil-works/pi-ai` / `pi-coding-agent` directly** (model access + dispatch

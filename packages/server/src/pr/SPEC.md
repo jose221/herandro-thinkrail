@@ -202,9 +202,11 @@ an update, a create, or an ambiguous create result.
 
 - **Owns:** the push (with or without a PR) + PR action, the GitHub review mutations (ready, merge,
   reopen) and remote-branch deletion, PR-body rendering from the wire plan, commit and template body
-  sources, PR/MR template discovery, the generation input, GitHub slug/compare-URL derivation.
+  sources, PR/MR template discovery, the generation input, GitHub slug/compare-URL derivation, and the
+  read-only GitHub check-run summary for a commit.
 - **Public surface (barrel):** `openPr`, `previewPr`, `pushBranch`, `prDraftInput`, `onBaseBranch`,
-  `readyPr`, `mergePr`, `reopenPr`, `deleteRemoteBranch`.
+  `readyPr`, `mergePr`, `reopenPr`, `deleteRemoteBranch`, `commitChecks`, `forgetCommitChecks`,
+  `summarizeChecks`.
 - `onBaseBranch` is the one "the branch is its own base" check, shared with `host`'s
   `workspace.branchStatus` and its review lookups, which never run on the base branch for any kind.
 - **Allowed deps:** `workspaces` (workspace record, `syncWorkspaceBranch`), `git` (exec + status), `todos` (`listTodos` for
@@ -215,3 +217,10 @@ an update, a create, or an ambiguous create result.
 - **Forbidden:** `host`; provider HTTP APIs or stored tokens (auth stays external — the user's `gh`
   only); persisting PR state (that would duplicate `workspace.openReview`'s derivation).
 - All `gh` traffic flows through one injected `PrCommandRunner` so unit tests never spawn a real CLI.
+
+`commitChecks({ workspaceRoot, sha })` → `{ sha, state, checks } | null` (`git.commitChecks`): one
+`gh api repos/<slug>/commits/<sha>/check-runs` read for the selected commit, mapped to the wire
+`GitCommitCheck` rows and a worst-state summary (`failure` > `pending` > `success` > `none`). It is
+strictly on demand — the Git panel asks only for the commit the user selected — cached for 30 s per
+`(root, sha)`, capped at 100 rows, and returns `null` (never an error) when the remote is not GitHub,
+`gh` is missing or unauthenticated, or the API call fails, so the panel simply hides the section.

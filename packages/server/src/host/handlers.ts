@@ -297,8 +297,15 @@ import {
 } from "../httpRequests";
 import { localesDir, readLocalLocales } from "../locales";
 import { logger } from "../log";
-import { completeEditorCode } from "../lsp";
 import {
+	completeEditorCode,
+	editorHover,
+	findEditorDefinition,
+	findEditorImplementations,
+	findEditorReferences,
+} from "../lsp";
+import {
+	commitChecks,
 	deleteRemoteBranch,
 	mergePr,
 	onBaseBranch,
@@ -1295,6 +1302,26 @@ const handlers: WsHandlers = {
 		if (!workspaceRoot) return [];
 		return findWorkspaceUsages(workspaceRoot, p.symbol, p.mode ?? "all", p.limit ?? 150);
 	},
+	"ide.definition": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return { locations: [], source: "index" as const };
+		return findEditorDefinition({ ...p, workspaceRoot });
+	},
+	"ide.references": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return { locations: [], source: "index" as const };
+		return findEditorReferences({ ...p, workspaceRoot });
+	},
+	"ide.implementations": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return { locations: [], source: "index" as const };
+		return findEditorImplementations({ ...p, workspaceRoot });
+	},
+	"ide.hover": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return null;
+		return editorHover({ ...p, workspaceRoot });
+	},
 	"git.blame": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return [];
@@ -1304,6 +1331,11 @@ const handlers: WsHandlers = {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return [];
 		return gitFileHistory(workspaceRoot, p.path, p.limit ?? 25);
+	},
+	"git.commitChecks": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return null;
+		return commitChecks(workspaceRoot, p.sha);
 	},
 	"fs.createFile": (p) => {
 		void ensureWatch(p.workspaceId);

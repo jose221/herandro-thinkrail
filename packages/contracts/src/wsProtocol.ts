@@ -60,6 +60,7 @@ import type {
 	FileNode,
 	GitBlameLine,
 	GitCommit,
+	GitCommitChecks,
 	GitControlBranches,
 	GitControlCommitFile,
 	GitControlCommitResult,
@@ -81,6 +82,8 @@ import type {
 	HttpHistoryEntry,
 	HttpRequestInput,
 	HttpResponseResult,
+	IdeHover,
+	IdeLocations,
 	IdeReferenceItem,
 	IdeSymbolItem,
 	InstalledFontsResult,
@@ -234,7 +237,9 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 150;
+export const GIT_CHECKS_PROTOCOL_VERSION = 150;
+export const IDE_NAVIGATION_PROTOCOL_VERSION = 149;
 export const TOOL_SYNC_PROTOCOL_VERSION = 148;
 export const DEBUG_PROTOCOL_VERSION = 147;
 export const EDITOR_CODING_PROTOCOL_VERSION = 146;
@@ -602,8 +607,13 @@ export const WS_METHODS = {
 	editorComplete: "editor.complete",
 	ideSymbols: "ide.symbols",
 	ideUsages: "ide.usages",
+	ideDefinition: "ide.definition",
+	ideReferences: "ide.references",
+	ideImplementations: "ide.implementations",
+	ideHover: "ide.hover",
 	gitBlame: "git.blame",
 	gitFileHistory: "git.fileHistory",
+	gitCommitChecks: "git.commitChecks",
 	fsCreateFile: "fs.createFile",
 	fsCreateDir: "fs.createDir",
 	fsCopy: "fs.copy",
@@ -1521,6 +1531,29 @@ export interface WsMethodMap {
 		};
 		result: IdeReferenceItem[];
 	};
+	"ide.definition": {
+		params: { workspaceId: string; path: string; text: string; line: number; column: number };
+		result: IdeLocations;
+	};
+	"ide.references": {
+		params: {
+			workspaceId: string;
+			path: string;
+			text: string;
+			line: number;
+			column: number;
+			includeDeclaration?: boolean;
+		};
+		result: IdeLocations;
+	};
+	"ide.implementations": {
+		params: { workspaceId: string; path: string; text: string; line: number; column: number };
+		result: IdeLocations;
+	};
+	"ide.hover": {
+		params: { workspaceId: string; path: string; text: string; line: number; column: number };
+		result: IdeHover | null;
+	};
 	"git.blame": {
 		params: { workspaceId: string; path: string };
 		result: GitBlameLine[];
@@ -1528,6 +1561,10 @@ export interface WsMethodMap {
 	"git.fileHistory": {
 		params: { workspaceId: string; path: string; limit?: number };
 		result: GitFileCommit[];
+	};
+	"git.commitChecks": {
+		params: { workspaceId: string; sha: string };
+		result: GitCommitChecks | null;
 	};
 	"fs.writeFile": {
 		params: {

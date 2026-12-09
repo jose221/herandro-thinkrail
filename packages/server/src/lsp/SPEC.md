@@ -2,25 +2,43 @@
 id: submodule-server-lsp
 type: submodule-design
 status: active
-title: lsp — classic LSP & project-context code completion
+title: lsp — LSP-backed code navigation & completion with a workspace-index fallback
 parent: module-server
-depends-on: [module-contracts]
-tags: [lsp, editor, autocomplete]
+depends-on: [module-contracts, submodule-server-search]
+tags: [lsp, editor, autocomplete, navigation]
 ---
 
 ## Responsibility
 
-Provide deterministic, non-AI code completion for edited workspace files by bridging to installed
+Provide deterministic, non-AI code intelligence for edited workspace files by bridging to installed
 Language Server Protocol (LSP) stdio servers (`rust-analyzer`, `typescript-language-server`,
-`pyright-langserver`, `pylsp`, `jdtls`, `csharp-ls`, `OmniSharp`, `gopls`, `clangd`,
-`vscode-html-language-server`, `vscode-css-language-server`, `vscode-json-language-server`,
-`intelephense`) and falling back to a workspace manifest and symbol index when no external LSP
-binary is installed.
+`pyright-langserver`, `pylsp`, `jdtls`, `kotlin-language-server`, `csharp-ls`, `OmniSharp`, `gopls`,
+`clangd`, `sourcekit-lsp`, `ruby-lsp`, `solargraph`, `vscode-html-language-server`,
+`vscode-css-language-server`, `vscode-json-language-server`, `intelephense`): completion, go to
+definition, find references, go to implementations and hover. When no server binary is installed for a
+language, the same calls answer from the workspace symbol index (`search`), so every supported language
+still navigates instead of failing silently.
 
 ## Boundary
 
-- **Owns:** LSP stdio process lifecycle (5-minute idle TTL), JSON-RPC 2.0 `Content-Length` framing,
-  `didOpen`/`didChange`/`completion` synchronization, and deterministic manifest/symbol fallback.
-- **Public surface (barrel):** `completeEditorCode`, `stopAllLspServers`.
-- **Allowed deps:** `contracts` and Node/Bun APIs.
-- **Forbidden:** AI/LLM calls, Pi session state, importing host or web modules.
+- **Owns:** LSP stdio process lifecycle (5-minute idle TTL, one process per `workspace::language`, at
+  most four live processes with oldest-first eviction), JSON-RPC 2.0 `Content-Length` framing,
+  `didOpen`/`didChange` synchronization, the navigation request/response mapping (LSP 0-based
+  positions ↔ one-based wire positions, `Location`/`LocationLink` → `IdeLocation`, hover markups →
+  markdown), and the index fallback for every navigation call.
+- **Public surface (barrel):** `completeEditorCode`, `findEditorDefinition`, `findEditorReferences`,
+  `findEditorImplementations`, `editorHover`, `stopAllLspServers`, `NavigationInput`.
+- **Allowed deps:** `contracts`, `search` (the shared symbol index used as fallback), `git` (its file
+  list), Node/Bun APIs.
+- **Forbidden:** AI/LLM calls, Pi session state, importing host or web modules, background indexing or
+  any on-disk cache — navigation is strictly on demand, so an idle editor costs no process, no RAM and
+  no bytes written.
+
+## Efficiency
+
+A server starts only when a request needs it, is reused for the workspace's session, and is killed by
+its idle TTL or by eviction. Requests carry timeouts (completion 2.5 s, navigation 6 s, initialize
+45 s) so a wedged server can never hang the editor. Nothing is precomputed: `ide.definition`,
+`ide.references`, `ide.implementations` and `ide.hover` are issued when the user hovers, clicks or opens
+the references lens, and the index fallback reuses the mtime-cached, in-memory index from `search`.
+Dropping every language server still leaves a working IDE.

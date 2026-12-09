@@ -61,9 +61,11 @@ import {
 	FS_MUTATIONS_PROTOCOL_VERSION,
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
+	GIT_CHECKS_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
+	IDE_NAVIGATION_PROTOCOL_VERSION,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
 	isBackgroundCommandCompletionMessage,
 	isCacheWarmingMode,
@@ -1086,7 +1088,9 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => {
 	expect(EDITOR_CODING_PROTOCOL_VERSION).toBe(146);
 	expect(DEBUG_PROTOCOL_VERSION).toBe(147);
-	expect(PROTOCOL_VERSION).toBe(148);
+	expect(IDE_NAVIGATION_PROTOCOL_VERSION).toBe(149);
+	expect(GIT_CHECKS_PROTOCOL_VERSION).toBe(150);
+	expect(PROTOCOL_VERSION).toBe(150);
 	expect(WS_METHODS.fsWriteFile).toBe("fs.writeFile");
 	expect(WS_METHODS.fsCreateFile).toBe("fs.createFile");
 	expect(WS_METHODS.fsCreateDir).toBe("fs.createDir");

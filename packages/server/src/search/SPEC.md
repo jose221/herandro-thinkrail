@@ -23,7 +23,13 @@ reader's own containment rule — and the text check, `fs`'s `classifyBytes`), t
 
 ## Boundary
 
-- **Public surface (barrel):** `createSearchService`, `SearchService`, `SearchReaders`.
+- **Public surface (barrel):** `createSearchService`, `SearchService`, `SearchReaders`,
+  `searchWorkspaceSymbols`, `findWorkspaceDefinition`, `findWorkspaceUsages`.
+- **IDE symbol index:** the three symbol functions share one in-memory, mtime-cached index (capped at
+  4000 files, no disk cache) that backs `ide.symbols`, `ide.usages`, `ide.definition` and `ide.hover`
+  when no language server is installed. Definition resolution ranks same-file and same-directory
+  declarations first, then resolves a TS/JS import to its module (including `node_modules` type entry),
+  then falls back to a stylesheet selector match for markup files.
 - **Internals:** the file-list cache, root resolution, the providers and the text search are composed
   by the service and reached by tests per file, never through the barrel.
 - **Allowed deps:** `contracts` (DTOs, the matcher, the content matcher and `searchHitFields`), `git`

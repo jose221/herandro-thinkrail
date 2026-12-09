@@ -17,6 +17,7 @@ import {
 	RiUploadLine,
 } from "@remixicon/react";
 import {
+	type GitCommitChecks,
 	type GitControlBranches,
 	type GitControlCommitFile,
 	type GitControlFile,
@@ -40,6 +41,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { copyText } from "../lib";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
+import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PatchView, parsePatch } from "./GitPatch";
 import { openDiffInTab } from "./openTabs";
@@ -147,6 +149,8 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [diff, setDiff] = useState<DiffSelection | null>(null);
 	const [selectedCommit, setSelectedCommit] = useState<GitControlLogEntry | null>(null);
 	const [selectedCommitPath, setSelectedCommitPath] = useState<string | null>(null);
+	const [commitChecks, setCommitChecks] = useState<GitCommitChecks | null>(null);
+	const [commitChecksLoading, setCommitChecksLoading] = useState(false);
 	const [commitDetail, setCommitDetail] = useState<CommitDetail | null>(null);
 	const [commitMessage, setCommitMessage] = useState("");
 	const [amend, setAmend] = useState(false);
@@ -212,6 +216,32 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		}
 		void load();
 	}, [load, protocolVersion, supported]);
+
+	const selectedSha = selectedCommit?.sha ?? null;
+	useEffect(() => {
+		if (!supported || !selectedSha) {
+			setCommitChecks(null);
+			setCommitChecksLoading(false);
+			return;
+		}
+		let cancelled = false;
+		setCommitChecks(null);
+		setCommitChecksLoading(true);
+		getTransport()
+			.request("git.commitChecks", { workspaceId, sha: selectedSha })
+			.then((result) => {
+				if (!cancelled) setCommitChecks(result);
+			})
+			.catch(() => {
+				if (!cancelled) setCommitChecks(null);
+			})
+			.finally(() => {
+				if (!cancelled) setCommitChecksLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [supported, workspaceId, selectedSha]);
 
 	const run = async (key: string, action: () => Promise<void>) => {
 		if (busy) return;
@@ -1503,6 +1533,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											<p className="mt-2 text-text-subtle tr-text-metadata">
 												{selectedCommit.author} · {selectedCommit.committedAt}
 											</p>
+											<CommitChecks checks={commitChecks} loading={commitChecksLoading} />
 										</div>
 										{commitFiles.length > 0 ? (
 											<div

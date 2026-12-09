@@ -56,9 +56,16 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
   branch switching in a list/detail layout: history or changes on one side, and the selected commit
   (metadata, per-file switcher, and the selected file's colored patch) or the selected change's colored
   patch on the other. It commits only the staged index and shows bounded diffs; destructive history
-  operations are absent.
+  operations are absent. Selecting a commit also asks `git.commitChecks` for that commit alone and renders
+  `CommitChecks` — a state badge plus the individual GitHub check runs with their duration and a link —
+  or nothing at all when the host has no GitHub checks to report.
 
 All four wait for a compatible host before making requests and show no controls on an older client.
+
+File tabs with an editable source surface expose a Usage button whose `ide.references` answer renders in
+`FileUsagesPanel`: references grouped per file with the file icon, line number and a preview of the line with
+the symbol highlighted, and a chip naming the source (`Language server` when a real LSP answered, `Symbol
+index` otherwise). Clicking a row opens that file at the position and closes the panel.
 
 Files (both modes) and Review keep their fixed toolbars outside a panel-owned `components/QuietScrollArea`
 (Files through `RememberedScrollArea`); Projects and Specs expose content for the shell-owned scroll wrapper

@@ -1,11 +1,22 @@
+import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { EditorCompletionItem } from "@thinkrail/contracts";
+import type {
+	EditorCompletionItem,
+	IdeHover,
+	IdeLocations,
+	IdeNavigationSource,
+} from "@thinkrail/contracts";
+import { findWorkspaceDefinition, findWorkspaceUsages } from "../search";
 import { fallbackCompletions } from "./fallback";
+import { hoverToMarkdown, toHoverRange, toIdeLocations, wordAtPosition } from "./navigation";
 
 const IDLE_TTL_MS = 5 * 60_000;
-const REQUEST_TIMEOUT_MS = 2_500;
+const COMPLETION_TIMEOUT_MS = 2_500;
+const NAVIGATION_TIMEOUT_MS = 6_000;
+const INITIALIZE_TIMEOUT_MS = 45_000;
 const MAX_COMPLETION_ITEMS = 80;
+const MAX_SERVERS = 4;
 
 interface LspSpec {
 	serverKey: string;
@@ -25,6 +36,16 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 		languageId: "typescriptreact",
 		candidates: [["typescript-language-server", "--stdio"]],
 	},
+	".mts": {
+		serverKey: "ts",
+		languageId: "typescript",
+		candidates: [["typescript-language-server", "--stdio"]],
+	},
+	".cts": {
+		serverKey: "ts",
+		languageId: "typescript",
+		candidates: [["typescript-language-server", "--stdio"]],
+	},
 	".js": {
 		serverKey: "ts",
 		languageId: "javascript",
@@ -35,12 +56,32 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 		languageId: "javascriptreact",
 		candidates: [["typescript-language-server", "--stdio"]],
 	},
+	".mjs": {
+		serverKey: "ts",
+		languageId: "javascript",
+		candidates: [["typescript-language-server", "--stdio"]],
+	},
+	".cjs": {
+		serverKey: "ts",
+		languageId: "javascript",
+		candidates: [["typescript-language-server", "--stdio"]],
+	},
 	".py": {
 		serverKey: "python",
 		languageId: "python",
 		candidates: [["pyright-langserver", "--stdio"], ["pylsp"]],
 	},
 	".java": { serverKey: "java", languageId: "java", candidates: [["jdtls"]] },
+	".kt": {
+		serverKey: "kotlin",
+		languageId: "kotlin",
+		candidates: [["kotlin-language-server"], ["kotlin-lsp"]],
+	},
+	".kts": {
+		serverKey: "kotlin",
+		languageId: "kotlin",
+		candidates: [["kotlin-language-server"], ["kotlin-lsp"]],
+	},
 	".cs": {
 		serverKey: "csharp",
 		languageId: "csharp",
@@ -52,6 +93,16 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 	".cc": { serverKey: "clangd", languageId: "cpp", candidates: [["clangd"]] },
 	".h": { serverKey: "clangd", languageId: "c", candidates: [["clangd"]] },
 	".hpp": { serverKey: "clangd", languageId: "cpp", candidates: [["clangd"]] },
+	".swift": {
+		serverKey: "swift",
+		languageId: "swift",
+		candidates: [["sourcekit-lsp"]],
+	},
+	".rb": {
+		serverKey: "ruby",
+		languageId: "ruby",
+		candidates: [["ruby-lsp"], ["solargraph", "stdio"]],
+	},
 	".html": {
 		serverKey: "html",
 		languageId: "html",
@@ -82,10 +133,12 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 	},
 };
 
-function resolveCommand(spec: LspSpec): string[] | null {
+function resolveCommand(workspaceRoot: string, spec: LspSpec): string[] | null {
 	for (const candidate of spec.candidates) {
 		const bin = candidate[0];
 		if (!bin) continue;
+		const local = join(workspaceRoot, "node_modules", ".bin", bin);
+		if (existsSync(local)) return [local, ...candidate.slice(1)];
 		const resolved = Bun.which(bin);
 		if (resolved) return [resolved, ...candidate.slice(1)];
 	}
@@ -170,8 +223,11 @@ class LspProcess {
 				id?: number;
 				result?: unknown;
 				error?: { message?: string };
+				method?: string;
 			};
-			if (typeof msg.id !== "number") return;
+			if (typeof msg.id !== "number") {
+				return;
+			}
 			const entry = this.pending.get(msg.id);
 			if (!entry) return;
 			this.pending.delete(msg.id);
@@ -191,7 +247,7 @@ class LspProcess {
 		void stdin.write(frame);
 	}
 
-	private request(method: string, params: unknown): Promise<unknown> {
+	private request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
 		if (this.closed) return Promise.reject(new Error("LSP closed"));
 		this.touch();
 		const id = this.nextId++;
@@ -199,7 +255,7 @@ class LspProcess {
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
 				reject(new Error(`LSP timeout for ${method}`));
-			}, REQUEST_TIMEOUT_MS);
+			}, timeoutMs);
 			this.pending.set(id, { resolve, reject, timer });
 			this.writeFrame({ jsonrpc: "2.0", id, method, params });
 		});
@@ -214,23 +270,38 @@ class LspProcess {
 	ensureReady(): Promise<void> {
 		if (this.readyPromise) return this.readyPromise;
 		this.readyPromise = (async () => {
-			await this.request("initialize", {
-				processId: process.pid,
-				rootUri: this.rootUri,
-				workspaceFolders: [{ uri: this.rootUri, name: "workspace" }],
-				capabilities: {
-					textDocument: {
-						completion: {
-							completionItem: {
-								snippetSupport: true,
-								documentationFormat: ["plaintext", "markdown"],
+			await this.request(
+				"initialize",
+				{
+					processId: process.pid,
+					rootUri: this.rootUri,
+					workspaceFolders: [{ uri: this.rootUri, name: "workspace" }],
+					capabilities: {
+						textDocument: {
+							synchronization: { dynamicRegistration: false, didSave: false },
+							completion: {
+								completionItem: {
+									snippetSupport: true,
+									documentationFormat: ["plaintext", "markdown"],
+								},
 							},
+							definition: { linkSupport: true },
+							implementation: { linkSupport: true },
+							references: {},
+							hover: { contentFormat: ["markdown", "plaintext"] },
+							documentSymbol: { hierarchicalDocumentSymbolSupport: true },
 						},
+						workspace: { workspaceFolders: true, configuration: false },
+						window: { workDoneProgress: false },
 					},
 				},
-			});
+				INITIALIZE_TIMEOUT_MS,
+			);
 			this.notify("initialized", {});
-		})();
+		})().catch((error: unknown) => {
+			this.readyPromise = null;
+			throw error;
+		});
 		return this.readyPromise;
 	}
 
@@ -257,11 +328,15 @@ class LspProcess {
 		character: number,
 		triggerCharacter?: string,
 	): Promise<EditorCompletionItem[]> {
-		const raw = await this.request("textDocument/completion", {
-			textDocument: { uri },
-			position: { line, character },
-			context: triggerCharacter ? { triggerKind: 2, triggerCharacter } : { triggerKind: 1 },
-		});
+		const raw = await this.request(
+			"textDocument/completion",
+			{
+				textDocument: { uri },
+				position: { line, character },
+				context: triggerCharacter ? { triggerKind: 2, triggerCharacter } : { triggerKind: 1 },
+			},
+			COMPLETION_TIMEOUT_MS,
+		);
 		const rawItems = Array.isArray(raw)
 			? raw
 			: raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items)
@@ -295,6 +370,10 @@ class LspProcess {
 		return out;
 	}
 
+	async navigate(method: string, params: unknown): Promise<unknown> {
+		return this.request(method, params, NAVIGATION_TIMEOUT_MS);
+	}
+
 	dispose(): void {
 		if (this.closed) return;
 		this.closed = true;
@@ -313,19 +392,99 @@ class LspProcess {
 }
 
 const processes = new Map<string, LspProcess>();
+const startedAt = new Map<string, number>();
+
+function touchProcess(key: string): void {
+	startedAt.set(key, Date.now());
+}
+
+function evictOldest(): void {
+	if (processes.size < MAX_SERVERS) return;
+	let oldestKey: string | null = null;
+	let oldest = Number.POSITIVE_INFINITY;
+	for (const key of processes.keys()) {
+		const at = startedAt.get(key) ?? 0;
+		if (at < oldest) {
+			oldest = at;
+			oldestKey = key;
+		}
+	}
+	if (!oldestKey) return;
+	processes.get(oldestKey)?.dispose();
+}
 
 function getOrStartLsp(workspaceRoot: string, spec: LspSpec): LspProcess | null {
 	const key = `${workspaceRoot}::${spec.serverKey}`;
 	const existing = processes.get(key);
-	if (existing) return existing;
-	const cmd = resolveCommand(spec);
+	if (existing) {
+		touchProcess(key);
+		return existing;
+	}
+	const cmd = resolveCommand(workspaceRoot, spec);
 	if (!cmd) return null;
+	evictOldest();
 	const rootUri = pathToFileURL(workspaceRoot).toString();
 	const proc = new LspProcess(cmd, rootUri, () => {
-		if (processes.get(key) === proc) processes.delete(key);
+		if (processes.get(key) === proc) {
+			processes.delete(key);
+			startedAt.delete(key);
+		}
 	});
 	processes.set(key, proc);
+	touchProcess(key);
 	return proc;
+}
+
+function specForPath(path: string): { spec: LspSpec; ext: string } | null {
+	const ext = extname(path).toLowerCase();
+	const spec = LANGUAGE_SPECS[ext];
+	return spec ? { spec, ext } : null;
+}
+
+async function withDocument(
+	input: NavigationInput,
+	run: (proc: LspProcess, uri: string, spec: LspSpec) => Promise<unknown>,
+): Promise<unknown> {
+	const match = specForPath(input.path);
+	if (!match) return null;
+	const proc = getOrStartLsp(input.workspaceRoot, match.spec);
+	if (!proc) return null;
+	await proc.ensureReady();
+	const fileUri = pathToFileURL(join(input.workspaceRoot, input.path)).toString();
+	proc.syncDocument(fileUri, match.spec.languageId, input.text);
+	return run(proc, fileUri, match.spec);
+}
+
+export interface NavigationInput {
+	workspaceRoot: string;
+	path: string;
+	text: string;
+	line: number;
+	column: number;
+}
+
+function lspPosition(input: NavigationInput) {
+	return { line: Math.max(0, input.line - 1), character: Math.max(0, input.column - 1) };
+}
+
+function indexedSymbol(input: NavigationInput): string {
+	const ext = extname(input.path).toLowerCase();
+	return wordAtPosition(input.text, input.line - 1, input.column - 1, ext);
+}
+
+async function indexHover(input: NavigationInput, symbol: string): Promise<IdeHover | null> {
+	const definition = (await findWorkspaceDefinition(input.workspaceRoot, symbol, input.path))[0];
+	if (!definition) return null;
+	const signature = definition.preview ?? symbol;
+	const lines = [symbol, "", "```", signature, "```"];
+	if (definition.path !== input.path) {
+		lines.push("", `\`${definition.path}:${definition.line}\``);
+	}
+	return {
+		markdown: lines.join("\n"),
+		location: definition,
+		source: "index",
+	};
 }
 
 export async function completeEditorCode(input: {
@@ -367,9 +526,129 @@ export async function completeEditorCode(input: {
 	});
 }
 
+export async function findEditorDefinition(input: NavigationInput): Promise<IdeLocations> {
+	const symbol = indexedSymbol(input);
+	if (!symbol) return { locations: [], source: "index" };
+	return navigate("textDocument/definition", input, () =>
+		findWorkspaceDefinition(input.workspaceRoot, symbol, input.path),
+	);
+}
+
+export async function findEditorReferences(
+	input: NavigationInput & { includeDeclaration?: boolean },
+): Promise<IdeLocations> {
+	const symbol = indexedSymbol(input);
+	if (!symbol) return { locations: [], source: "index" };
+	return navigate(
+		"textDocument/references",
+		input,
+		async () =>
+			(await findWorkspaceUsages(input.workspaceRoot, symbol, "all", 200)).map((item) => ({
+				path: item.path,
+				line: item.line,
+				column: item.column,
+				preview: item.preview,
+			})),
+		(inputPosition) => ({
+			textDocument: { uri: inputPosition.uri },
+			position: inputPosition.position,
+			context: { includeDeclaration: input.includeDeclaration !== false },
+		}),
+	);
+}
+
+export async function findEditorImplementations(input: NavigationInput): Promise<IdeLocations> {
+	const symbol = indexedSymbol(input);
+	if (!symbol) return { locations: [], source: "index" };
+	return navigate(
+		"textDocument/implementation",
+		input,
+		async () =>
+			(await findWorkspaceUsages(input.workspaceRoot, symbol, "implementations", 200)).map(
+				(item) => ({
+					path: item.path,
+					line: item.line,
+					column: item.column,
+					preview: item.preview,
+				}),
+			),
+		(inputPosition) => ({
+			textDocument: { uri: inputPosition.uri },
+			position: inputPosition.position,
+		}),
+	);
+}
+
+export async function editorHover(input: NavigationInput): Promise<IdeHover | null> {
+	const symbol = indexedSymbol(input);
+	if (!symbol) return null;
+	try {
+		const raw = await withDocument(input, (proc, uri) =>
+			proc.navigate("textDocument/hover", {
+				textDocument: { uri },
+				position: lspPosition(input),
+			}),
+		);
+		const hover = raw as { contents?: unknown; range?: unknown } | null;
+		const markdown = hoverToMarkdown(hover?.contents);
+		if (markdown.trim()) {
+			const location = await locateHoverSource(input, symbol);
+			const range = toHoverRange(hover?.range);
+			return {
+				markdown,
+				source: "lsp",
+				...(range ? { range } : {}),
+				...(location ? { location } : {}),
+			};
+		}
+	} catch {}
+	return indexHover(input, symbol);
+}
+
+async function locateHoverSource(
+	input: NavigationInput,
+	symbol: string,
+): Promise<IdeLocations["locations"][number] | undefined> {
+	try {
+		const raw = await withDocument(input, (proc, uri) =>
+			proc.navigate("textDocument/definition", {
+				textDocument: { uri },
+				position: lspPosition(input),
+			}),
+		);
+		return toIdeLocations(input.workspaceRoot, raw)[0];
+	} catch {
+		return (await findWorkspaceDefinition(input.workspaceRoot, symbol, input.path))[0];
+	}
+}
+
+async function navigate(
+	method: string,
+	input: NavigationInput,
+	fallback: () => IdeLocations["locations"] | Promise<IdeLocations["locations"]>,
+	buildParams?: (base: { uri: string; position: { line: number; character: number } }) => unknown,
+): Promise<IdeLocations> {
+	try {
+		const raw = await withDocument(input, (proc, uri) =>
+			proc.navigate(
+				method,
+				buildParams
+					? buildParams({ uri, position: lspPosition(input) })
+					: { textDocument: { uri }, position: lspPosition(input) },
+			),
+		);
+		const locations = toIdeLocations(input.workspaceRoot, raw);
+		if (locations.length > 0) {
+			return { locations, source: "lsp" as IdeNavigationSource };
+		}
+	} catch {}
+	return { locations: await fallback(), source: "index" };
+}
+
 export function stopAllLspServers(): void {
 	for (const proc of [...processes.values()]) {
 		proc.dispose();
 	}
 	processes.clear();
+	startedAt.clear();
 }

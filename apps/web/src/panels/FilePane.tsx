@@ -7,7 +7,12 @@ import {
 	RiHistoryLine,
 	RiSave3Line,
 } from "@remixicon/react";
-import type { GitBlameLine, GitFileCommit, IdeReferenceItem } from "@thinkrail/contracts";
+import type {
+	GitBlameLine,
+	GitFileCommit,
+	IdeLocation,
+	IdeNavigationSource,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import {
 	describeResource,
@@ -35,6 +40,7 @@ import {
 } from "../store";
 import { getTransport } from "../transport";
 import { supportsDebug, toggleWorkspaceBreakpoint } from "./debugActions";
+import { FileUsagesPanel } from "./FileUsagesPanel";
 import { saveFileTab, supportsEditorCoding } from "./fileTreeActions";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
 import { openFileAtLine } from "./openTabs";
@@ -63,7 +69,8 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const [cursor, setCursor] = useState({ line: 1, column: 1 });
 	const [usagesPopup, setUsagesPopup] = useState<{
 		symbol: string;
-		items: IdeReferenceItem[];
+		items: IdeLocation[];
+		source: IdeNavigationSource;
 		loading: boolean;
 	} | null>(null);
 	const [blameOpen, setBlameOpen] = useState(false);
@@ -118,6 +125,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 		renderer.id === SOURCE_RENDERER_ID &&
 		(tab.meta?.text ?? true) &&
 		content.kind === "text";
+	const sourceSurface = !mobile && renderer.id === SOURCE_RENDERER_ID && content.kind === "text";
 
 	const handleChange = useCallback(
 		(nextValue: string) => {
@@ -235,25 +243,42 @@ export function FilePane({ tab }: { tab: FileTab }) {
 						) : null}
 						<OpenInBrowserButton workspaceId={tab.workspaceId} path={tab.path} />
 						<SendReviewButton workspaceId={tab.workspaceId} path={tab.path} />
-						{canEdit ? (
+						{sourceSurface ? (
 							<>
 								<Button
 									size="s"
 									variant={usagesPopup ? "primary" : "ghost"}
 									iconLeft={RiCodeSSlashLine}
+									data-testid="file-pane-usages"
 									onClick={() => {
 										const symbol = wordAtPosition(content?.text, cursor.line, cursor.column);
 										if (!symbol) return;
-										setUsagesPopup({ symbol, items: [], loading: true });
+										setUsagesPopup({ symbol, items: [], source: "index", loading: true });
 										void getTransport()
-											.request("ide.usages", {
+											.request("ide.references", {
 												workspaceId: tab.workspaceId,
-												symbol,
-												mode: "all",
-												limit: 100,
+												path: tab.path,
+												text: displayedText,
+												line: cursor.line,
+												column: cursor.column,
+												includeDeclaration: true,
 											})
-											.then((items) => setUsagesPopup({ symbol, items, loading: false }))
-											.catch(() => setUsagesPopup({ symbol, items: [], loading: false }));
+											.then((result) =>
+												setUsagesPopup({
+													symbol,
+													items: result.locations,
+													source: result.source,
+													loading: false,
+												}),
+											)
+											.catch(() =>
+												setUsagesPopup({
+													symbol,
+													items: [],
+													source: "index",
+													loading: false,
+												}),
+											);
 									}}
 								>
 									{t("panels.filePane.usages")}
@@ -359,9 +384,9 @@ export function FilePane({ tab }: { tab: FileTab }) {
 							? {
 									onChange: handleChange,
 									onSave: handleSave,
-									onCursorChange: setCursor,
 								}
 							: {})}
+						{...(sourceSurface ? { onCursorChange: setCursor } : {})}
 						{...(tab.reveal
 							? {
 									reveal: tab.reveal,
@@ -372,61 +397,22 @@ export function FilePane({ tab }: { tab: FileTab }) {
 					/>
 				</Suspense>
 				{usagesPopup ? (
-					<div className="absolute top-12 right-12 z-30 flex max-h-80 w-96 max-w-full flex-col overflow-hidden rounded-md border border-border-default bg-container-elevated-bg shadow-lg">
-						<div className="flex items-center justify-between border-border-muted border-b px-12 py-6 tr-text-metadata text-text-default">
-							<span className="truncate tr-title-compact">
-								{t("panels.filePane.usagesTitle", {
-									symbol: usagesPopup.symbol,
-									count: usagesPopup.items.length,
-								})}
-							</span>
-							<IconButton
-								size="s"
-								variant="ghost"
-								icon={RiCloseLine}
-								label={t("panels.filePane.usages")}
-								onClick={() => setUsagesPopup(null)}
-							/>
-						</div>
-						<div className="flex-1 overflow-y-auto p-4">
-							{usagesPopup.loading ? (
-								<div className="p-8 tr-text-metadata text-text-muted">
-									{t("panels.filePane.loading")}
-								</div>
-							) : usagesPopup.items.length === 0 ? (
-								<div className="p-8 tr-text-metadata text-text-muted">
-									{t("panels.filePane.noResults")}
-								</div>
-							) : (
-								usagesPopup.items.map((item, idx) => (
-									<button
-										key={`${item.path}:${item.line}:${idx}`}
-										type="button"
-										onClick={() => {
-											void openFileAtLine(
-												tab.workspaceId,
-												item.path,
-												{ line: item.line, column: item.column },
-												"keep",
-											);
-											setUsagesPopup(null);
-										}}
-										className="flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered"
-									>
-										<div className="flex items-center gap-6 tr-text-metadata">
-											<span className="rounded-xs bg-primary-soft px-4 py-2 text-primary">
-												{item.kind}
-											</span>
-											<span className="truncate tr-title-compact text-text-default">
-												{item.path}:{item.line}
-											</span>
-										</div>
-										<code className="truncate tr-code-text text-text-muted">{item.preview}</code>
-									</button>
-								))
-							)}
-						</div>
-					</div>
+					<FileUsagesPanel
+						symbol={usagesPopup.symbol}
+						locations={usagesPopup.items}
+						source={usagesPopup.source}
+						loading={usagesPopup.loading}
+						onClose={() => setUsagesPopup(null)}
+						onOpen={(location) => {
+							void openFileAtLine(
+								tab.workspaceId,
+								location.path,
+								{ line: location.line, column: location.column },
+								"keep",
+							);
+							setUsagesPopup(null);
+						}}
+					/>
 				) : null}
 			</div>
 			{blameOpen ? (
