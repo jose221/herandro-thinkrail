@@ -241,6 +241,26 @@ export function AcpSettings() {
 	}, [clients, savedStartTimeoutSeconds]);
 
 	useEffect(() => {
+		if (protocolVersion === null) return;
+		const enabledClients = clients.filter((c) => c.enabled);
+		if (enabledClients.length === 0) return;
+		let cancelled = false;
+		for (const client of enabledClients) {
+			void getTransport()
+				.request("acp.client.check", { clientId: client.id })
+				.then((result) => {
+					if (!cancelled) {
+						setCheckResults((current) => ({ ...current, [client.id]: result }));
+					}
+				})
+				.catch(() => {});
+		}
+		return () => {
+			cancelled = true;
+		};
+	}, [clients, protocolVersion]);
+
+	useEffect(() => {
 		return getTransport().subscribe(WS_CHANNELS.acpAuthEvent, (raw) => {
 			if (!isAcpAuthStatusEvent(raw)) return;
 			setAuthLive((current) => {
@@ -771,9 +791,9 @@ export function AcpSettings() {
 							data-testid={`acp-client-${client.id}`}
 							className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-control-bg px-12 py-12"
 						>
-							<div className="flex min-w-0 flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
-								<div className="flex min-w-0 flex-1 flex-col gap-4">
-									<div className="flex flex-wrap items-center gap-8">
+							<div className="flex min-w-0 flex-col gap-8">
+								<div className="flex min-w-0 items-start justify-between gap-8">
+									<div className="flex min-w-0 flex-1 flex-wrap items-center gap-8">
 										<span className="break-words tr-title-compact text-text-default">
 											{client.name}
 										</span>
@@ -810,17 +830,39 @@ export function AcpSettings() {
 											</span>
 										) : null}
 									</div>
-									<code className="break-all tr-code-text text-text-muted">
-										{[client.command, ...client.args].join(" ")}
-									</code>
+									<div className="flex shrink-0 items-center gap-4">
+										<Switch
+											label={t("settings.acp.fieldEnabled")}
+											checked={client.enabled}
+											disabled={busy || dirty}
+											onCheckedChange={(checked) => void toggleClientEnabled(client, checked)}
+										/>
+										<IconButton
+											size="m"
+											variant="ghost"
+											icon={RiEditLine}
+											label={t("settings.acp.editClient")}
+											tooltip={t("settings.acp.editClient")}
+											disabled={dirty || busy}
+											onClick={() => openEditForm(client)}
+											data-testid={`acp-client-edit-${client.id}`}
+										/>
+										<IconButton
+											size="m"
+											variant="destructive"
+											icon={RiDeleteBinLine}
+											label={t("settings.acp.deleteClient")}
+											tooltip={t("settings.acp.deleteClient")}
+											disabled={dirty || busy}
+											onClick={() => void deleteClient(client)}
+											data-testid={`acp-client-delete-${client.id}`}
+										/>
+									</div>
 								</div>
-								<div className="flex flex-wrap items-center gap-4 sm:shrink-0">
-									<Switch
-										label={t("settings.acp.fieldEnabled")}
-										checked={client.enabled}
-										disabled={busy || dirty}
-										onCheckedChange={(checked) => void toggleClientEnabled(client, checked)}
-									/>
+								<code className="block min-w-0 break-all tr-code-text text-text-muted">
+									{[client.command, ...client.args].join(" ")}
+								</code>
+								<div className="flex flex-wrap items-center gap-6 border-border-default border-t pt-8">
 									<Button
 										type="button"
 										variant="outline"
@@ -875,26 +917,6 @@ export function AcpSettings() {
 												: t("settings.acp.models")}
 										</Button>
 									) : null}
-									<IconButton
-										size="m"
-										variant="ghost"
-										icon={RiEditLine}
-										label={t("settings.acp.editClient")}
-										tooltip={t("settings.acp.editClient")}
-										disabled={dirty || busy}
-										onClick={() => openEditForm(client)}
-										data-testid={`acp-client-edit-${client.id}`}
-									/>
-									<IconButton
-										size="m"
-										variant="destructive"
-										icon={RiDeleteBinLine}
-										label={t("settings.acp.deleteClient")}
-										tooltip={t("settings.acp.deleteClient")}
-										disabled={dirty || busy}
-										onClick={() => void deleteClient(client)}
-										data-testid={`acp-client-delete-${client.id}`}
-									/>
 								</div>
 							</div>
 							<div className="flex min-w-0 flex-col gap-8">
