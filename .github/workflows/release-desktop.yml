@@ -121,11 +121,30 @@ jobs:
             if [ -n "$FOUND" ]; then cp "$FOUND" "dist-release/${{ matrix.artifact_alias }}"; fi
           fi
 
-      - name: Upload to GitHub Release
-        shell: bash
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [bump-version, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist-release
+
+      - name: Publish GitHub Release with all assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
-          gh release view "${{ needs.bump-version.outputs.tag }}" >/dev/null 2>&1 || \
-            gh release create "${{ needs.bump-version.outputs.tag }}" --title "Herandro ThinkRail ${{ needs.bump-version.outputs.tag }}" --notes "Automated release ${{ needs.bump-version.outputs.tag }}"
-          gh release upload "${{ needs.bump-version.outputs.tag }}" dist-release/* --clobber
+          TAG="${{ needs.bump-version.outputs.tag }}"
+          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$REPO" --title "Herandro ThinkRail $TAG" --notes "Automated release $TAG"
+          gh release upload "$TAG" dist-release/* --repo "$REPO" --clobber
