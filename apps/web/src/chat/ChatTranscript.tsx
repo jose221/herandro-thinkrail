@@ -846,7 +846,7 @@ const ChatTranscript = forwardRef<
 						data-latest-edge={chatMessageOrder === "newest-first" ? "top" : "bottom"}
 						data-streaming={isStreaming}
 						data-scroll-moving={scrollMoving}
-						className="relative flex min-h-0 flex-1 flex-col [container-type:size]"
+						className="relative flex min-h-0 flex-1 flex-col overflow-hidden [container-type:size]"
 						{...containerProps}
 					>
 						<div

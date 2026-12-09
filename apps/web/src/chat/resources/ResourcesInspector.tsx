@@ -517,7 +517,7 @@ export function ResourcesInspector(props: ResourcesInspectorProps) {
 				}}
 				{...(props.onCloseAutoFocus ? { onCloseAutoFocus: props.onCloseAutoFocus } : {})}
 				{...(props.onEscapeKeyDown ? { onEscapeKeyDown: props.onEscapeKeyDown } : {})}
-				className="absolute inset-0 z-20 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,3fr)] border-t @[640px]:grid-cols-[272px_minmax(0,1fr)] @[640px]:grid-rows-1"
+				className="absolute inset-0 z-20 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,3fr)] overflow-hidden border-t @[640px]:grid-cols-[272px_minmax(0,1fr)] @[640px]:grid-rows-1"
 			>
 				<div
 					ref={listRef}

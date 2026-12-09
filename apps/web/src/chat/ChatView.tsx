@@ -1246,7 +1246,7 @@ export default function ChatView({
 			<div
 				ref={setDockTarget}
 				data-testid="chat-dock"
-				className="flex max-h-[calc(var(--question-panel-height)*1cqh)] min-h-0 flex-col"
+				className="relative z-30 flex max-h-[calc(var(--question-panel-height)*1cqh)] min-h-0 shrink-0 flex-col overflow-hidden bg-container-elevated-bg"
 			/>
 			{widgetEntries.length > 0 ? (
 				<div className="shrink-0 border-border-default border-t bg-container-elevated-bg px-12 py-4 text-text-muted tr-text-metadata">
