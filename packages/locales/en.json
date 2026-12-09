@@ -1100,7 +1100,6 @@
 	"git.cherryPickTitle": "Cherry-pick commit",
 	"git.cherryPicked": "Cherry-picked {{sha}}",
 	"git.commit": "Commit",
-	"git.commitFileUnavailable": "The diff for this file is unavailable because the commit patch was truncated.",
 	"git.commitHint": "Only staged files are committed.",
 	"git.commitPlaceholder": "Commit message",
 	"git.committed": "Committed {{sha}}",

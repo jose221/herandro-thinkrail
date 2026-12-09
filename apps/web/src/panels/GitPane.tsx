@@ -32,7 +32,8 @@ import { copyText } from "../lib";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { PatchLinesView, PatchView, parsePatch } from "./GitPatch";
+import { PatchView, parsePatch } from "./GitPatch";
+import { openDiffInTab } from "./openTabs";
 
 const INPUT_CLASS =
 	"min-h-28 min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
@@ -82,6 +83,11 @@ function relativeTime(value: string): string {
 
 function fileBase(path: string): string {
 	return path.split("/").at(-1) ?? path;
+}
+
+function fileDir(path: string): string {
+	const index = path.lastIndexOf("/");
+	return index > 0 ? path.slice(0, index) : "";
 }
 
 export function GitPane({ workspaceId }: { workspaceId: string }) {
@@ -176,9 +182,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			setDiff(null);
 		});
 
-	const openDiff = (file: GitControlFile, staged: boolean) =>
-		run("diff", async () => {
-			setSelectedFile({ path: file.path, staged });
+	const openDiff = (
+		file: GitControlFile,
+		staged: boolean,
+		intent: "preview" | "keep" = "preview",
+	) => {
+		setSelectedFile({ path: file.path, staged });
+		void openDiffInTab(workspaceId, { kind: "uncommitted" }, file.path, intent);
+		return run("diff", async () => {
 			setDiff(null);
 			const result = await getTransport().request("git.control.diff", {
 				workspaceId,
@@ -187,6 +198,12 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			});
 			setDiff({ ...result, path: file.path });
 		});
+	};
+
+	const openCommitFile = (sha: string, path: string, intent: "preview" | "keep" = "preview") => {
+		setSelectedCommitPath(path);
+		void openDiffInTab(workspaceId, { kind: "commit", sha }, path, intent);
+	};
 
 	const openCommit = (entry: GitControlLogEntry) =>
 		run("commit-detail", async () => {
@@ -473,11 +490,6 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			removed: section.removed,
 		}));
 	}, [commitDetail, commitSections]);
-	const activeCommitSection = useMemo(() => {
-		if (commitSections.length === 0) return null;
-		if (!selectedCommitPath) return commitSections[0] ?? null;
-		return commitSections.find((section) => section.path === selectedCommitPath) ?? null;
-	}, [commitSections, selectedCommitPath]);
 	const canCommit = commitMessage.trim() !== "" && (staged.length > 0 || amend) && busy === null;
 	const worktrees = branches?.worktrees ?? [];
 	const selectedWorktree = useMemo(
@@ -1014,8 +1026,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 														>
 															<button
 																type="button"
-																className="flex min-w-0 flex-1 items-center gap-4 text-left"
-																onClick={() => void openDiff(file, true)}
+																className="flex min-w-0 flex-1 items-center gap-6 text-left"
+																onClick={() => void openDiff(file, true, "preview")}
+																onDoubleClick={() => void openDiff(file, true, "keep")}
 																title={file.path}
 															>
 																<span
@@ -1077,8 +1090,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 														>
 															<button
 																type="button"
-																className="flex min-w-0 flex-1 items-center gap-4 text-left"
-																onClick={() => void openDiff(file, false)}
+																className="flex min-w-0 flex-1 items-center gap-6 text-left"
+																onClick={() => void openDiff(file, false, "preview")}
+																onDoubleClick={() => void openDiff(file, false, "keep")}
 																title={file.path}
 															>
 																<span
@@ -1252,13 +1266,18 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							) : null}
 						</aside>
 
-						<section className="flex min-h-0 min-w-0 flex-1 flex-col bg-sunken">
+						<section
+							className={cn(
+								"min-h-0 min-w-0 flex-1 flex-col bg-sunken",
+								view === "changes" ? "hidden @xl:flex" : "flex",
+							)}
+						>
 							{view === "history" ? (
 								selectedCommit ? (
 									<>
-										<div className="shrink-0 border-border-default border-b bg-container-elevated-bg p-8">
-											<div className="flex min-w-0 items-center gap-4">
-												<span className="rounded-sm bg-primary-subtle px-4 py-2 tr-code-text text-primary">
+										<div className="shrink-0 border-border-default border-b bg-container-elevated-bg px-12 py-8">
+											<div className="flex min-w-0 flex-wrap items-center gap-4">
+												<span className="rounded-sm bg-primary-subtle px-6 py-2 tr-code-text text-primary">
 													{selectedCommit.shortSha}
 												</span>
 												<IconButton
@@ -1292,7 +1311,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 													{relativeTime(selectedCommit.committedAt)}
 												</span>
 											</div>
-											<p className="mt-4 text-text-default tr-text-ui">{selectedCommit.subject}</p>
+											<p className="mt-6 text-text-default tr-text-ui">{selectedCommit.subject}</p>
 											<p className="mt-2 text-text-subtle tr-text-metadata">
 												{selectedCommit.author} · {selectedCommit.committedAt}
 											</p>
@@ -1300,10 +1319,11 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 										{commitFiles.length > 0 ? (
 											<div
 												data-testid="git-commit-files"
-												className="flex shrink-0 gap-4 overflow-x-auto border-border-default border-b bg-container-elevated-bg px-8 py-4"
+												className="min-h-0 flex-1 overflow-auto divide-y divide-border-default"
 											>
 												{commitFiles.map((file) => {
-													const active = file.path === activeCommitSection?.path;
+													const active = file.path === selectedCommitPath;
+													const dir = fileDir(file.path);
 													return (
 														<button
 															key={file.path}
@@ -1311,63 +1331,57 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															data-testid="git-commit-file"
 															aria-pressed={active}
 															className={cn(
-																"flex shrink-0 items-center gap-4 rounded-sm border px-4 py-2 tr-text-metadata",
-																active
-																	? "border-primary bg-primary-subtle text-text-default"
-																	: "border-border-default text-text-default hover:bg-control-bg-hovered",
+																"flex w-full min-w-0 items-center gap-8 px-12 py-6 text-left transition-colors",
+																active ? "bg-primary-subtle" : "hover:bg-control-bg-hovered",
 															)}
-															onClick={() => setSelectedCommitPath(file.path)}
+															onClick={() =>
+																openCommitFile(selectedCommit.sha, file.path, "preview")
+															}
+															onDoubleClick={() =>
+																openCommitFile(selectedCommit.sha, file.path, "keep")
+															}
 															title={file.path}
 														>
-															<span className={cn("tr-code-text", STATUS_CLASS[file.status])}>
+															<span
+																className={cn(
+																	"w-12 shrink-0 text-center tr-code-text",
+																	STATUS_CLASS[file.status],
+																)}
+															>
 																{STATUS_LABEL[file.status]}
 															</span>
 															<FileTypeIcon
 																path={file.path}
 																active={active}
-																className="size-14 shrink-0"
+																className="size-16 shrink-0"
 															/>
-															<span className="max-w-[12rem] truncate">{fileBase(file.path)}</span>
-															{file.added !== undefined ? (
-																<span className="text-feedback-success">+{file.added}</span>
-															) : null}
-															{file.removed !== undefined ? (
-																<span className="text-feedback-error">-{file.removed}</span>
-															) : null}
+															<span className="flex min-w-0 flex-1 flex-col">
+																<span className="truncate text-text-default tr-text-ui">
+																	{fileBase(file.path)}
+																</span>
+																{dir ? (
+																	<span className="truncate text-text-subtle tr-text-metadata">
+																		{dir}
+																	</span>
+																) : null}
+															</span>
+															<span className="flex shrink-0 items-center gap-6 tr-code-text-small">
+																{file.added !== undefined ? (
+																	<span className="text-feedback-success">+{file.added}</span>
+																) : null}
+																{file.removed !== undefined ? (
+																	<span className="text-feedback-error">-{file.removed}</span>
+																) : null}
+															</span>
 														</button>
 													);
 												})}
 											</div>
-										) : null}
-										{activeCommitSection ? (
-											<>
-												<div className="flex shrink-0 items-center gap-4 border-border-default border-b bg-container-elevated-bg px-8 py-4">
-													<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
-														{activeCommitSection.path}
-													</span>
-													<span className="shrink-0 text-feedback-success tr-code-text">
-														+{activeCommitSection.added}
-													</span>
-													<span className="shrink-0 text-feedback-error tr-code-text">
-														-{activeCommitSection.removed}
-													</span>
-													{commitDetail?.truncated ? (
-														<span className="text-feedback-warning tr-text-metadata">
-															{t("git.diffTruncated")}
-														</span>
-													) : null}
-												</div>
-												<PatchLinesView lines={activeCommitSection.lines} />
-											</>
 										) : (
 											<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-12 text-center text-text-subtle">
 												<RiGitBranchLine className="size-24" aria-hidden="true" />
 												<p className="tr-text-metadata">
-													{!commitDetail
-														? t("git.loading")
-														: commitFiles.length > 0
-															? t("git.commitFileUnavailable")
-															: t("git.noCommitChanges")}
+													{!commitDetail ? t("git.loading") : t("git.noCommitChanges")}
 												</p>
 											</div>
 										)}

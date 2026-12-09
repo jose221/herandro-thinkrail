@@ -979,7 +979,6 @@
 	"git.cherryPickTitle": "Aplicar commit (cherry-pick)",
 	"git.cherryPicked": "Commit {{sha}} aplicado",
 	"git.commit": "Confirmar",
-	"git.commitFileUnavailable": "El diff de este archivo no está disponible porque el commit se truncó.",
 	"git.commitHint": "Solo se confirman los archivos preparados.",
 	"git.commitPlaceholder": "Mensaje del commit",
 	"git.committed": "Commit {{sha}} creado",
