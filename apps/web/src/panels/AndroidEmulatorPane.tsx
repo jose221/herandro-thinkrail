@@ -1,6 +1,8 @@
 import {
 	RiAddLine,
+	RiArrowDownSLine,
 	RiArrowGoBackLine,
+	RiArrowUpSLine,
 	RiDeleteBinLine,
 	RiEdit2Line,
 	RiFileCopyLine,
@@ -10,12 +12,14 @@ import {
 	RiRecordCircleLine,
 	RiRefreshLine,
 	RiScreenshotLine,
+	RiSmartphoneLine,
 	RiSparklingLine,
 	RiStackLine,
 	RiStopCircleLine,
 	RiStopLine,
 	RiSubtractLine,
 	RiTerminalBoxLine,
+	RiTimeLine,
 	RiVolumeDownLine,
 	RiVolumeUpLine,
 } from "@remixicon/react";
@@ -229,6 +233,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	);
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	const [liveStreamActive, setLiveStreamActive] = useState(false);
+	const [logcatExpanded, setLogcatExpanded] = useState(false);
 	const serverPrefsReady = useRef(false);
 
 	useEffect(() => {
@@ -1000,188 +1005,93 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
 	}, [autoScrollLogs, filteredLogLines.length]);
 
+	const statusLabel = !supported
+		? protocolVersion === null
+			? t("androidEmulator.loading")
+			: t("androidEmulator.hostTooOld")
+		: initialLoading && !status
+			? t("androidEmulator.loading")
+			: issueKey
+				? t(issueKey)
+				: status
+					? t(STATE_KEYS[status.state])
+					: t("androidEmulator.loading");
+
 	return (
 		<div
 			data-testid="android-emulator-pane"
-			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-container-content-bg"
 		>
-			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-default border-b px-12">
-				<h2 className="min-w-0 flex-1 truncate tr-title-compact text-text-default">
-					{t("androidEmulator.title")}
-				</h2>
-				<Button
-					type="button"
+			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-default border-b bg-container-header-bg px-12">
+				<div className="flex min-w-0 flex-1 items-center gap-8">
+					<RiSmartphoneLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
+					<h2 className="truncate tr-title-compact text-text-default">
+						{t("androidEmulator.title")}
+					</h2>
+					<span
+						data-testid="android-emulator-status"
+						role="status"
+						className={cn(
+							"inline-flex shrink-0 items-center gap-6 rounded-full border px-8 py-2 tr-text-metadata",
+							status?.available && running
+								? "border-feedback-success bg-feedback-success-subtle text-feedback-success"
+								: "border-border-default bg-container-sidebar-bg text-text-muted",
+						)}
+					>
+						<span
+							className={cn(
+								"size-6 rounded-full",
+								status?.available && running
+									? "bg-feedback-success"
+									: state === "starting"
+										? "animate-pulse bg-feedback-warning"
+										: "bg-text-subtle",
+							)}
+							aria-hidden="true"
+						/>
+						{statusLabel}
+					</span>
+					{running && liveIdleRemainingMs !== undefined ? (
+						<span
+							data-testid="android-emulator-idle-timer"
+							className="inline-flex shrink-0 items-center gap-4 rounded-full border border-border-default bg-container-sidebar-bg px-8 py-2 tabular-nums text-text-subtle tr-text-metadata"
+						>
+							<RiTimeLine className="size-12" aria-hidden="true" />
+							{t("androidEmulator.idleRemaining", {
+								time: formatRecordingTime(liveIdleRemainingMs),
+							})}
+						</span>
+					) : null}
+					{running && (status?.cpuPercent !== undefined || status?.memoryBytes !== undefined) ? (
+						<span
+							data-testid="android-emulator-resources"
+							className="hidden shrink-0 items-center rounded-full border border-border-default bg-container-sidebar-bg px-8 py-2 text-text-subtle tr-text-metadata sm:inline-flex"
+						>
+							{t("androidEmulator.resources", {
+								cpu: status.cpuPercent === undefined ? "—" : status.cpuPercent.toFixed(1),
+								memory: status.memoryBytes === undefined ? "—" : formatMemory(status.memoryBytes),
+							})}
+						</span>
+					) : null}
+				</div>
+				<IconButton
+					size="s"
 					variant="ghost"
-					size="m"
-					iconLeft={RiRefreshLine}
+					icon={RiRefreshLine}
+					label={t("androidEmulator.refresh")}
+					tooltip={t("androidEmulator.refresh")}
 					disabled={!supported || isBusy}
 					onClick={() => void refresh()}
 					data-testid="android-emulator-refresh"
-				>
-					{t("androidEmulator.refresh")}
-				</Button>
+				/>
 			</header>
-			<div className="min-h-0 min-w-0 flex-1 overflow-auto p-panel-inset">
-				<div className="flex min-w-0 flex-col gap-16">
-					<p className="break-words text-text-muted tr-text-metadata">
-						{t("androidEmulator.description")}
-					</p>
 
+			<div className="min-h-0 min-w-0 flex-1 overflow-auto p-12">
+				<div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-12">
 					<section
-						className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-container-content-bg p-12"
+						className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-container-sidebar-bg p-12"
 						aria-label={t("androidEmulator.title")}
 					>
-						<div className="flex min-w-0 flex-wrap items-center gap-8">
-							<p
-								data-testid="android-emulator-status"
-								role="status"
-								className={
-									status?.available && running
-										? "text-feedback-success tr-text-ui"
-										: "text-text-muted tr-text-ui"
-								}
-							>
-								{!supported
-									? protocolVersion === null
-										? t("androidEmulator.loading")
-										: t("androidEmulator.hostTooOld")
-									: initialLoading && !status
-										? t("androidEmulator.loading")
-										: issueKey
-											? t(issueKey)
-											: status
-												? t(STATE_KEYS[status.state])
-												: t("androidEmulator.loading")}
-							</p>
-							{running && liveIdleRemainingMs !== undefined ? (
-								<span
-									data-testid="android-emulator-idle-timer"
-									className="tabular-nums text-text-subtle tr-text-metadata"
-								>
-									{t("androidEmulator.idleRemaining", {
-										time: formatRecordingTime(liveIdleRemainingMs),
-									})}
-								</span>
-							) : null}
-							{running &&
-							(status?.cpuPercent !== undefined || status?.memoryBytes !== undefined) ? (
-								<span
-									data-testid="android-emulator-resources"
-									className="text-text-subtle tr-text-metadata"
-								>
-									{t("androidEmulator.resources", {
-										cpu: status.cpuPercent === undefined ? "—" : status.cpuPercent.toFixed(1),
-										memory:
-											status.memoryBytes === undefined ? "—" : formatMemory(status.memoryBytes),
-									})}
-								</span>
-							) : null}
-						</div>
-						<div className="flex min-w-0 flex-wrap items-center gap-8 rounded-sm border border-border-default bg-container-content-bg p-8">
-							<div className="flex flex-wrap items-center gap-6">
-								<span className="tr-text-metadata text-text-muted">
-									{t("androidEmulator.perfLabel")}
-								</span>
-								<div className="flex flex-wrap items-center gap-2">
-									<ToggleSegment
-										testid="android-emulator-perf-eco"
-										label={t("androidEmulator.perfEco")}
-										active={performanceMode === "eco"}
-										onClick={() => changePerformanceMode("eco")}
-									/>
-									<ToggleSegment
-										testid="android-emulator-perf-balanced"
-										label={t("androidEmulator.perfBalanced")}
-										active={performanceMode === "balanced"}
-										onClick={() => changePerformanceMode("balanced")}
-									/>
-									<ToggleSegment
-										testid="android-emulator-perf-performance"
-										label={t("androidEmulator.perfPerformance")}
-										active={performanceMode === "performance"}
-										onClick={() => changePerformanceMode("performance")}
-									/>
-								</div>
-							</div>
-							<div className="flex flex-wrap items-center gap-6">
-								<span className="tr-text-metadata text-text-muted">
-									{t("androidEmulator.displayMode")}
-								</span>
-								<div className="flex flex-wrap items-center gap-2">
-									<ToggleSegment
-										testid="android-emulator-display-embedded"
-										label={t("androidEmulator.displayEmbedded")}
-										active={displayMode === "embedded"}
-										onClick={() => {
-											if (!running) setDisplayMode("embedded");
-										}}
-									/>
-									<ToggleSegment
-										testid="android-emulator-display-native"
-										label={t("androidEmulator.displayNative")}
-										active={displayMode === "native"}
-										onClick={() => {
-											if (!running) setDisplayMode("native");
-										}}
-									/>
-								</div>
-							</div>
-							<div className="flex flex-wrap items-center gap-4">
-								<span className="tr-text-metadata text-text-muted">
-									{t("androidEmulator.idleTtlLabel")}
-								</span>
-								<div className="flex items-center gap-2">
-									<IconButton
-										icon={RiSubtractLine}
-										label={t("androidEmulator.idleTtlDecrease")}
-										disabled={!supported || idleTtlMinutes <= 1}
-										onClick={() => changeIdleTtl(-1)}
-										data-testid="android-emulator-ttl-decrease"
-									/>
-									<span
-										data-testid="android-emulator-ttl-value"
-										className="min-w-40 text-center tabular-nums text-text-default tr-text-ui"
-									>
-										{t("androidEmulator.idleTtlMinutes", { minutes: idleTtlMinutes })}
-									</span>
-									<IconButton
-										icon={RiAddLine}
-										label={t("androidEmulator.idleTtlIncrease")}
-										disabled={!supported || idleTtlMinutes >= 120}
-										onClick={() => changeIdleTtl(1)}
-										data-testid="android-emulator-ttl-increase"
-									/>
-								</div>
-							</div>
-							{running ? (
-								<div className="ml-auto flex flex-wrap items-center gap-4">
-									<span className="tr-text-metadata text-text-muted">
-										{t("androidEmulator.portForwardLabel")}
-									</span>
-									<input
-										type="number"
-										min={1}
-										max={65535}
-										value={reversePortInput}
-										onChange={(event) => setReversePortInput(event.currentTarget.value)}
-										aria-label={t("androidEmulator.portForwardLabel")}
-										className="h-24 w-20 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default focus-visible:focus-ring"
-									/>
-									<Button
-										type="button"
-										variant="outline"
-										size="s"
-										iconLeft={RiLinksLine}
-										disabled={isBusy}
-										onClick={applyPortForward}
-										data-testid="android-emulator-reverse-port"
-									>
-										{t("androidEmulator.portForwardButton")}
-									</Button>
-								</div>
-							) : null}
-						</div>
-
 						<div className="flex min-w-0 flex-col gap-8 sm:flex-row sm:items-end">
 							<label className="flex min-w-0 flex-1 flex-col gap-4">
 								<span className="text-text-muted tr-text-metadata">{t("androidEmulator.avd")}</span>
@@ -1199,17 +1109,8 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 										</option>
 									))}
 								</select>
-								{supported &&
-								status?.available &&
-								!initialLoading &&
-								!requestFailed &&
-								avds.length === 0 ? (
-									<p role="status" className="text-text-muted tr-text-metadata">
-										{t("androidEmulator.noAvdsInstalled")}
-									</p>
-								) : null}
 							</label>
-							<div className="flex flex-wrap gap-8">
+							<div className="flex shrink-0 flex-wrap items-center gap-8">
 								<Button
 									type="button"
 									variant="primary"
@@ -1242,38 +1143,228 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</Button>
 							</div>
 						</div>
+
+						{supported &&
+						status?.available &&
+						!initialLoading &&
+						!requestFailed &&
+						avds.length === 0 ? (
+							<p role="status" className="text-text-muted tr-text-metadata">
+								{t("androidEmulator.noAvdsInstalled")}
+							</p>
+						) : null}
+
+						<div className="flex min-w-0 flex-wrap items-center gap-x-16 gap-y-8 border-border-default border-t pt-8">
+							<div className="flex flex-wrap items-center gap-6">
+								<span className="tr-text-metadata text-text-subtle">
+									{t("androidEmulator.perfLabel")}
+								</span>
+								<div className="flex flex-wrap items-center gap-2">
+									<ToggleSegment
+										testid="android-emulator-perf-eco"
+										label={t("androidEmulator.perfEco")}
+										active={performanceMode === "eco"}
+										onClick={() => changePerformanceMode("eco")}
+									/>
+									<ToggleSegment
+										testid="android-emulator-perf-balanced"
+										label={t("androidEmulator.perfBalanced")}
+										active={performanceMode === "balanced"}
+										onClick={() => changePerformanceMode("balanced")}
+									/>
+									<ToggleSegment
+										testid="android-emulator-perf-performance"
+										label={t("androidEmulator.perfPerformance")}
+										active={performanceMode === "performance"}
+										onClick={() => changePerformanceMode("performance")}
+									/>
+								</div>
+							</div>
+
+							<div className="flex flex-wrap items-center gap-6">
+								<span className="tr-text-metadata text-text-subtle">
+									{t("androidEmulator.displayMode")}
+								</span>
+								<div className="flex flex-wrap items-center gap-2">
+									<ToggleSegment
+										testid="android-emulator-display-embedded"
+										label={t("androidEmulator.displayEmbedded")}
+										active={displayMode === "embedded"}
+										onClick={() => {
+											if (!running) setDisplayMode("embedded");
+										}}
+									/>
+									<ToggleSegment
+										testid="android-emulator-display-native"
+										label={t("androidEmulator.displayNative")}
+										active={displayMode === "native"}
+										onClick={() => {
+											if (!running) setDisplayMode("native");
+										}}
+									/>
+								</div>
+							</div>
+
+							<div className="flex flex-wrap items-center gap-6">
+								<span className="tr-text-metadata text-text-subtle">
+									{t("androidEmulator.idleTtlLabel")}
+								</span>
+								<div className="inline-flex items-center gap-2 rounded-full border border-border-default bg-container-content-bg px-4 py-2">
+									<IconButton
+										size="s"
+										variant="ghost"
+										icon={RiSubtractLine}
+										label={t("androidEmulator.idleTtlDecrease")}
+										disabled={!supported || idleTtlMinutes <= 1}
+										onClick={() => changeIdleTtl(-1)}
+										data-testid="android-emulator-ttl-decrease"
+									/>
+									<span
+										data-testid="android-emulator-ttl-value"
+										className="min-w-48 text-center tabular-nums text-text-default tr-text-metadata"
+									>
+										{t("androidEmulator.idleTtlMinutes", { minutes: idleTtlMinutes })}
+									</span>
+									<IconButton
+										size="s"
+										variant="ghost"
+										icon={RiAddLine}
+										label={t("androidEmulator.idleTtlIncrease")}
+										disabled={!supported || idleTtlMinutes >= 120}
+										onClick={() => changeIdleTtl(1)}
+										data-testid="android-emulator-ttl-increase"
+									/>
+								</div>
+							</div>
+
+							{running ? (
+								<div className="ml-auto flex flex-wrap items-center gap-6">
+									<span className="tr-text-metadata text-text-subtle">
+										{t("androidEmulator.portForwardLabel")}
+									</span>
+									<input
+										type="number"
+										min={1}
+										max={65535}
+										value={reversePortInput}
+										onChange={(event) => setReversePortInput(event.currentTarget.value)}
+										aria-label={t("androidEmulator.portForwardLabel")}
+										className="h-24 w-20 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default focus-visible:focus-ring"
+									/>
+									<Button
+										type="button"
+										variant="outline"
+										size="s"
+										iconLeft={RiLinksLine}
+										disabled={isBusy}
+										onClick={applyPortForward}
+										data-testid="android-emulator-reverse-port"
+									>
+										{t("androidEmulator.portForwardButton")}
+									</Button>
+								</div>
+							) : null}
+						</div>
 					</section>
 
 					{supported && requestFailed ? (
-						<p role="alert" className="text-feedback-error tr-text-metadata">
+						<p
+							role="alert"
+							className="rounded-sm border border-feedback-error bg-feedback-error-subtle px-12 py-8 text-feedback-error tr-text-metadata"
+						>
 							{t("androidEmulator.requestFailed")}
 						</p>
 					) : null}
 
-					<section className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default bg-container-content-bg p-12">
-						<div className="flex items-center gap-8">
-							<h3 className="flex items-center gap-8 flex-1 tr-title-compact text-text-default">
-								<span>{t("androidEmulator.screen")}</span>
+					<section className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-container-sidebar-bg p-12">
+						<div className="flex flex-wrap items-center justify-between gap-8">
+							<div className="flex min-w-0 items-center gap-8">
+								<h3 className="tr-title-compact text-text-default">
+									{t("androidEmulator.screen")}
+								</h3>
 								{running && liveStreamActive ? (
-									<span className="flex items-center gap-4 rounded-sm bg-feedback-success-subtle px-8 py-2 text-feedback-success tr-text-metadata">
+									<span className="inline-flex items-center gap-4 rounded-full bg-feedback-success-subtle px-8 py-2 text-feedback-success tr-text-metadata">
 										<span className="size-6 rounded-full bg-feedback-success" aria-hidden="true" />
 										{t("androidEmulator.live")}
 									</span>
 								) : null}
-							</h3>
-							<Button
-								type="button"
-								variant="ghost"
-								size="s"
-								iconLeft={RiRefreshLine}
-								disabled={!running || isBusy || captureBusy || recording !== null}
-								onClick={() => void refreshScreen()}
-								data-testid="android-emulator-screen-refresh"
-							>
-								{t("androidEmulator.screenRefresh")}
-							</Button>
+							</div>
+							<div className="flex flex-wrap items-center gap-4">
+								{captureSupported ? (
+									recording ? (
+										<>
+											<span className="inline-flex items-center gap-4 rounded-full bg-feedback-error-subtle px-8 py-2 text-feedback-error tr-text-metadata">
+												<span
+													className="size-6 animate-pulse rounded-full bg-feedback-error"
+													aria-hidden="true"
+												/>
+												{t("androidEmulator.recording")} {formatRecordingTime(recordedMs)}
+											</span>
+											<Button
+												type="button"
+												variant="primary"
+												size="s"
+												iconLeft={RiStopCircleLine}
+												loading={captureBusy}
+												onClick={() => void stopRecording()}
+												data-testid="android-emulator-record-stop"
+											>
+												{t("androidEmulator.recordStop")}
+											</Button>
+										</>
+									) : (
+										<>
+											<Button
+												type="button"
+												variant="outline"
+												size="s"
+												iconLeft={RiEdit2Line}
+												disabled={!running || isBusy || captureBusy || !screen}
+												onClick={() => void startAnnotate()}
+												data-testid="android-emulator-annotate"
+											>
+												{t("androidEmulator.annotate")}
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												size="s"
+												iconLeft={RiScreenshotLine}
+												disabled={!running || isBusy || captureBusy}
+												loading={captureBusy}
+												onClick={() => void captureScreen()}
+												data-testid="android-emulator-capture"
+											>
+												{t("androidEmulator.capture")}
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												size="s"
+												iconLeft={RiRecordCircleLine}
+												disabled={!running || isBusy || captureBusy}
+												onClick={() => void startRecording()}
+												data-testid="android-emulator-record"
+											>
+												{t("androidEmulator.record")}
+											</Button>
+										</>
+									)
+								) : null}
+								<Button
+									type="button"
+									variant="ghost"
+									size="s"
+									iconLeft={RiRefreshLine}
+									disabled={!running || isBusy || captureBusy || recording !== null}
+									onClick={() => void refreshScreen()}
+									data-testid="android-emulator-screen-refresh"
+								>
+									{t("androidEmulator.screenRefresh")}
+								</Button>
+							</div>
 						</div>
-						<p className="text-text-muted tr-text-metadata">{t("androidEmulator.screenHelp")}</p>
+
 						{running && streamSupported ? (
 							<fieldset
 								className="m-0 flex min-w-0 flex-wrap items-center gap-4 border-0 p-0"
@@ -1331,68 +1422,9 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</Button>
 							</fieldset>
 						) : null}
-						{captureSupported ? (
-							<div className="flex min-w-0 flex-wrap items-center gap-8">
-								{recording ? (
-									<>
-										<span className="flex items-center gap-2 text-feedback-error tr-text-metadata">
-											<span
-												className="size-6 animate-pulse rounded-full bg-feedback-error"
-												aria-hidden="true"
-											/>
-											{t("androidEmulator.recording")} {formatRecordingTime(recordedMs)}
-										</span>
-										<Button
-											type="button"
-											variant="primary"
-											size="s"
-											iconLeft={RiStopCircleLine}
-											loading={captureBusy}
-											onClick={() => void stopRecording()}
-											data-testid="android-emulator-record-stop"
-										>
-											{t("androidEmulator.recordStop")}
-										</Button>
-									</>
-								) : (
-									<>
-										<Button
-											type="button"
-											variant="outline"
-											size="s"
-											iconLeft={RiEdit2Line}
-											disabled={!running || isBusy || captureBusy || !screen}
-											onClick={() => void startAnnotate()}
-											data-testid="android-emulator-annotate"
-										>
-											{t("androidEmulator.annotate")}
-										</Button>
-										<Button
-											type="button"
-											variant="outline"
-											size="s"
-											iconLeft={RiScreenshotLine}
-											disabled={!running || isBusy || captureBusy}
-											loading={captureBusy}
-											onClick={() => void captureScreen()}
-											data-testid="android-emulator-capture"
-										>
-											{t("androidEmulator.capture")}
-										</Button>
-										<Button
-											type="button"
-											variant="outline"
-											size="s"
-											iconLeft={RiRecordCircleLine}
-											disabled={!running || isBusy || captureBusy}
-											onClick={() => void startRecording()}
-											data-testid="android-emulator-record"
-										>
-											{t("androidEmulator.record")}
-										</Button>
-									</>
-								)}
-							</div>
+
+						{running && !annotatingFrame ? (
+							<p className="text-text-subtle tr-text-metadata">{t("androidEmulator.screenHelp")}</p>
 						) : null}
 						{annotatingFrame ? (
 							<CaptureAnnotator
@@ -1402,7 +1434,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								onSend={sendAnnotatedScreen}
 							/>
 						) : (
-							<div className="flex min-w-0 justify-center overflow-hidden rounded-sm border border-border-default bg-container-content-bg p-8">
+							<div className="flex min-w-0 justify-center overflow-hidden rounded-md border border-border-default bg-container-terminal-bg p-12">
 								{screen && running ? (
 									<button
 										ref={screenButtonRef}
@@ -1474,7 +1506,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 											pointerStart.current = null;
 										}}
 										onKeyDown={handleScreenKeyDown}
-										className="flex max-h-[60vh] w-fit min-w-0 max-w-full cursor-pointer touch-none items-center justify-center rounded-sm border-0 bg-transparent p-0 focus-visible:focus-ring disabled:cursor-default"
+										className="flex max-h-[58vh] w-fit min-w-0 max-w-full cursor-pointer touch-none items-center justify-center overflow-hidden rounded-md border border-border-default bg-container-content-bg p-0 shadow-md focus-visible:focus-ring disabled:cursor-default"
 										data-testid="android-emulator-screen"
 									>
 										<img
@@ -1482,19 +1514,29 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 											alt=""
 											aria-hidden="true"
 											draggable={false}
-											className="h-auto max-h-[60vh] w-auto max-w-full select-none object-contain touch-none"
+											className="h-auto max-h-[58vh] w-auto max-w-full select-none object-contain touch-none"
 										/>
 									</button>
 								) : (
-									<p className="py-24 text-center text-text-subtle tr-text-metadata">
-										{t("androidEmulator.screenUnavailable")}
-									</p>
+									<div className="flex flex-col items-center gap-8 py-24 text-center">
+										<div className="flex size-40 items-center justify-center rounded-full border border-border-default bg-container-sidebar-bg text-text-muted">
+											<RiSmartphoneLine className="size-20" aria-hidden="true" />
+										</div>
+										<div className="flex max-w-md flex-col gap-4">
+											<p className="text-text-default tr-text-ui">
+												{t("androidEmulator.screenUnavailable")}
+											</p>
+											<p className="text-text-subtle tr-text-metadata">
+												{t("androidEmulator.description")}
+											</p>
+										</div>
+									</div>
 								)}
 							</div>
 						)}
 					</section>
 
-					<section className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-container-content-bg p-12">
+					<section className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-container-sidebar-bg p-12">
 						<form onSubmit={submitText} className="flex min-w-0 flex-col gap-6">
 							<label htmlFor="android-emulator-text" className="text-text-default tr-title-compact">
 								{t("androidEmulator.text")}
@@ -1527,12 +1569,14 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 							onSubmit={submitInstall}
 							className="flex min-w-0 flex-col gap-6 border-border-default border-t pt-12"
 						>
-							<h3 className="tr-title-compact text-text-default">
-								{t("androidEmulator.installTitle")}
-							</h3>
-							<span className="text-text-muted tr-text-metadata">
-								{t("androidEmulator.apkPath")}
-							</span>
+							<div className="flex flex-wrap items-baseline justify-between gap-4">
+								<h3 className="tr-title-compact text-text-default">
+									{t("androidEmulator.installTitle")}
+								</h3>
+								<span className="text-text-subtle tr-text-metadata">
+									{t("androidEmulator.apkHint")}
+								</span>
+							</div>
 							<div className="flex min-w-0 flex-col gap-8 sm:flex-row">
 								<AndroidApkPicker
 									workspaceId={workspaceId}
@@ -1550,16 +1594,15 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 									{t("androidEmulator.install")}
 								</Button>
 							</div>
-							<p className="break-words text-text-subtle tr-text-metadata">
-								{t("androidEmulator.apkHint")}
-							</p>
 						</form>
 					</section>
 
-					<section className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default bg-container-content-bg p-12">
-						<h3 className="tr-title-compact text-text-default">{t("androidEmulator.details")}</h3>
-						{supported && detailsRows.length > 0 ? (
-							<dl className="grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-2">
+					{supported && detailsRows.length > 0 ? (
+						<details className="rounded-md border border-border-default bg-container-sidebar-bg p-12">
+							<summary className="cursor-pointer select-none tr-title-compact text-text-default">
+								{t("androidEmulator.details")}
+							</summary>
+							<dl className="mt-12 grid min-w-0 grid-cols-2 gap-8 sm:grid-cols-3">
 								{detailsRows.map(([label, value]) => (
 									<div className="flex min-w-0 flex-col gap-2" key={label}>
 										<dt className="text-text-subtle tr-text-metadata">{label}</dt>
@@ -1567,14 +1610,10 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 									</div>
 								))}
 							</dl>
-						) : (
-							<p className="text-text-subtle tr-text-metadata">
-								{t("androidEmulator.screenUnavailable")}
-							</p>
-						)}
-					</section>
+						</details>
+					) : null}
 
-					<details className="rounded-sm border border-border-default bg-container-sidebar-bg p-12">
+					<details className="rounded-md border border-border-default bg-container-sidebar-bg p-12">
 						<summary className="cursor-pointer select-none tr-text-metadata text-text-muted hover:text-text-default">
 							{t("androidEmulator.advancedCoordinates")}
 						</summary>
@@ -1664,12 +1703,21 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 
 			<section
 				data-testid="android-emulator-logcat-console"
-				className="flex h-240 shrink-0 min-w-0 flex-col overflow-hidden border-border-default border-t bg-container-sidebar-bg"
+				className={cn(
+					"flex shrink-0 min-w-0 flex-col overflow-hidden border-border-default border-t bg-container-sidebar-bg",
+					logcatExpanded ? "h-240" : "",
+				)}
 			>
 				<div className="flex flex-wrap items-center gap-6 border-border-default border-b bg-container-header-bg px-12 py-4">
-					<div className="flex items-center gap-4">
+					<button
+						type="button"
+						onClick={() => setLogcatExpanded((prev) => !prev)}
+						aria-expanded={logcatExpanded}
+						aria-label={t("androidEmulator.logsToggle")}
+						className="flex items-center gap-6 rounded-sm border-0 bg-transparent p-2 text-text-default hover:bg-control-bg focus-visible:focus-ring"
+					>
 						<RiTerminalBoxLine className="size-14 text-text-muted" aria-hidden="true" />
-						<h3 className="tr-text-metadata text-text-default">{t("androidEmulator.logs")}</h3>
+						<span className="tr-text-metadata text-text-default">{t("androidEmulator.logs")}</span>
 						{running ? (
 							<span className="size-6 rounded-full bg-feedback-success" aria-hidden="true" />
 						) : null}
@@ -1678,106 +1726,122 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								{t("androidEmulator.logsTruncated")}
 							</span>
 						) : null}
-					</div>
-					<div className="flex flex-wrap items-center gap-2">
-						{LOGCAT_LEVELS.map((lvl) => (
-							<ToggleSegment
-								key={lvl}
-								testid={`android-emulator-log-level-${lvl.toLowerCase()}`}
-								label={lvl === "ALL" ? t("androidEmulator.logsLevelAll") : lvl}
-								active={logLevel === lvl}
-								onClick={() => setLogLevel(lvl)}
+						{filteredLogLines.length > 0 ? (
+							<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle tr-text-metadata">
+								{filteredLogLines.length}
+							</span>
+						) : null}
+						{logcatExpanded ? (
+							<RiArrowDownSLine className="size-14 text-text-muted" aria-hidden="true" />
+						) : (
+							<RiArrowUpSLine className="size-14 text-text-muted" aria-hidden="true" />
+						)}
+					</button>
+					{logcatExpanded ? (
+						<>
+							<div className="flex flex-wrap items-center gap-2">
+								{LOGCAT_LEVELS.map((lvl) => (
+									<ToggleSegment
+										key={lvl}
+										testid={`android-emulator-log-level-${lvl.toLowerCase()}`}
+										label={lvl === "ALL" ? t("androidEmulator.logsLevelAll") : lvl}
+										active={logLevel === lvl}
+										onClick={() => setLogLevel(lvl)}
+									/>
+								))}
+							</div>
+							<input
+								value={logsSearch}
+								onChange={(event) => setLogsSearch(event.currentTarget.value)}
+								placeholder={t("androidEmulator.logsSearch")}
+								aria-label={t("androidEmulator.logsSearch")}
+								disabled={!running}
+								className="h-24 min-w-[8rem] flex-1 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default placeholder:text-text-muted focus-visible:focus-ring"
 							/>
-						))}
-					</div>
-					<input
-						value={logsSearch}
-						onChange={(event) => setLogsSearch(event.currentTarget.value)}
-						placeholder={t("androidEmulator.logsSearch")}
-						aria-label={t("androidEmulator.logsSearch")}
-						disabled={!running}
-						className="h-24 min-w-[8rem] flex-1 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default placeholder:text-text-muted focus-visible:focus-ring"
-					/>
-					<div className="flex items-center gap-2">
-						<ToggleSegment
-							testid="android-emulator-logs-autoscroll"
-							label={t("androidEmulator.logsAutoScroll")}
-							active={autoScrollLogs}
-							onClick={() => setAutoScrollLogs((prev) => !prev)}
-						/>
-						<IconButton
-							size="s"
-							variant="ghost"
-							icon={RiFileCopyLine}
-							label={t("androidEmulator.logsCopy")}
-							tooltip={t("androidEmulator.logsCopy")}
-							disabled={filteredLogs.length === 0}
-							onClick={() => void navigator.clipboard.writeText(filteredLogs)}
-						/>
-						<IconButton
-							size="s"
-							variant="ghost"
-							icon={RiDeleteBinLine}
-							label={t("androidEmulator.logsClear")}
-							tooltip={t("androidEmulator.logsClear")}
-							disabled={!running}
-							onClick={() => {
-								setLiveLogLines([]);
-								setLogs(null);
-								void getTransport()
-									.request("android.emulator.logcat.clear", {})
-									.catch(() => {});
-							}}
-						/>
-						<Button
-							type="button"
-							variant="ghost"
-							size="s"
-							iconLeft={RiSparklingLine}
-							disabled={!running || filteredLogs.length === 0}
-							onClick={askAiAboutLogs}
-							data-testid="android-emulator-logs-ask-ai"
-						>
-							{t("androidEmulator.logsAskAi")}
-						</Button>
-						<IconButton
-							size="s"
-							variant="ghost"
-							icon={RiRefreshLine}
-							label={t("androidEmulator.refresh")}
-							tooltip={t("androidEmulator.refresh")}
-							disabled={!running || isBusy}
-							onClick={() => void runAction(refreshInspection)}
-							data-testid="android-emulator-inspect"
-						/>
-					</div>
-				</div>
-				<div
-					ref={logContainerRef}
-					className="min-h-0 flex-1 overflow-auto bg-container-terminal-bg p-8"
-				>
-					{supported && filteredLogLines.length > 0 ? (
-						<div className="flex flex-col gap-2">
-							{filteredLogLines.map((line, index) => (
-								<pre
-									key={`${index}-${line.slice(0, 24)}`}
-									className={cn(
-										"whitespace-pre-wrap break-all tr-code-text-small",
-										logLineClass(line),
-									)}
+							<div className="flex items-center gap-2">
+								<ToggleSegment
+									testid="android-emulator-logs-autoscroll"
+									label={t("androidEmulator.logsAutoScroll")}
+									active={autoScrollLogs}
+									onClick={() => setAutoScrollLogs((prev) => !prev)}
+								/>
+								<IconButton
+									size="s"
+									variant="ghost"
+									icon={RiFileCopyLine}
+									label={t("androidEmulator.logsCopy")}
+									tooltip={t("androidEmulator.logsCopy")}
+									disabled={filteredLogs.length === 0}
+									onClick={() => void navigator.clipboard.writeText(filteredLogs)}
+								/>
+								<IconButton
+									size="s"
+									variant="ghost"
+									icon={RiDeleteBinLine}
+									label={t("androidEmulator.logsClear")}
+									tooltip={t("androidEmulator.logsClear")}
+									disabled={!running}
+									onClick={() => {
+										setLiveLogLines([]);
+										setLogs(null);
+										void getTransport()
+											.request("android.emulator.logcat.clear", {})
+											.catch(() => {});
+									}}
+								/>
+								<Button
+									type="button"
+									variant="ghost"
+									size="s"
+									iconLeft={RiSparklingLine}
+									disabled={!running || filteredLogs.length === 0}
+									onClick={askAiAboutLogs}
+									data-testid="android-emulator-logs-ask-ai"
 								>
-									{line}
-								</pre>
-							))}
-						</div>
-					) : (
-						<p className="text-text-subtle tr-text-metadata">
-							{supported && (logs || running)
-								? t("androidEmulator.logsEmpty")
-								: t("androidEmulator.screenUnavailable")}
-						</p>
-					)}
+									{t("androidEmulator.logsAskAi")}
+								</Button>
+								<IconButton
+									size="s"
+									variant="ghost"
+									icon={RiRefreshLine}
+									label={t("androidEmulator.refresh")}
+									tooltip={t("androidEmulator.refresh")}
+									disabled={!running || isBusy}
+									onClick={() => void runAction(refreshInspection)}
+									data-testid="android-emulator-inspect"
+								/>
+							</div>
+						</>
+					) : null}
 				</div>
+				{logcatExpanded ? (
+					<div
+						ref={logContainerRef}
+						className="min-h-0 flex-1 overflow-auto bg-container-terminal-bg p-8"
+					>
+						{supported && filteredLogLines.length > 0 ? (
+							<div className="flex flex-col gap-2">
+								{filteredLogLines.map((line, index) => (
+									<pre
+										key={`${index}-${line.slice(0, 24)}`}
+										className={cn(
+											"whitespace-pre-wrap break-all tr-code-text-small",
+											logLineClass(line),
+										)}
+									>
+										{line}
+									</pre>
+								))}
+							</div>
+						) : (
+							<p className="text-text-subtle tr-text-metadata">
+								{supported && (logs || running)
+									? t("androidEmulator.logsEmpty")
+									: t("androidEmulator.screenUnavailable")}
+							</p>
+						)}
+					</div>
+				) : null}
 			</section>
 		</div>
 	);
