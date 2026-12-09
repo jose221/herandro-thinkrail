@@ -1803,6 +1803,7 @@
 	"panels.diffPane.copyContents": "Copy file contents",
 	"panels.diffPane.hideWhitespace": "Hide whitespace changes",
 	"panels.diffPane.inline": "Inline",
+	"panels.diffPane.openFile": "Open file",
 	"panels.diffPane.revertFile": "Revert file",
 	"panels.diffPane.split": "Split",
 	"panels.diffPane.viewMode": "Diff view mode",

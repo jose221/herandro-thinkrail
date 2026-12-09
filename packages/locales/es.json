@@ -1550,6 +1550,7 @@
 	"panels.diffPane.copyContents": "Copiar el contenido del archivo",
 	"panels.diffPane.hideWhitespace": "Ocultar cambios de espacios en blanco",
 	"panels.diffPane.inline": "En línea",
+	"panels.diffPane.openFile": "Abrir archivo",
 	"panels.diffPane.revertFile": "Revertir archivo",
 	"panels.diffPane.split": "Lado a lado",
 	"panels.diffPane.viewMode": "Modo de vista del diff",

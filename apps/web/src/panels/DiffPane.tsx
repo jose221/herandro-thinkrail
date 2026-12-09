@@ -1,6 +1,7 @@
 import {
 	RiCheckLine as Check,
 	RiFileCopyLine as Copy,
+	RiFileEditLine as OpenFile,
 	RiParagraph as Pilcrow,
 	RiArrowGoBackLine as Revert,
 } from "@remixicon/react";
@@ -21,6 +22,7 @@ import { getTransport } from "../transport";
 import { splitPath } from "./changesModel";
 import { DiffSurfaceBody, useDiffSurface } from "./DiffSurface";
 import { HeaderIconButton } from "./HeaderIconButton";
+import { openFileInTab } from "./openTabs";
 import { useResetViewStateOnImplementationChange } from "./resourcePane";
 import { SendReviewButton } from "./SendReviewButton";
 import { useLiveTabContent } from "./useLiveTabContent";
@@ -188,6 +190,12 @@ function GitDiffPane({ tab }: { tab: GitDiffTab }) {
 					</span>
 				</span>
 				<SendReviewButton workspaceId={tab.workspaceId} path={tab.path} />
+				<HeaderIconButton
+					testid="diff-open-file"
+					label={t("panels.diffPane.openFile")}
+					onClick={() => void openFileInTab(tab.workspaceId, tab.path, "keep")}
+					icon={OpenFile}
+				/>
 				{hunkActions ? (
 					<HeaderIconButton
 						testid="diff-revert-file"
