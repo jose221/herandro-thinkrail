@@ -3,6 +3,7 @@ import {
 	RiArrowDownSLine,
 	RiArrowGoBackLine,
 	RiCheckLine,
+	RiCloseLine,
 	RiDeleteBin6Line,
 	RiFileCopyLine,
 	RiGitBranchLine,
@@ -10,6 +11,8 @@ import {
 	RiGitPullRequestLine,
 	RiLayoutLeftLine,
 	RiRefreshLine,
+	RiSettings3Line,
+	RiSparklingLine,
 	RiStackLine,
 	RiSubtractLine,
 	RiUploadLine,
@@ -34,6 +37,29 @@ import { errorText, getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PatchView, parsePatch } from "./GitPatch";
 import { openDiffInTab } from "./openTabs";
+
+const COMMIT_PROMPT_STORAGE_KEY = "thinkrail:git:commit-prompt";
+const AUTO_STAGE_STORAGE_KEY = "thinkrail:git:auto-stage";
+
+function loadCommitPrompt(): string {
+	try {
+		return typeof localStorage !== "undefined"
+			? (localStorage.getItem(COMMIT_PROMPT_STORAGE_KEY) ?? "")
+			: "";
+	} catch {
+		return "";
+	}
+}
+
+function loadAutoStage(): boolean {
+	try {
+		return typeof localStorage !== "undefined"
+			? localStorage.getItem(AUTO_STAGE_STORAGE_KEY) === "true"
+			: false;
+	} catch {
+		return false;
+	}
+}
 
 const INPUT_CLASS =
 	"min-h-28 min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
@@ -106,6 +132,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [commitDetail, setCommitDetail] = useState<CommitDetail | null>(null);
 	const [commitMessage, setCommitMessage] = useState("");
 	const [amend, setAmend] = useState(false);
+	const [commitPrompt, setCommitPrompt] = useState(loadCommitPrompt);
+	const [autoStageOnCommit, setAutoStageOnCommit] = useState(loadAutoStage);
+	const [commitSettingsOpen, setCommitSettingsOpen] = useState(false);
 	const [branchName, setBranchName] = useState("");
 	const [createOpen, setCreateOpen] = useState(false);
 	const [mergeOpen, setMergeOpen] = useState(false);
@@ -222,8 +251,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			setSelectedCommitPath(matched?.path ?? sections[0]?.path ?? result.files[0]?.path ?? null);
 		});
 
-	const commitStaged = () =>
-		run("commit", async () => {
+	const commitStaged = (andPush = false) =>
+		run(andPush ? "commit-push" : "commit", async () => {
+			if (autoStageOnCommit && staged.length === 0 && unstaged.length > 0) {
+				await getTransport().request("git.control.stage", {
+					workspaceId,
+					paths: unstaged.map((file) => file.path),
+				});
+			}
 			const result = await getTransport().request("git.control.commit", {
 				workspaceId,
 				message: commitMessage,
@@ -234,7 +269,24 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			setSelectedFile(null);
 			setDiff(null);
 			toast.success(t("git.committed", { sha: result.sha.slice(0, 7) }));
+			if (andPush) {
+				const pushResult = await getTransport().request("git.control.push", { workspaceId });
+				toast.success(pushResult.output.trim() || t("git.push"));
+			}
 			await load();
+		});
+
+	const generateCommitWithAi = () =>
+		run("ai-commit", async () => {
+			const res = await getTransport().request("git.control.suggestCommitMessage", {
+				workspaceId,
+				...(commitPrompt.trim() ? { systemPrompt: commitPrompt.trim() } : {}),
+			});
+			if (res.message) {
+				setCommitMessage(res.message);
+			} else {
+				toast.error(t("git.generateCommitEmpty"));
+			}
 		});
 
 	const network = (kind: "fetch" | "pull" | "push") =>
@@ -490,7 +542,10 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			removed: section.removed,
 		}));
 	}, [commitDetail, commitSections]);
-	const canCommit = commitMessage.trim() !== "" && (staged.length > 0 || amend) && busy === null;
+	const canCommit =
+		commitMessage.trim() !== "" &&
+		(staged.length > 0 || amend || (autoStageOnCommit && unstaged.length > 0)) &&
+		busy === null;
 	const worktrees = branches?.worktrees ?? [];
 	const selectedWorktree = useMemo(
 		() =>
@@ -1552,48 +1607,144 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 					</div>
 
 					{view === "changes" ? (
-						<div className="shrink-0 border-border-default border-t bg-container-elevated-bg p-8">
-							<div className="flex min-w-0 items-end gap-4">
-								<textarea
-									className={cn(INPUT_CLASS, "min-h-[3.5rem] flex-1 py-4")}
-									value={commitMessage}
-									onChange={(event) => setCommitMessage(event.currentTarget.value)}
-									placeholder={t("git.commitPlaceholder")}
-									data-testid="git-commit-message"
-									maxLength={4_000}
-								/>
-								<Button
-									variant="primary"
-									size="s"
-									iconLeft={RiCheckLine}
-									loading={busy === "commit"}
-									disabled={!canCommit}
-									onClick={() => void commitStaged()}
+						<div className="relative shrink-0 border-border-default border-t bg-container-elevated-bg p-8">
+							{commitSettingsOpen ? (
+								<div
+									data-testid="git-commit-settings-popover"
+									className="mb-8 flex min-w-0 flex-col gap-8 rounded-md border border-border-default bg-container-content-bg p-12 shadow-md"
 								>
-									{amend ? t("git.amendCommit") : t("git.commit")}
-								</Button>
-							</div>
-							<div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-								<label className="flex items-center gap-4 text-text-subtle tr-text-metadata">
-									<input
-										type="checkbox"
-										checked={amend}
-										onChange={(event) => setAmend(event.currentTarget.checked)}
+									<div className="flex items-center justify-between gap-8">
+										<span className="tr-title-compact text-text-default">
+											{t("git.commitSettings")}
+										</span>
+										<IconButton
+											icon={RiCloseLine}
+											label={t("common.close")}
+											variant="ghost"
+											size="s"
+											onClick={() => setCommitSettingsOpen(false)}
+										/>
+									</div>
+									<label className="flex items-center gap-6 text-text-default tr-text-metadata">
+										<input
+											type="checkbox"
+											checked={autoStageOnCommit}
+											onChange={(event) => {
+												const next = event.currentTarget.checked;
+												setAutoStageOnCommit(next);
+												try {
+													localStorage.setItem(AUTO_STAGE_STORAGE_KEY, String(next));
+												} catch {}
+											}}
+										/>
+										<span>{t("git.autoStageOnCommit")}</span>
+									</label>
+									<label className="flex min-w-0 flex-col gap-4">
+										<span className="tr-text-metadata text-text-muted">
+											{t("git.commitPromptLabel")}
+										</span>
+										<textarea
+											value={commitPrompt}
+											onChange={(event) => {
+												const next = event.currentTarget.value;
+												setCommitPrompt(next);
+												try {
+													localStorage.setItem(COMMIT_PROMPT_STORAGE_KEY, next);
+												} catch {}
+											}}
+											placeholder={t("git.commitPromptPlaceholder")}
+											rows={3}
+											className={cn(INPUT_CLASS, "min-h-48 w-full py-6")}
+											data-testid="git-commit-prompt-input"
+										/>
+										<span className="text-text-subtle tr-text-metadata">
+											{t("git.commitPromptHint")}
+										</span>
+									</label>
+								</div>
+							) : null}
+
+							<div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+								<div className="flex flex-wrap items-center gap-6">
+									<label className="flex items-center gap-4 text-text-subtle tr-text-metadata">
+										<input
+											type="checkbox"
+											checked={amend}
+											onChange={(event) => setAmend(event.currentTarget.checked)}
+										/>
+										<span>{t("git.amend")}</span>
+									</label>
+									<Button
+										variant="ghost"
+										size="s"
+										iconLeft={RiArrowGoBackLine}
+										loading={busy === "reset-soft"}
+										disabled={busy !== null || log.length === 0}
+										onClick={resetSoftLastCommit}
+									>
+										{t("git.undoCommit")}
+									</Button>
+								</div>
+								<div className="flex items-center gap-2">
+									<Button
+										variant="outline"
+										size="s"
+										iconLeft={RiSparklingLine}
+										loading={busy === "ai-commit"}
+										disabled={busy !== null || status.files.length === 0}
+										onClick={() => void generateCommitWithAi()}
+										data-testid="git-commit-generate-ai"
+									>
+										{t("git.generateCommitAi")}
+									</Button>
+									<IconButton
+										icon={RiSettings3Line}
+										label={t("git.commitSettings")}
+										tooltip={t("git.commitSettings")}
+										variant={commitSettingsOpen ? "primary" : "ghost"}
+										size="s"
+										onClick={() => setCommitSettingsOpen((prev) => !prev)}
+										data-testid="git-commit-settings"
 									/>
-									<span>{t("git.amend")}</span>
-								</label>
-								<Button
-									variant="ghost"
-									size="s"
-									iconLeft={RiArrowGoBackLine}
-									loading={busy === "reset-soft"}
-									disabled={busy !== null || log.length === 0}
-									onClick={resetSoftLastCommit}
-								>
-									{t("git.undoCommit")}
-								</Button>
+								</div>
 							</div>
-							<p className="mt-2 text-text-subtle tr-text-metadata">{t("git.commitHint")}</p>
+
+							<textarea
+								className={cn(INPUT_CLASS, "min-h-[4.5rem] w-full py-6")}
+								value={commitMessage}
+								onChange={(event) => setCommitMessage(event.currentTarget.value)}
+								placeholder={t("git.commitPlaceholder")}
+								data-testid="git-commit-message"
+								maxLength={4_000}
+							/>
+
+							<div className="mt-6 flex flex-wrap items-center justify-between gap-6">
+								<p className="text-text-subtle tr-text-metadata">{t("git.commitHint")}</p>
+								<div className="flex items-center gap-6">
+									<Button
+										variant="primary"
+										size="s"
+										iconLeft={RiCheckLine}
+										loading={busy === "commit"}
+										disabled={!canCommit}
+										onClick={() => void commitStaged(false)}
+										data-testid="git-commit-submit"
+									>
+										{amend ? t("git.amendCommit") : t("git.commit")}
+									</Button>
+									<Button
+										variant="outline"
+										size="s"
+										iconLeft={RiUploadLine}
+										loading={busy === "commit-push"}
+										disabled={!canCommit}
+										onClick={() => void commitStaged(true)}
+										data-testid="git-commit-and-push"
+									>
+										{t("git.commitAndPush")}
+									</Button>
+								</div>
+							</div>
 						</div>
 					) : null}
 				</div>

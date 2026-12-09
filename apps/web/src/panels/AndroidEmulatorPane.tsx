@@ -3,6 +3,7 @@ import {
 	RiArrowDownSLine,
 	RiArrowGoBackLine,
 	RiArrowUpSLine,
+	RiCloseLine,
 	RiDeleteBinLine,
 	RiEdit2Line,
 	RiFileCopyLine,
@@ -12,6 +13,7 @@ import {
 	RiRecordCircleLine,
 	RiRefreshLine,
 	RiScreenshotLine,
+	RiSettings3Line,
 	RiSmartphoneLine,
 	RiSparklingLine,
 	RiStackLine,
@@ -234,6 +236,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	const [liveStreamActive, setLiveStreamActive] = useState(false);
 	const [logcatExpanded, setLogcatExpanded] = useState(false);
+	const [settingsOpen, setSettingsOpen] = useState(false);
 	const serverPrefsReady = useRef(false);
 
 	useEffect(() => {
@@ -1081,16 +1084,28 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						</span>
 					) : null}
 				</div>
-				<IconButton
-					size="s"
-					variant="ghost"
-					icon={RiRefreshLine}
-					label={t("androidEmulator.refresh")}
-					tooltip={t("androidEmulator.refresh")}
-					disabled={!supported || isBusy}
-					onClick={() => void refresh()}
-					data-testid="android-emulator-refresh"
-				/>
+				<div className="flex shrink-0 items-center gap-4">
+					<IconButton
+						size="s"
+						variant={settingsOpen ? "primary" : "ghost"}
+						icon={RiSettings3Line}
+						label={t("androidEmulator.settingsOpen")}
+						tooltip={t("androidEmulator.settingsOpen")}
+						disabled={!supported}
+						onClick={() => setSettingsOpen((prev) => !prev)}
+						data-testid="android-emulator-settings-toggle"
+					/>
+					<IconButton
+						size="s"
+						variant="ghost"
+						icon={RiRefreshLine}
+						label={t("androidEmulator.refresh")}
+						tooltip={t("androidEmulator.refresh")}
+						disabled={!supported || isBusy}
+						onClick={() => void refresh()}
+						data-testid="android-emulator-refresh"
+					/>
+				</div>
 			</header>
 
 			<div className="min-h-0 min-w-0 flex-1 overflow-auto p-12">
@@ -1161,116 +1176,136 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 							</p>
 						) : null}
 
-						<div className="flex min-w-0 flex-wrap items-center gap-x-16 gap-y-8 border-border-default border-t pt-8">
-							<div className="flex flex-wrap items-center gap-6">
-								<span className="tr-text-metadata text-text-subtle">
-									{t("androidEmulator.perfLabel")}
+						<div
+							data-testid="android-emulator-settings-panel"
+							className={cn(
+								"flex min-w-0 flex-col gap-8 border-border-default border-t pt-12",
+								!settingsOpen && "hidden",
+							)}
+						>
+							<div className="flex items-center justify-between gap-8">
+								<span className="tr-title-compact text-text-default">
+									{t("androidEmulator.settingsTitle")}
 								</span>
-								<div className="flex flex-wrap items-center gap-2">
-									<ToggleSegment
-										testid="android-emulator-perf-eco"
-										label={t("androidEmulator.perfEco")}
-										active={performanceMode === "eco"}
-										onClick={() => changePerformanceMode("eco")}
-									/>
-									<ToggleSegment
-										testid="android-emulator-perf-balanced"
-										label={t("androidEmulator.perfBalanced")}
-										active={performanceMode === "balanced"}
-										onClick={() => changePerformanceMode("balanced")}
-									/>
-									<ToggleSegment
-										testid="android-emulator-perf-performance"
-										label={t("androidEmulator.perfPerformance")}
-										active={performanceMode === "performance"}
-										onClick={() => changePerformanceMode("performance")}
-									/>
-								</div>
+								<IconButton
+									size="s"
+									variant="ghost"
+									icon={RiCloseLine}
+									label={t("common.close")}
+									onClick={() => setSettingsOpen(false)}
+								/>
 							</div>
-
-							<div className="flex flex-wrap items-center gap-6">
-								<span className="tr-text-metadata text-text-subtle">
-									{t("androidEmulator.displayMode")}
-								</span>
-								<div className="flex flex-wrap items-center gap-2">
-									<ToggleSegment
-										testid="android-emulator-display-embedded"
-										label={t("androidEmulator.displayEmbedded")}
-										active={displayMode === "embedded"}
-										onClick={() => {
-											if (!running) setDisplayMode("embedded");
-										}}
-									/>
-									<ToggleSegment
-										testid="android-emulator-display-native"
-										label={t("androidEmulator.displayNative")}
-										active={displayMode === "native"}
-										onClick={() => {
-											if (!running) setDisplayMode("native");
-										}}
-									/>
-								</div>
-							</div>
-
-							<div className="flex flex-wrap items-center gap-6">
-								<span className="tr-text-metadata text-text-subtle">
-									{t("androidEmulator.idleTtlLabel")}
-								</span>
-								<div className="inline-flex items-center gap-2 rounded-full border border-border-default bg-container-content-bg px-4 py-2">
-									<IconButton
-										size="s"
-										variant="ghost"
-										icon={RiSubtractLine}
-										label={t("androidEmulator.idleTtlDecrease")}
-										disabled={!supported || idleTtlMinutes <= 1}
-										onClick={() => changeIdleTtl(-1)}
-										data-testid="android-emulator-ttl-decrease"
-									/>
-									<span
-										data-testid="android-emulator-ttl-value"
-										className="min-w-48 text-center tabular-nums text-text-default tr-text-metadata"
-									>
-										{t("androidEmulator.idleTtlMinutes", { minutes: idleTtlMinutes })}
-									</span>
-									<IconButton
-										size="s"
-										variant="ghost"
-										icon={RiAddLine}
-										label={t("androidEmulator.idleTtlIncrease")}
-										disabled={!supported || idleTtlMinutes >= 120}
-										onClick={() => changeIdleTtl(1)}
-										data-testid="android-emulator-ttl-increase"
-									/>
-								</div>
-							</div>
-
-							{running ? (
-								<div className="ml-auto flex flex-wrap items-center gap-6">
+							<div className="flex min-w-0 flex-wrap items-center gap-x-16 gap-y-8">
+								<div className="flex flex-wrap items-center gap-6">
 									<span className="tr-text-metadata text-text-subtle">
-										{t("androidEmulator.portForwardLabel")}
+										{t("androidEmulator.perfLabel")}
 									</span>
-									<input
-										type="number"
-										min={1}
-										max={65535}
-										value={reversePortInput}
-										onChange={(event) => setReversePortInput(event.currentTarget.value)}
-										aria-label={t("androidEmulator.portForwardLabel")}
-										className="h-24 w-20 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default focus-visible:focus-ring"
-									/>
-									<Button
-										type="button"
-										variant="outline"
-										size="s"
-										iconLeft={RiLinksLine}
-										disabled={isBusy}
-										onClick={applyPortForward}
-										data-testid="android-emulator-reverse-port"
-									>
-										{t("androidEmulator.portForwardButton")}
-									</Button>
+									<div className="flex flex-wrap items-center gap-2">
+										<ToggleSegment
+											testid="android-emulator-perf-eco"
+											label={t("androidEmulator.perfEco")}
+											active={performanceMode === "eco"}
+											onClick={() => changePerformanceMode("eco")}
+										/>
+										<ToggleSegment
+											testid="android-emulator-perf-balanced"
+											label={t("androidEmulator.perfBalanced")}
+											active={performanceMode === "balanced"}
+											onClick={() => changePerformanceMode("balanced")}
+										/>
+										<ToggleSegment
+											testid="android-emulator-perf-performance"
+											label={t("androidEmulator.perfPerformance")}
+											active={performanceMode === "performance"}
+											onClick={() => changePerformanceMode("performance")}
+										/>
+									</div>
 								</div>
-							) : null}
+
+								<div className="flex flex-wrap items-center gap-6">
+									<span className="tr-text-metadata text-text-subtle">
+										{t("androidEmulator.displayMode")}
+									</span>
+									<div className="flex flex-wrap items-center gap-2">
+										<ToggleSegment
+											testid="android-emulator-display-embedded"
+											label={t("androidEmulator.displayEmbedded")}
+											active={displayMode === "embedded"}
+											onClick={() => {
+												if (!running) setDisplayMode("embedded");
+											}}
+										/>
+										<ToggleSegment
+											testid="android-emulator-display-native"
+											label={t("androidEmulator.displayNative")}
+											active={displayMode === "native"}
+											onClick={() => {
+												if (!running) setDisplayMode("native");
+											}}
+										/>
+									</div>
+								</div>
+
+								<div className="flex flex-wrap items-center gap-6">
+									<span className="tr-text-metadata text-text-subtle">
+										{t("androidEmulator.idleTtlLabel")}
+									</span>
+									<div className="inline-flex items-center gap-2 rounded-full border border-border-default bg-container-content-bg px-4 py-2">
+										<IconButton
+											size="s"
+											variant="ghost"
+											icon={RiSubtractLine}
+											label={t("androidEmulator.idleTtlDecrease")}
+											disabled={!supported || idleTtlMinutes <= 1}
+											onClick={() => changeIdleTtl(-1)}
+											data-testid="android-emulator-ttl-decrease"
+										/>
+										<span
+											data-testid="android-emulator-ttl-value"
+											className="min-w-48 text-center tabular-nums text-text-default tr-text-metadata"
+										>
+											{t("androidEmulator.idleTtlMinutes", { minutes: idleTtlMinutes })}
+										</span>
+										<IconButton
+											size="s"
+											variant="ghost"
+											icon={RiAddLine}
+											label={t("androidEmulator.idleTtlIncrease")}
+											disabled={!supported || idleTtlMinutes >= 120}
+											onClick={() => changeIdleTtl(1)}
+											data-testid="android-emulator-ttl-increase"
+										/>
+									</div>
+								</div>
+
+								{running ? (
+									<div className="ml-auto flex flex-wrap items-center gap-6">
+										<span className="tr-text-metadata text-text-subtle">
+											{t("androidEmulator.portForwardLabel")}
+										</span>
+										<input
+											type="number"
+											min={1}
+											max={65535}
+											value={reversePortInput}
+											onChange={(event) => setReversePortInput(event.currentTarget.value)}
+											aria-label={t("androidEmulator.portForwardLabel")}
+											className="h-24 w-20 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default focus-visible:focus-ring"
+										/>
+										<Button
+											type="button"
+											variant="outline"
+											size="s"
+											iconLeft={RiLinksLine}
+											disabled={isBusy}
+											onClick={applyPortForward}
+											data-testid="android-emulator-reverse-port"
+										>
+											{t("androidEmulator.portForwardButton")}
+										</Button>
+									</div>
+								) : null}
+							</div>
 						</div>
 					</section>
 

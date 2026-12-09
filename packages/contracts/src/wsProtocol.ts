@@ -862,6 +862,7 @@ export const WS_METHODS = {
 	gitControlStage: "git.control.stage",
 	gitControlUnstage: "git.control.unstage",
 	gitControlCommit: "git.control.commit",
+	gitControlSuggestCommitMessage: "git.control.suggestCommitMessage",
 	gitControlFetch: "git.control.fetch",
 	gitControlPull: "git.control.pull",
 	gitControlPush: "git.control.push",
@@ -2375,6 +2376,10 @@ export interface WsMethodMap {
 	"git.control.commit": {
 		params: { workspaceId: string; message: string; amend?: boolean };
 		result: GitControlCommitResult;
+	};
+	"git.control.suggestCommitMessage": {
+		params: { workspaceId: string; systemPrompt?: string };
+		result: { message: string | null };
 	};
 	"git.control.fetch": {
 		params: { workspaceId: string };

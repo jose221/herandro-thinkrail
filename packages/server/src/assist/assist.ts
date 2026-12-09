@@ -211,3 +211,58 @@ export function toPrDescription(raw: string): string | null {
 		.trim();
 	return hasTitleContent(text) ? text : null;
 }
+
+const COMMIT_MESSAGE_SYSTEM =
+	"Write a concise Git commit message from the branch name, changed file list, and diff excerpt. " +
+	"Prefer Conventional Commits format (e.g. feat(scope): summary or fix(scope): summary) with a clear, " +
+	"imperative subject line (<= 72 chars) and optional short bullet body only if multiple distinct changes exist. " +
+	"Output only the raw commit message text, no markdown fences or extra commentary.";
+
+const COMMIT_MESSAGE_TIMEOUT_MS = 20_000;
+const COMMIT_MESSAGE_MAX_TOKENS = 250;
+const COMMIT_MESSAGE_MAX_LENGTH = 1000;
+
+export interface CommitMessageInput {
+	branch: string;
+	files: string[];
+	diff: string;
+	systemPrompt?: string | undefined;
+}
+
+export async function suggestCommitMessage(input: CommitMessageInput): Promise<string | null> {
+	if (input.files.length === 0 && !input.diff.trim()) return null;
+	const custom = input.systemPrompt?.trim();
+	const resolvedCustom = custom ? custom.replaceAll("$GIT_BRANCH_NAME", input.branch) : "";
+	const system = resolvedCustom
+		? `${COMMIT_MESSAGE_SYSTEM}\n\nUser instructions:\n${clip(resolvedCustom, 1500)}`
+		: COMMIT_MESSAGE_SYSTEM;
+	const parts = [
+		`Branch: ${clip(input.branch || "HEAD", 120)}`,
+		`Changed files:\n${input.files
+			.slice(0, 60)
+			.map((f) => `- ${clip(f, 200)}`)
+			.join("\n")}`,
+	];
+	if (input.diff.trim()) {
+		parts.push(`Diff excerpt:\n${clip(input.diff, 9000)}`);
+	}
+	try {
+		const { text } = await runOneShot({
+			system,
+			prompt: parts.join("\n\n"),
+			tier: "cheap",
+			maxTokens: COMMIT_MESSAGE_MAX_TOKENS,
+			signal: AbortSignal.timeout(COMMIT_MESSAGE_TIMEOUT_MS),
+		});
+		const clean = text
+			.trim()
+			.replace(/^```[a-z]*\n?/i, "")
+			.replace(/\n?```$/, "")
+			.trim()
+			.slice(0, COMMIT_MESSAGE_MAX_LENGTH)
+			.trim();
+		return hasTitleContent(clean) ? clean : null;
+	} catch {
+		return null;
+	}
+}

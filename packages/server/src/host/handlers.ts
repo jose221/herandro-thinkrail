@@ -129,7 +129,7 @@ import {
 	restoreArtifact,
 	withUserRemoval,
 } from "../artifacts";
-import { suggestPrDescription } from "../assist";
+import { suggestCommitMessage, suggestPrDescription } from "../assist";
 import {
 	cancelLogin,
 	connectJbcentral,
@@ -2155,6 +2155,31 @@ const handlers: WsHandlers = {
 	"git.control.unstage": (params) => gitControlUnstage(params.workspaceId, params.paths),
 	"git.control.commit": (params) =>
 		gitControlCommit(params.workspaceId, params.message, params.amend),
+	"git.control.suggestCommitMessage": async (params) => {
+		const status = await gitControlStatus(params.workspaceId);
+		const staged = status.files.filter((f) => f.staged);
+		const targetFiles = staged.length > 0 ? staged : status.files;
+		const diffChunks: string[] = [];
+		let totalChars = 0;
+		for (const file of targetFiles.slice(0, 12)) {
+			if (totalChars >= 8500) break;
+			try {
+				const d = await gitControlDiff(params.workspaceId, file.path, file.staged);
+				if (d.diff) {
+					const piece = `--- ${file.path} ---\n${d.diff.slice(0, 2500)}`;
+					diffChunks.push(piece);
+					totalChars += piece.length;
+				}
+			} catch {}
+		}
+		const message = await suggestCommitMessage({
+			branch: status.branch,
+			files: targetFiles.map((f) => `${f.status}: ${f.path}`),
+			diff: diffChunks.join("\n\n"),
+			systemPrompt: params.systemPrompt,
+		});
+		return { message };
+	},
 	"git.control.fetch": (params) => gitControlFetch(params.workspaceId),
 	"git.control.pull": (params) => gitControlPull(params.workspaceId),
 	"git.control.push": (params) => gitControlPush(params.workspaceId),
