@@ -121,7 +121,18 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 		["other", ["terminals"]],
 		[
 			null,
-			["specs", "plan", "artifacts", "emulator", "browser", "requests", "memory", "git", "debug"],
+			[
+				"specs",
+				"plan",
+				"artifacts",
+				"emulator",
+				"browser",
+				"requests",
+				"memory",
+				"git",
+				"debug",
+				"context",
+			],
 		],
 	]);
 	const closed = closeLayoutTab(doc, "custom-files").document;
@@ -133,6 +144,7 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 		[
 			"artifacts",
 			"browser",
+			"context",
 			"debug",
 			"emulator",
 			"files",

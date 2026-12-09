@@ -8,6 +8,7 @@ import {
 import {
 	ANDROID_EMULATOR_PROTOCOL_VERSION,
 	ARTIFACTS_PROTOCOL_VERSION,
+	CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
 	LAYOUT_PLAN_PRESET_PROTOCOL_VERSION,
 	type LayoutPreset,
 	type LayoutToolId,
@@ -88,6 +89,11 @@ const NEWER_HOST_TOOLS: readonly { tool: LayoutToolId; since: number; message: M
 		tool: "artifacts",
 		since: ARTIFACTS_PROTOCOL_VERSION,
 		message: "workbench.layoutSettings.artifactsNeedsNewerHost",
+	},
+	{
+		tool: "context",
+		since: CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
+		message: "workbench.layoutSettings.contextNeedsNewerHost",
 	},
 ];
 

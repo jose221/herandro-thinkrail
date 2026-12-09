@@ -51,6 +51,7 @@ import {
 	disableSessionServerFallback,
 	ensureSessionAttached,
 	followUpSession,
+	getContextBreakdown,
 	getProviderConfig,
 	getResourceHistoryPage,
 	getSessionCommands,
@@ -1756,6 +1757,7 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"session.getStats": (params) => getSessionStats(params.sessionId),
+	"session.getContextBreakdown": (params) => getContextBreakdown(params.sessionId),
 	"session.getCommands": (params) => getSessionCommands(params.sessionId),
 	"session.list": async (params, ctx) => {
 		const { workspaceId } = params;

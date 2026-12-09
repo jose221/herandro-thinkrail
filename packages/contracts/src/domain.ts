@@ -23,7 +23,7 @@ export interface SessionStateRecord {
 export const FIRST_PROMPT_MAX_LENGTH = 200;
 
 const SKILL_BLOCK = /^\s*<skill name="([^"]+)"[^>]*>[\s\S]*?<\/skill>\s*/;
-const SKILL_COMMAND = /^\s*\/skill:(\S+)[ \t]*/;
+const SKILL_COMMAND = /^\s*\/skill:(\S+)\s*/;
 
 export function clampToCodePoints(text: string, maxUnits: number): string {
 	if (text.length <= maxUnits) return text;
@@ -1835,7 +1835,8 @@ export type LayoutToolId =
 	| "memory"
 	| "git"
 	| "debug"
-	| "artifacts";
+	| "artifacts"
+	| "context";
 
 export type AndroidEmulatorState = "stopped" | "starting" | "running" | "stopping";
 

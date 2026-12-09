@@ -597,6 +597,7 @@ export interface Toast {
 	title?: string;
 	durationMs?: number;
 	action?: { label: string; onClick: () => void };
+	slot?: string;
 }
 
 const MAX_TOASTS = 5;
@@ -1725,6 +1726,7 @@ interface AppState {
 	setThinkingLevel: (sessionId: string, level: ThinkingLevel) => void;
 	setSessionExtraParams: (sessionId: string, extraParams: ModelExtraParamValues) => void;
 	setStats: (sessionId: string, stats: SessionStats) => void;
+	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
 	setChatDraft: (sessionId: string, text: string) => void;
 	consumeComposerEdit: (sessionId: string, editId: string) => void;
@@ -4070,10 +4072,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	markSkillsSynced: (sessionId, syncedTick) =>
 		set((s) => {
-			if (!s.sessions[sessionId]) return {};
+			const runtime = s.sessions[sessionId];
+			if (!runtime) return {};
 			const synced = Math.max(s.skillsSyncedTickBySession[sessionId] ?? 0, syncedTick);
 			return {
 				skillsSyncedTickBySession: { ...s.skillsSyncedTickBySession, [sessionId]: synced },
+				sessions: {
+					...s.sessions,
+					[sessionId]: { ...runtime, statsRefreshTick: runtime.statsRefreshTick + 1 },
+				},
 			};
 		}),
 	updateFileTabContent: (workspaceId, id, content, meta, tick) =>
@@ -5260,6 +5267,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setSessionExtraParams: (sessionId, extraParams) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, extraParams }))),
 	setStats: (sessionId, stats) => set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, stats }))),
+	invalidateSessionStats: (sessionId) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => ({ ...rt, statsRefreshTick: rt.statsRefreshTick + 1 })),
+		),
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
 	setChatDraft: (sessionId, draft) =>
@@ -5657,7 +5668,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 		if (twin) return twin.id;
 		const id = randomUuid();
 		set((s) => {
-			const next = [...s.toasts, { ...toast, id }];
+			const kept =
+				toast.slot === undefined ? s.toasts : s.toasts.filter((t) => t.slot !== toast.slot);
+			const next = [...kept, { ...toast, id }];
 			let actionlessToDrop = Math.max(0, next.length - MAX_TOASTS);
 			return {
 				toasts: next.filter((candidate) => {

@@ -37,6 +37,7 @@ import {
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	CLIENT_ERROR_REPORT_PROTOCOL_VERSION,
+	CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CONTINUATION_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINT_API_PROTOCOL_VERSION,
@@ -1098,4 +1099,10 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(WS_METHODS.androidEmulatorPrefsSet).toBe("android.emulator.prefs.set");
 	expect(WS_METHODS.browserPrefsGet).toBe("browser.prefs.get");
 	expect(WS_METHODS.browserPrefsSet).toBe("browser.prefs.set");
+});
+
+test("the context breakdown is pinned to v146", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CONTEXT_BREAKDOWN_PROTOCOL_VERSION);
+	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
+	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });

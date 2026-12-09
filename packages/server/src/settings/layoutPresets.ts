@@ -20,6 +20,7 @@ const TOOL_IDS = new Set<LayoutToolId>([
 	"memory",
 	"git",
 	"debug",
+	"context",
 ]);
 
 function record(value: unknown): Record<string, unknown> | null {

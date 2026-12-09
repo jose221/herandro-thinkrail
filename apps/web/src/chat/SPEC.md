@@ -136,9 +136,10 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   An optional `:column` after the line, such as `src/example.py:10:5`, is accepted so the first number
   stays the line; the column is ignored today. Encode a literal trailing colon as `%3A` in a filename
   such as `src/report%3A10`.
-  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree,
-  while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
-  new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded
+  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree;
+  a destination that is not an opened file keeps anchor behavior only when it can leave the app — a URL
+  scheme the sanitizer accepts or a protocol-relative URL (new tab), or a fragment — and otherwise renders
+  as text (below). Percent-encoded file paths are decoded once before validation, so encoded
   separators and traversal cannot bypass containment. A narrow assistant-only URL transform preserves
   recognized Windows drive-letter anchor paths, including Markdown's percent-encoded backslash form, until
   validation; drive-rooted containment compares case-insensitively while preserving the linked path's casing.
@@ -148,9 +149,15 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   in an agent-written path a backslash is a separator (architecture Decision 22). It reads the source from the
   parse's own file, because `BlockMarkdown` parses each block separately and positions are block-local. Repo
   Markdown in the file viewer keeps CommonMark semantics, matching GitHub's rendering.
-  Every other value delegates to react-markdown's default sanitizer, and a rejected Windows path
-  is re-sanitized before fallback anchor rendering. The generic `Markdown` primitive remains props-driven and
-  receives this behavior only as an `a` component override at the assistant-turn integration edge;
+  Every other value delegates to react-markdown's default sanitizer. A destination that sanitizer
+  rejects — an outside-workspace Windows path, a `file:` URI, or an unsafe scheme — and one it keeps but
+  that has no scheme — an outside relative path (`../x.md`, `..\x.md`), a POSIX absolute path outside the
+  worktree, or any file link when no opener is wired — render as non-navigating text, because such an
+  `href` resolves against the app's own origin and the host answers every unknown path with the app, so
+  the link would open ThinkRail itself (#1621). The generic `Markdown` primitive's `Anchor` applies the
+  same rule to every link it renders — subagent output, background and web results, plan and TODO
+  summaries — and the assistant fallback renders through it rather than a copy. The generic `Markdown` primitive remains props-driven and
+  receives the workspace-file opening only as an `a` component override at the assistant-turn integration edge;
   accepted workspace targets render as button controls without a raw browser `href`, so alternate native
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
@@ -1558,12 +1565,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `usage` entries after each response of a running subagent and at its run's end, so the toolbar moves
   while a subagent works instead of jumping when it finishes. The mounted chat refreshes on mount/reconnect, after each finalized message, compaction,
   settlement, and appended spend- or context-bearing entry (`usage` from subagent runs or cache warming,
-  `compaction`, `branch_summary`, `context_edit`), and after Pi accepts a model change. A reconnect read may race a restarted host before
+  `compaction`, `branch_summary`, `context_edit`), and after Pi accepts a model change (`ChatView` calls the store's
+  `invalidateSessionStats`, so every reader of the tick — the header and the Context tool — re-reads on it). A reconnect read may race a restarted host before
   transcript sync has reattached the persisted session, so that sync edge retriggers the read. Consecutive
   Pi events batched into one store commit
   collapse to one read, and a response superseded by a newer session revision, host generation, or unmount
   is ignored. Text deltas do not trigger reads because Pi itself cannot finalize new usage until the message
   boundary; transient read failure keeps the last good snapshot rather than replacing it with guessed state.
+  The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
+  layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
+  prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's left-hand trigger; History and Send remain explicit on the right, alongside any shell-injected feature action. A wrap, explicit
@@ -1803,7 +1814,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   persistence, and lifecycle. The request snapshots
   existing compaction-turn ids, and a rejected clear/compact asks the store to append a failed compaction row
   only when no new lifecycle turn appeared, so Pi's emitted failure and a pre-lifecycle wire failure share one
-  surface without duplicating. Existing live/hydrated compaction rendering is unchanged. When a
+  surface without duplicating. That request and failure path is `compaction.ts`'s `compactChat` (the queue
+  drain is its `prepare` step), shared with the Context tool's *Compact now*, which offers it only while the
+  chat is idle and so has no queue to drain. Existing live/hydrated compaction rendering is unchanged. When a
   `template.list` response comes back **empty**,
   `SlashCommandMenu` renders a `footer` nudge (`data-testid="slash-templates-empty"`) that
   deep-links to Settings → Prompt templates via `ChatView`'s `onManageTemplates` — the discoverability half of
@@ -2338,6 +2351,8 @@ Unknown custom messages retain their existing behavior.
   **`dockFold.ts`** (the Resources dock's fold state), **`McpServerDetail.tsx`** /
   **`mcpServerCalls.ts`** (an MCP server's detail body and the chat's calls to it),
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),
+  **`compaction.ts`** (`compactChat`: the manual-compaction request and failure path `/compact` shares with
+  `panels`' Context pane),
   **`useTranscriptSync.ts`** (successful-compaction + connection-generation canonical transcript
   reconciliation), `SkillsDialog.tsx`, **`useProjectTrustSummary.ts`** (the trust-summary read the Skills
   dialog shares with `panels/ProjectTrustNotice` and New Workspace; its pure derivation and copy live in the

@@ -386,7 +386,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   Manual-command transport rejection uses one atomic store mutation: given the compaction-turn ids observed
   before the request, append a failed compaction turn only if none of the current ids is new. Thus a Pi failure
   already represented by `compaction_end` is never duplicated, while rejection before lifecycle begins is
-  still visible on the same compaction surface.
+  still visible on the same compaction surface. `selectCompactionBlocker` says why a manual compaction
+  should not start now — no runtime, a trailing `running` compaction turn, or the agent working (`isStreaming`
+  or host `isSessionWorking`) — for surfaces that offer it as a button rather than a command.
   **`auto_retry_start` mirrors pi's live-context surgery**: pi's `_prepareRetry` trims the failed
   attempt's assistant message from the live context before re-running the turn (the retry re-streams it
   as a new message) while *keeping it in the session file*, so the reducer drops the superseded failed
@@ -491,7 +493,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   only while the returned summary is still streaming. The
   pure **`reduceSessionEvent`** folds a `PiEvent` into a runtime. Every `message_end`, `compaction_end`,
   `agent_settled`, and `entry_appended` of a spend- or context-bearing entry (`usage`, `compaction`,
-  `branch_summary`, `context_edit`) also advances `statsRefreshTick`, even when that event changes no rendered turn, so a
+  `branch_summary`, `context_edit`) also advances `statsRefreshTick` — as do `invalidateSessionStats` once Pi
+  accepts a model switch and `markSkillsSynced` once a resource reload settles, neither of which any event marks
+  — even when that event changes no rendered turn, so a
   finalized Pi usage/context boundary cannot be lost behind presentation filtering or a batched
   `isStreaming` false→false endpoint. **`handlePiEvents` folds an ordered batch in one atomic store write
   while incrementing each affected runtime's revision once per event, even for a UI-ignored event**, because
@@ -705,7 +709,9 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   **toast queue** — **`toasts: Toast[]`** (oldest-first) with **`pushToast(toast) → id`** / **`dismissToast(id)`**
   and the ergonomic **`toast.error/success/warning/info(message, title?)`** helpers (wrap `pushToast` so a non-React
   call site — a `.catch` in a fire-and-forget wire call — can fire one) — lives here so any surface can raise
-  a transient notification. A toast may additionally carry `durationMs` and one `{ label, onClick }` action;
+  a transient notification. A toast may additionally carry `durationMs`, one `{ label, onClick }` action and a
+  `slot`: a toast pushed into a slot replaces the slot's live toast under a fresh id, so its timer and
+  entrance restart (the page-zoom toast, so each zoom step replaces the last);
   `panels/Toaster` renders that action through Radix `ToastAction` and otherwise owns timeout/swipe closure
   (errors persist until dismissed). `pushToast` **coalesces an identical actionless live toast** (same
   variant/title/message/duration — a retried failure returns the existing id instead of stacking a twin),

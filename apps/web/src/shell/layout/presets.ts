@@ -84,7 +84,10 @@ export const BUILTIN_LAYOUT_PRESETS: readonly LayoutPreset[] = [
 				tools: ["specs", "files", "artifacts", "emulator", "browser", "git"],
 				weight: 1.25,
 			},
-			{ id: "balanced-right-bottom", tools: ["plan", "review", "requests", "memory", "debug"] },
+			{
+				id: "balanced-right-bottom",
+				tools: ["plan", "context", "review", "requests", "memory", "debug"],
+			},
 		]),
 		bottom: bottom(true, [{ id: "balanced-bottom", tools: [] }]),
 	},

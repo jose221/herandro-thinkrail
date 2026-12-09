@@ -375,9 +375,10 @@ treatment.
   spare; a Windows bootstrap has no host deadline, so one that outlasts the wait reports a timeout while the
   host finishes and publishes the project. The native picker remains the local fast path and keeps its raised
   timeout because it waits on a human; if the host cannot present it, the rejection instead opens an
-  **Open project from host path** dialog carrying the reason and an autofocused path field. The dialog says
-  the path belongs to the computer running ThinkRail, accepts a host-absolute path or `~` / `~/…`, and
-  submits through this same open/inspect/init flow. **Enter host path…** is also always present beside Open
+  **Open project by path** dialog carrying the reason and an autofocused path field. The dialog says the
+  path belongs to the computer running ThinkRail and `~/` refers to the home folder of the account
+  running ThinkRail. It accepts a host-absolute path or `~` / `~/…` and submits through this same
+  open/inspect/init flow. **Enter folder path…** is also always present beside Open
   project in `AddProjectMenu`: a remote client cannot tell whether a successful native picker opened on an
   unseen host display, so recovery cannot be failure-only. Every open gesture starts one client-wide
   last-intent generation shared by both mounted `useOpenProject` instances. The flow rechecks that generation
@@ -598,7 +599,7 @@ project folder"; **project + no specs** → a spec-first **"Set up project"** (p
 "Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
 **`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
-caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter host
+caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
 path… / Clone repository… (from `PROJECT_CLONE_PROTOCOL_VERSION`) / Recents). Recents is the store's `recentProjects`: one last-opened path list
 containing open + closed records with no status badge (the server omits closed records
 whose folders are gone); selecting either runs the shared open flow and lands at Project Home, with a
@@ -956,7 +957,7 @@ a project picker, the prompt hero, and the reused
   declarative entry per setting (id, section, label and description keys, keywords, and protocol / `when`
   gates over `useSettingsCatalogContext`: the protocol, an active workspace, the host platform, and the
   states without which a row does not render at all — a signed-in provider, voice files on disk, a launched
-  survey), kept to the sections the nav shows (`availableSettings`), plus the `searchEntries` shell
+  survey, the desktop page-zoom bridge), kept to the sections the nav shows (`availableSettings`), plus the `searchEntries` shell
   injects (one per shortcut, [[submodule-web-shell]]) and the dialog's own entries for each installed
   extension and the settings it declares (`installedExtensionSearchEntries`, from the store's catalog). `settingsSearch.ts` ranks them with contracts' tiered matcher over label, description, section name and
   keywords. While a query is active its results replace the content pane: a listbox whose options name
@@ -1344,7 +1345,7 @@ a project picker, the prompt hero, and the reused
   versions, `main` otherwise) as its description, the **Language files folder** row (Copy path / Open
   folder, `locales.reveal`, offered in every client like workspace reveal — a remote browser uses the path)
   and a **How to contribute** link to CONTRIBUTING's Translations section;
-  **`AppearanceSettings`** holds only themes. **Theme mode** is a cheap segmented choice, **System / Light
+  **`AppearanceSettings`** holds the themes and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
   / Dark**, System only from `THEME_SYSTEM_PROTOCOL_VERSION` (older hosts keep fixed-only behavior). Light
   or Dark shows **one always-open list of that mode's themes** (`theme-list-light|dark`, options
   `theme-option-<id>`); System shows **the Light theme and Dark theme lists side by side** as two cards, like
@@ -1378,6 +1379,20 @@ a project picker, the prompt hero, and the reused
   as the description of the **Theme files folder** row (`theme-folder`; Copy path / Open folder,
   `themes.reveal`) and one warning notice per unusable file (`themes`' issue list). The page reads the
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
+  Between the theme and Custom themes groups, a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
+  app. Browsers have their own zoom.") renders only where `lib`'s `readNativePageZoomBridge` finds the desktop
+  `NativePageZoomBridge` ([[module-desktop]], *Native page zoom*), so a browser shows neither the group nor
+  its catalog entry (`interface-zoom`, gated by the catalog context's `pageZoom`). Its one row,
+  **Interface zoom** (`InterfaceZoomRow`, variant A of the approved mockup), shows the native zoom as
+  `Math.round(zoom * 100)%` in tabular figures — an in-between pinch value such as 87% as is — between `−`
+  and `+` buttons that step like the chords (`request("out" | "in", "settings")`), and its description names
+  the chords as keycaps (`DESKTOP_KEYS` through `chordCaps`) and says the value is remembered. The value is
+  `useSyncExternalStore` over the bridge's `subscribe` and `current()`, never a copy in the store; the row
+  renders nothing until the bridge has reported a zoom. Reset (`request("reset", "settings")`) is always
+  shown and disabled at 100% rather than hidden like the kit's Changed/Reset pair, as the mockup decided; it
+  carries `data-setting-reset`, so Delete on the row resets, and it moves focus to the row before resetting,
+  so focus survives it disabling itself. The zoom is not an `AppConfig` value or a client preference, so it
+  has no entry in `settingDefaults`.
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
   Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
@@ -2010,6 +2025,28 @@ a project picker, the prompt hero, and the reused
   The center-tab Plan page does NOT expose this affordance — it is a review-trail surface, and
   queue manipulation lives on the rail. The agent still manages its own removal through pi-todos'
   `todo_remove` tool, which bypasses the host guard.
+
+  **Context is a right-rail tool** (user decision 2026-12-08, after Claude Code's live context view).
+  `toolBodies.context` renders the lazy **`ContextRailPane`** for the same chat the TODO rail picks
+  (`selectRailPlanSessionId`; `context-rail-empty` without one) and answers "what fills this chat's
+  context window right now". `useContextBreakdown` reads the host's `session.getContextBreakdown`
+  ([[submodule-server-agent]]) only while the pane is mounted, again on the chat's `statsRefreshTick` — the
+  invalidation the header's figures already follow, so it moves with every message, tool result, model
+  switch and resource reload (a new chat's baseline is its resources) — and on re-sync or reconnect,
+  coalescing bursts. It is local state rather than a store slice because nothing else
+  reads it, and it keeps the last answer on screen while the next loads. The pane only presents host
+  figures (`chat/SPEC.md`: the web never derives context usage): the used/window headline (`≈` and an
+  "exact after the next response" line when the host's total is an estimate), an SVG bar with the
+  auto-compact threshold marked, a 100-cell waffle (one cell per percent, allotted by largest remainder —
+  layout, not a figure), and a legend whose Tools / Skills / Project context / Tool results rows expand
+  into their items (tool results: the ten largest). A host known to be older than
+  `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` gets a "needs a newer host" notice; an unknown version (between
+  sockets, before the next welcome) is not an old host, so the last answer stays while requests wait for it.
+  Item rows are keyed by position, since tool-result labels repeat (a file read twice, a rerun command). The footer's **Compact now** runs `chat/compaction`'s `compactChat`
+  — the same request and failure turn as `/compact` — and is disabled while `selectCompactionBlocker`
+  reports the agent working or a compaction running, or before the chat is persisted. The shell hands in
+  the extensions' `ChatAction`s (Insights' *Open in Insights*), shown for persisted chats like the chat
+  header's links. Category colours mirror Insights' context chart (`styles/COLOR.md`).
 
   Center-tab Plan renders the session's TODO plan document-scale,
   **status-grouped** (`planSections`): a single **`Now` block** (`plan-now-executing`) holds the

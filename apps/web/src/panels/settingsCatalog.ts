@@ -29,6 +29,7 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import { useShallow } from "zustand/react/shallow";
+import { readNativePageZoomBridge } from "@/lib";
 import { SettingsSection, selectActiveWorkspace, useAppStore } from "@/store";
 import type { SettingsNavGroup } from "./settingsNav";
 
@@ -39,6 +40,7 @@ export interface SettingsCatalogContext {
 	readonly signedInProviders: boolean;
 	readonly voiceFiles: boolean;
 	readonly survey: boolean;
+	readonly pageZoom: boolean;
 }
 
 export function useSettingsCatalogContext(): SettingsCatalogContext {
@@ -53,6 +55,7 @@ export function useSettingsCatalogContext(): SettingsCatalogContext {
 				) ?? false,
 			voiceFiles: (s.speech?.diskBytes ?? 0) > 0,
 			survey: s.inAppSurvey !== null,
+			pageZoom: readNativePageZoomBridge() !== null,
 		})),
 	);
 }
@@ -360,6 +363,14 @@ export const SETTING = {
 		section: SettingsSection.Appearance,
 		label: "settings.appearance.contrastLevel",
 		keywords: ["high contrast", "accessibility", "theme"],
+	},
+	interfaceZoom: {
+		id: "interface-zoom",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.zoom.label",
+		description: "settings.catalog.interfaceZoom.description",
+		keywords: ["zoom", "scale", "size", "bigger", "smaller", "ui scale"],
+		when: (context: SettingsCatalogContext) => context.pageZoom,
 	},
 	themeFolder: {
 		id: "theme-folder",

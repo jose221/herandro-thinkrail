@@ -164,6 +164,7 @@ import type {
 } from "./domain";
 import { isControlMessage, isDelegationRunDetails } from "./domain";
 import type {
+	ContextBreakdown,
 	ExtUiResponse,
 	ImageContent,
 	ModelExtraParamValues,
@@ -233,6 +234,7 @@ export const PROTOCOL_VERSION = 148;
 export const TOOL_SYNC_PROTOCOL_VERSION = 148;
 export const DEBUG_PROTOCOL_VERSION = 147;
 export const EDITOR_CODING_PROTOCOL_VERSION = 146;
+export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
 export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;
 export const TERMINAL_FONT_SIZE_PROTOCOL_VERSION = 143;
@@ -671,6 +673,7 @@ export const WS_METHODS = {
 	sessionSetExtraParams: "session.setExtraParams",
 	sessionCompact: "session.compact",
 	sessionGetStats: "session.getStats",
+	sessionGetContextBreakdown: "session.getContextBreakdown",
 	sessionGetCommands: "session.getCommands",
 	sessionReloadResources: "session.reloadResources",
 	sessionExtUiReply: "session.extUiReply",
@@ -1733,6 +1736,7 @@ export interface WsMethodMap {
 	};
 	"session.compact": { params: { sessionId: string; instructions?: string }; result: Ack };
 	"session.getStats": { params: { sessionId: string }; result: SessionStats };
+	"session.getContextBreakdown": { params: { sessionId: string }; result: ContextBreakdown };
 	"session.getCommands": { params: { sessionId: string }; result: SlashCommandInfo[] };
 	"session.reloadResources": { params: { sessionId: string }; result: Ack };
 	"session.extUiReply": { params: { response: ExtUiResponse }; result: Ack };
@@ -2627,6 +2631,7 @@ export type WsErrorCode =
 	| "SERVER_FALLBACK_STILL_ON"
 	| "EXTENSION_DISABLED"
 	| "UNKNOWN_EXTENSION_QUERY"
+	| "SPEECH_MODEL_ALIAS_FAILED"
 	| SpeechErrorCode;
 
 export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };

@@ -72,8 +72,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **`REQUEST_REPLAY_OVERFLOW`** — the host's replay namespace for this page is full
   ([[submodule-server-host]]), and the page treats it as an ordinary retryable failure — and **`GIT_TIMEOUT`**
   — a sync git killed at its deadline ([[submodule-server-git]]); an older client wraps it like any unknown
-  code, so it needs no protocol bump. One code is named by the client and never sent by the host:
-  **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
+  code, so it needs no protocol bump. One code is only ever logged by the host, never sent:
+  **`SPEECH_MODEL_ALIAS_FAILED`**, no ASCII alias could be made for a non-ASCII Windows speech model path
+  ([[submodule-server-speech]]), which Error Tracking must tell apart from the engine failure that follows.
+  It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. One code is named by the client
+  and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
   **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects
   `custom()` with this code so an extension can choose a supported dialog instead of treating absent
@@ -94,7 +97,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
-  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
+  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` /
+  `NativePageZoomRequestSource` / `NativePageZoomSource` / `NativePageZoomBridge`,
   `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, `NativeMenuBridge`
   (translated native menu labels), and `NativeDetachedWindowInput` / `NativeDetachedWindowBridge`
   (secondary detached tool windows), the optional shell-local desktop capabilities); `attachments` (§ Chat
@@ -242,8 +246,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
   silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
   that reports OS-level window focus (true even when DevTools has renderer focus);
-  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset")`, a
-  fire-and-forget step of the native page zoom. The
+  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
+  fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
+  side applied. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -393,7 +398,13 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     - **What reopens this contract.** A delta-only representation, or a consumer that needs every
       event, must revisit it.
   - the cheap-win mirrors (declared in the Node-only `pi-coding-agent`): **`SessionStats`** + **`ContextUsage`**
-    (tokens/cost/context bar — display only) and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
+    (tokens/cost/context bar — display only); beside them ThinkRail's own **`ContextBreakdown`** (from
+    **`CONTEXT_BREAKDOWN_PROTOCOL_VERSION`** = v146, `session.getContextBreakdown`): a live chat's context by
+    **`ContextCategoryId`** (`system`, `tools`, `skills`, `projectContext`, `user`, `assistant`, `toolResults`,
+    `summary`), each with tokens, a count and its items (`{ label, tokens }`, the largest first), plus the
+    model, `contextWindow` (null when unknown), `usedTokens`, whether that total is pi's (`exact`), the
+    auto-compact reserve and threshold, and the free and buffer tokens the categories leave — display only,
+    computed by [[submodule-server-agent]]; and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
     command autocomplete rows, returned by live `session.getCommands`, skill-only pre-session `skill.list`,
     and mapped prompt-template listings; the additive optional `argumentCompletion` (v133, today only
     `"pull-request"`) is ThinkRail's, not pi's: the host reads a skill's `argument-completion`
@@ -961,8 +972,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **layout preset DTO** — portable **`LayoutPreset`**, the bounded resource-free frame grammar synchronized
   in `AppConfig.customLayoutPresets`: center topology, left/right/bottom group geometry, visibility/folds,
   bottom alignment, and singleton tools (`plan`, the TODO List, is accepted from
-  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121), but no workspace, file, diff, chat, document, terminal, preview,
-  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94; `emulator` from
+  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121,
+  `context` from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146, and `emulator` from
   `ANDROID_EMULATOR_PROTOCOL_VERSION` = v100), but no workspace, file, diff, chat, document, terminal, preview,
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
@@ -981,9 +992,13 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   no callback or id) and an optional `isWindowFocused()` that reports OS-level window focus — true even
   when DevTools has renderer focus, unlike `document.hasFocus()`. The deep-link bridge pushes
   `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `thinkrail://` URL; it is a
-  desktop-only subscription seam, not host-wire state. The page-zoom bridge's one action
-  `request(action)` asks the native side to step (`in` / `out`) or reset its page zoom; it returns nothing
-  and the web keeps no zoom state. `NativePageZoomAction` is the one definition of the actions; the
+  desktop-only subscription seam, not host-wire state. The page-zoom bridge's action
+  `request(action, source?)` asks the native side to step (`in` / `out`) or reset its page zoom and returns
+  nothing; `source` (`NativePageZoomRequestSource`: `shortcut` / `wheel` / `palette` / `settings`) says who asked.
+  `current()` is the last zoom the native side reported (`null` before the first report) and
+  `subscribe(listener)` reports each zoom it applies with its `NativePageZoomSource` (a request source,
+  `gesture` for a finished pinch, or `restore` for the remembered zoom re-applied on load). The web keeps no
+  zoom state of its own: it reads these. `NativePageZoomAction` is the one definition of the actions; the
   desktop's zoom chords send the same ones. The clipboard bridge's one action `read()` answers what the
   system clipboard holds when the webview hid it from a paste: an image (its MIME type and bytes), the files
   a file manager copied (path, name, size, and an image file's bytes while they fit the read's budget),

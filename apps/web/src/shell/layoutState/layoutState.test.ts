@@ -239,6 +239,7 @@ describe("frontend-local layout state", () => {
 			toolTab("browser"),
 			toolTab("git"),
 			toolTab("plan"),
+			toolTab("context"),
 			toolTab("review"),
 			toolTab("requests"),
 			toolTab("memory"),
