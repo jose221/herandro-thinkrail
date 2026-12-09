@@ -294,6 +294,7 @@ import {
 } from "../httpRequests";
 import { localesDir, readLocalLocales } from "../locales";
 import { logger } from "../log";
+import { completeEditorCode } from "../lsp";
 import {
 	deleteRemoteBranch,
 	mergePr,
@@ -1268,6 +1269,18 @@ const handlers: WsHandlers = {
 			return { path: result.path, meta: result.meta };
 		});
 	},
+	"editor.complete": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return [];
+		return completeEditorCode({
+			workspaceRoot,
+			path: p.path,
+			text: p.text,
+			line: p.line,
+			character: p.character,
+			...(p.triggerCharacter ? { triggerCharacter: p.triggerCharacter } : {}),
+		});
+	},
 	"fs.createFile": (p) => {
 		void ensureWatch(p.workspaceId);
 		return withChangeLock(p.workspaceId, async () => {
@@ -1889,6 +1902,8 @@ const handlers: WsHandlers = {
 		await getAndroidEmulatorManager().reversePort(params.devicePort, params.hostPort);
 		return { ok: true } as const;
 	},
+	"android.emulator.ttl.set": (params) =>
+		getAndroidEmulatorManager().setIdleTtlMinutes(params.minutes),
 	"android.emulator.prefs.get": () => getAndroidEmulatorManager().getPreferences(),
 	"android.emulator.prefs.set": (params) => getAndroidEmulatorManager().setPreferences(params),
 	"browser.state": (params) => {

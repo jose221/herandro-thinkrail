@@ -1893,6 +1893,7 @@ export interface AndroidEmulatorPreferences {
 	performanceMode?: AndroidPerformanceMode;
 	displayMode?: AndroidDisplayMode;
 	reversePort?: string;
+	idleTtlMinutes?: number;
 }
 
 export type LayoutBottomAlignment = "center" | "center-left" | "center-right" | "full";
@@ -3378,6 +3379,17 @@ export interface BrowserPreferences {
 export interface ToolRevealPush {
 	tool: "emulator" | "browser";
 	workspaceId?: string;
+}
+
+export interface EditorCompletionItem {
+	label: string;
+	kind?: number;
+	detail?: string;
+	documentation?: string;
+	insertText?: string;
+	isSnippet?: boolean;
+	sortText?: string;
+	filterText?: string;
 }
 
 export type DevServerFramework =

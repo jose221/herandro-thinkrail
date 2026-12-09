@@ -163,6 +163,7 @@ import { ignoredPaths } from "../git";
 import { forgetImageSession, resetImages, serveImage, setImageSource } from "../images";
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
+import { stopAllLspServers } from "../lsp";
 import { dataDir, loadWorkspaces } from "../persistence";
 import {
 	getProjects,
@@ -1573,6 +1574,7 @@ function restoreSeamDefaults(): void {
 	setAndroidLogPublisher(null);
 	setAndroidStatusPublisher(null);
 	setToolRevealPublisher(null);
+	stopAllLspServers();
 }
 
 async function serveStatic(pathname: string, staticDir: string): Promise<Response> {

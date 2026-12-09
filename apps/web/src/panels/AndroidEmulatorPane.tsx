@@ -1,4 +1,5 @@
 import {
+	RiAddLine,
 	RiArrowGoBackLine,
 	RiDeleteBinLine,
 	RiEdit2Line,
@@ -13,6 +14,7 @@ import {
 	RiStackLine,
 	RiStopCircleLine,
 	RiStopLine,
+	RiSubtractLine,
 	RiTerminalBoxLine,
 	RiVolumeDownLine,
 	RiVolumeUpLine,
@@ -149,6 +151,7 @@ interface AndroidEmulatorPrefs {
 	performanceMode?: AndroidPerformanceMode;
 	displayMode?: AndroidDisplayMode;
 	reversePort?: string;
+	idleTtlMinutes?: number;
 }
 
 function loadAndroidPrefs(): AndroidEmulatorPrefs {
@@ -170,6 +173,12 @@ function loadAndroidPrefs(): AndroidEmulatorPrefs {
 				? { displayMode: rec.displayMode }
 				: {}),
 			...(typeof rec.reversePort === "string" ? { reversePort: rec.reversePort } : {}),
+			...(typeof rec.idleTtlMinutes === "number" &&
+			Number.isFinite(rec.idleTtlMinutes) &&
+			rec.idleTtlMinutes >= 1 &&
+			rec.idleTtlMinutes <= 120
+				? { idleTtlMinutes: Math.round(rec.idleTtlMinutes) }
+				: {}),
 		};
 	} catch {
 		return {};
@@ -215,6 +224,10 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	const [reversePortInput, setReversePortInput] = useState(
 		() => initialPrefs.current?.reversePort ?? "8081",
 	);
+	const [idleTtlMinutes, setIdleTtlMinutes] = useState(
+		() => initialPrefs.current?.idleTtlMinutes ?? 5,
+	);
+	const [nowMs, setNowMs] = useState(() => Date.now());
 	const [liveStreamActive, setLiveStreamActive] = useState(false);
 	const serverPrefsReady = useRef(false);
 
@@ -224,6 +237,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			performanceMode,
 			displayMode,
 			reversePort: reversePortInput,
+			idleTtlMinutes,
 		};
 		saveAndroidPrefs(nextPrefs);
 		if (!syncSupported || !serverPrefsReady.current) return;
@@ -233,9 +247,10 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 				performanceMode,
 				displayMode,
 				reversePort: reversePortInput,
+				idleTtlMinutes,
 			})
 			.catch(() => {});
-	}, [selectedAvd, performanceMode, displayMode, reversePortInput, syncSupported]);
+	}, [selectedAvd, performanceMode, displayMode, reversePortInput, idleTtlMinutes, syncSupported]);
 	const logContainerRef = useRef<HTMLDivElement | null>(null);
 	const [annotatingFrame, setAnnotatingFrame] = useState<CaptureFrame | null>(null);
 	const [annotatingBusy, setAnnotatingBusy] = useState(false);
@@ -301,6 +316,9 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 				if (serverPrefs.performanceMode) setPerformanceMode(serverPrefs.performanceMode);
 				if (serverPrefs.displayMode) setDisplayMode(serverPrefs.displayMode);
 				if (serverPrefs.reversePort) setReversePortInput(serverPrefs.reversePort);
+				if (serverPrefs.idleTtlMinutes !== undefined) {
+					setIdleTtlMinutes(serverPrefs.idleTtlMinutes);
+				}
 			}
 			if (statusResult.status === "fulfilled") {
 				setStatus(statusResult.value);
@@ -333,6 +351,15 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			mounted = false;
 		};
 	}, [protocolVersion, supported, syncSupported]);
+
+	useEffect(() => {
+		if (!running) return;
+		setNowMs(Date.now());
+		const timer = window.setInterval(() => {
+			setNowMs(Date.now());
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [running]);
 
 	useEffect(() => {
 		if (!supported || !syncSupported) return;
@@ -714,9 +741,36 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		});
 	};
 
+	const changeIdleTtl = (delta: number) => {
+		const next = Math.max(1, Math.min(120, idleTtlMinutes + delta));
+		setIdleTtlMinutes(next);
+		if (!supported || !syncSupported) return;
+		void getTransport()
+			.request("android.emulator.ttl.set", { minutes: next })
+			.then((nextStatus) => {
+				setStatus(nextStatus);
+				setNowMs(Date.now());
+			})
+			.catch(() => setRequestFailed(true));
+	};
+
+	const liveIdleRemainingMs =
+		running && status
+			? status.lastActivityAt !== undefined
+				? Math.max(0, status.lastActivityAt + status.idleTtlMs - nowMs)
+				: status.idleRemainingMs
+			: undefined;
+
+	const noteActivity = () => {
+		const now = Date.now();
+		setNowMs(now);
+		setStatus((prev) => (prev ? { ...prev, lastActivityAt: now } : prev));
+	};
+
 	const tap = (x: number, y: number) =>
 		runAction(async () => {
 			await getTransport().request("android.emulator.tap", { x, y });
+			noteActivity();
 			if (!liveStreamActive) {
 				setScreen(await getTransport().request("android.emulator.screen", {}));
 			}
@@ -726,6 +780,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		if (!running || !streamSupported) return;
 		void getTransport()
 			.request("android.emulator.keyevent", { key })
+			.then(() => noteActivity())
 			.catch(() => setRequestFailed(true));
 	};
 
@@ -740,6 +795,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 		void getTransport()
 			.request("android.emulator.type", { text })
 			.then(async () => {
+				noteActivity();
 				if (!liveStreamActive) {
 					setScreen(await getTransport().request("android.emulator.screen", {}));
 				}
@@ -997,10 +1053,13 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 												? t(STATE_KEYS[status.state])
 												: t("androidEmulator.loading")}
 							</p>
-							{running && status?.idleRemainingMs !== undefined ? (
-								<span className="text-text-subtle tr-text-metadata">
+							{running && liveIdleRemainingMs !== undefined ? (
+								<span
+									data-testid="android-emulator-idle-timer"
+									className="tabular-nums text-text-subtle tr-text-metadata"
+								>
 									{t("androidEmulator.idleRemaining", {
-										seconds: Math.ceil(status.idleRemainingMs / 1000),
+										time: formatRecordingTime(liveIdleRemainingMs),
 									})}
 								</span>
 							) : null}
@@ -1064,6 +1123,33 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 										onClick={() => {
 											if (!running) setDisplayMode("native");
 										}}
+									/>
+								</div>
+							</div>
+							<div className="flex flex-wrap items-center gap-4">
+								<span className="tr-text-metadata text-text-muted">
+									{t("androidEmulator.idleTtlLabel")}
+								</span>
+								<div className="flex items-center gap-2">
+									<IconButton
+										icon={RiSubtractLine}
+										label={t("androidEmulator.idleTtlDecrease")}
+										disabled={!supported || idleTtlMinutes <= 1}
+										onClick={() => changeIdleTtl(-1)}
+										data-testid="android-emulator-ttl-decrease"
+									/>
+									<span
+										data-testid="android-emulator-ttl-value"
+										className="min-w-40 text-center tabular-nums text-text-default tr-text-ui"
+									>
+										{t("androidEmulator.idleTtlMinutes", { minutes: idleTtlMinutes })}
+									</span>
+									<IconButton
+										icon={RiAddLine}
+										label={t("androidEmulator.idleTtlIncrease")}
+										disabled={!supported || idleTtlMinutes >= 120}
+										onClick={() => changeIdleTtl(1)}
+										data-testid="android-emulator-ttl-increase"
 									/>
 								</div>
 							</div>

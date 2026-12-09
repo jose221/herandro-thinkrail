@@ -51,6 +51,7 @@ import type {
 	DetectedAccount,
 	DevServerPort,
 	DiffStats,
+	EditorCompletionItem,
 	EditorInfo,
 	ExistingWorktreeCandidate,
 	ExtensionBrowseResult,
@@ -592,6 +593,7 @@ export const WS_METHODS = {
 	fsReadDir: "fs.readDir",
 	fsReadFile: "fs.readFile",
 	fsWriteFile: "fs.writeFile",
+	editorComplete: "editor.complete",
 	fsCreateFile: "fs.createFile",
 	fsCreateDir: "fs.createDir",
 	fsCopy: "fs.copy",
@@ -795,6 +797,7 @@ export const WS_METHODS = {
 	androidEmulatorLogcatStop: "android.emulator.logcat.stop",
 	androidEmulatorLogcatClear: "android.emulator.logcat.clear",
 	androidEmulatorReverse: "android.emulator.reverse",
+	androidEmulatorTtlSet: "android.emulator.ttl.set",
 	androidEmulatorPrefsGet: "android.emulator.prefs.get",
 	androidEmulatorPrefsSet: "android.emulator.prefs.set",
 	browserState: "browser.state",
@@ -1477,6 +1480,17 @@ export interface WsMethodMap {
 		params: { workspaceId: string; path: string; maxBytes?: number };
 		result: { content: string; meta: ResourceMeta };
 	};
+	"editor.complete": {
+		params: {
+			workspaceId: string;
+			path: string;
+			text: string;
+			line: number;
+			character: number;
+			triggerCharacter?: string;
+		};
+		result: EditorCompletionItem[];
+	};
 	"fs.writeFile": {
 		params: {
 			workspaceId: string;
@@ -2112,6 +2126,10 @@ export interface WsMethodMap {
 	"android.emulator.reverse": {
 		params: { devicePort: number; hostPort: number };
 		result: Ack;
+	};
+	"android.emulator.ttl.set": {
+		params: { minutes: number };
+		result: AndroidEmulatorStatus;
 	};
 	"android.emulator.prefs.get": {
 		params: Record<string, never>;

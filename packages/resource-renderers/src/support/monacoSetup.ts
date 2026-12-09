@@ -24,6 +24,11 @@ import "monaco-editor/features/wordHighlighter/register.js";
 import "monaco-editor/features/wordOperations/register.js";
 import "monaco-editor/features/quickCommand/register.js";
 import "monaco-editor/features/gotoLine/register.js";
+import "monaco-editor/language/css/monaco.contribution.js";
+import "monaco-editor/language/html/monaco.contribution.js";
+import "monaco-editor/language/json/monaco.contribution.js";
+import "monaco-editor/language/typescript/monaco.contribution.js";
+import type { EditorCompletionItem } from "@thinkrail/contracts";
 import { fontsLoaded, fontsRevision, type ResolvedFont, resolveFont } from "@thinkrail/ui/fonts";
 import {
 	type ReadingCommand,
@@ -34,6 +39,10 @@ import { onThemeSwap } from "@thinkrail/ui/theme";
 import type { Environment, editor } from "monaco-editor/editor/editor.api.js";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import editorWorker from "monaco-editor/editor/editor.worker?worker";
+import cssWorker from "monaco-editor/language/css/css.worker?worker";
+import htmlWorker from "monaco-editor/language/html/html.worker?worker";
+import jsonWorker from "monaco-editor/language/json/json.worker?worker";
+import tsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import type { ResourceCodeHost, ResourceCodeLanguage } from "../host";
 import { readingAnchor } from "./codeReading";
 import { editorLanguages } from "./editorLanguages";
@@ -47,7 +56,11 @@ declare global {
 }
 
 window.MonacoEnvironment = {
-	getWorker() {
+	getWorker(_moduleId: string, label: string) {
+		if (label === "json") return new jsonWorker();
+		if (label === "css" || label === "scss" || label === "less") return new cssWorker();
+		if (label === "html" || label === "handlebars" || label === "razor") return new htmlWorker();
+		if (label === "typescript" || label === "javascript") return new tsWorker();
 		return new editorWorker();
 	},
 };
@@ -153,6 +166,16 @@ export function fileEditorOptions(
 		overviewRulerLanes: 0,
 		overviewRulerBorder: false,
 		hideCursorInOverviewRuler: true,
+		...(editable
+			? {
+					quickSuggestions: { other: true, comments: false, strings: true },
+					suggestOnTriggerCharacters: true,
+					acceptSuggestionOnEnter: "on",
+					tabCompletion: "on",
+					wordBasedSuggestions: "currentDocument",
+					parameterHints: { enabled: true },
+				}
+			: {}),
 	};
 	options.padding = { top: Number.isFinite(paddingTop) ? paddingTop : 0 };
 	return options;
@@ -160,16 +183,27 @@ export function fileEditorOptions(
 
 interface FileModelInput {
 	scope: string;
+	workspaceId?: string;
 	path: string;
 	text: string;
 }
+
+const modelTargets = new Map<string, { workspaceId: string; path: string }>();
 
 function fileModelUri({ scope, path }: FileModelInput) {
 	return monaco.Uri.parse(`${scope}/${path}`);
 }
 
 function createFileModel(input: FileModelInput) {
-	return monaco.editor.createModel(input.text, languageForPath(input.path), fileModelUri(input));
+	const uri = fileModelUri(input);
+	if (input.workspaceId) {
+		modelTargets.set(uri.toString(), { workspaceId: input.workspaceId, path: input.path });
+	}
+	const model = monaco.editor.createModel(input.text, languageForPath(input.path), uri);
+	model.onWillDispose(() => {
+		modelTargets.delete(uri.toString());
+	});
+	return model;
 }
 
 export function createFileEditor(
@@ -383,12 +417,115 @@ function watchModels(tokens: EditorTokens): void {
 	});
 }
 
+const LSP_COMPLETION_LANGUAGES = [
+	"rust",
+	"java",
+	"csharp",
+	"python",
+	"typescript",
+	"javascript",
+	"html",
+	"css",
+	"scss",
+	"json",
+	"go",
+	"cpp",
+	"c",
+	"php",
+] as const;
+
+function toMonacoKind(lspKind?: number): monaco.languages.CompletionItemKind {
+	const K = monaco.languages.CompletionItemKind;
+	switch (lspKind) {
+		case 2:
+			return K.Method;
+		case 3:
+			return K.Function;
+		case 4:
+			return K.Constructor;
+		case 5:
+			return K.Field;
+		case 6:
+			return K.Variable;
+		case 7:
+			return K.Class;
+		case 8:
+			return K.Interface;
+		case 9:
+			return K.Module;
+		case 10:
+			return K.Property;
+		case 14:
+			return K.Keyword;
+		case 15:
+			return K.Snippet;
+		case 22:
+			return K.Struct;
+		default:
+			return K.Text;
+	}
+}
+
+function registerCodeCompletion(code: ResourceCodeHost): void {
+	if (!code.completeCode) return;
+	const completeCode = code.completeCode;
+	const ids = new Set<string>([
+		...LSP_COMPLETION_LANGUAGES,
+		...monaco.languages.getLanguages().map((language) => language.id),
+	]);
+	for (const id of ids) {
+		monaco.languages.registerCompletionItemProvider(id, {
+			triggerCharacters: [".", ":", ">", "/", '"', "'", "@", "<"],
+			async provideCompletionItems(model, position, context) {
+				const target = modelTargets.get(model.uri.toString());
+				if (!target) return { suggestions: [] };
+				const word = model.getWordUntilPosition(position);
+				const range = {
+					startLineNumber: position.lineNumber,
+					endLineNumber: position.lineNumber,
+					startColumn: word.startColumn,
+					endColumn: word.endColumn,
+				};
+				let items: EditorCompletionItem[] = [];
+				try {
+					items = await completeCode({
+						workspaceId: target.workspaceId,
+						path: target.path,
+						text: model.getValue(),
+						line: position.lineNumber - 1,
+						character: position.column - 1,
+						...(context.triggerCharacter ? { triggerCharacter: context.triggerCharacter } : {}),
+					});
+				} catch {
+					return { suggestions: [] };
+				}
+				return {
+					suggestions: items.map((item) => ({
+						label: item.label,
+						kind: toMonacoKind(item.kind),
+						insertText: item.insertText ?? item.label,
+						...(item.isSnippet
+							? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet }
+							: {}),
+						...(item.detail ? { detail: item.detail } : {}),
+						...(item.documentation ? { documentation: item.documentation } : {}),
+						...(item.sortText ? { sortText: item.sortText } : {}),
+						...(item.filterText ? { filterText: item.filterText } : {}),
+						range,
+					})),
+				};
+			},
+		});
+	}
+}
+
 export function ensureMonaco(code: ResourceCodeHost): void {
 	if (ready) return;
 	const tokens = createPierreTokens();
 	const languages = editorLanguages(code.languages);
 	registerLanguages(languages);
 	for (const { id } of languages) registerTokenProvider(id, tokens);
+	registerCodeCompletion(code);
 	watchModels(tokens);
 	defineTheme(currentTheme(code));
 	ready = true;

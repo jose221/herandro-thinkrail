@@ -296,7 +296,9 @@ function coordinate(value: number): string {
 
 export class AndroidEmulatorManager {
 	private readonly toolchain: AndroidToolchain;
-	private readonly idleTtlMs: number;
+	private readonly customIdleTtlMs: number | undefined;
+	private idleTtlMs: number;
+	private lastTouchEmitAt = 0;
 	private active: ActiveEmulator | undefined;
 	private idleTimer: ReturnType<typeof setTimeout> | undefined;
 	private pendingStart: PendingStart | undefined;
@@ -316,6 +318,7 @@ export class AndroidEmulatorManager {
 
 	constructor(options: { toolchain?: AndroidToolchain; idleTtlMs?: number } = {}) {
 		this.toolchain = options.toolchain ?? resolveAndroidToolchain();
+		this.customIdleTtlMs = options.idleTtlMs;
 		this.idleTtlMs = options.idleTtlMs ?? ANDROID_EMULATOR_IDLE_TTL_MS;
 	}
 
@@ -398,6 +401,12 @@ export class AndroidEmulatorManager {
 			...(typeof rec.reversePort === "string" && /^\d{1,5}$/.test(rec.reversePort.trim())
 				? { reversePort: rec.reversePort.trim() }
 				: {}),
+			...(typeof rec.idleTtlMinutes === "number" &&
+			Number.isFinite(rec.idleTtlMinutes) &&
+			rec.idleTtlMinutes >= 1 &&
+			rec.idleTtlMinutes <= 120
+				? { idleTtlMinutes: Math.round(rec.idleTtlMinutes) }
+				: {}),
 		};
 	}
 
@@ -406,6 +415,9 @@ export class AndroidEmulatorManager {
 			const raw = await readFile(this.prefsPath(), "utf8");
 			const prefs = this.sanitizePreferences(JSON.parse(raw));
 			if (prefs.performanceMode) this.performanceMode = prefs.performanceMode;
+			if (prefs.idleTtlMinutes !== undefined && this.customIdleTtlMs === undefined) {
+				this.idleTtlMs = prefs.idleTtlMinutes * 60_000;
+			}
 			return prefs;
 		} catch {
 			return {};
@@ -416,12 +428,27 @@ export class AndroidEmulatorManager {
 		const current = await this.getPreferences();
 		const sanitized = this.sanitizePreferences({ ...current, ...next });
 		if (sanitized.performanceMode) this.performanceMode = sanitized.performanceMode;
+		if (sanitized.idleTtlMinutes !== undefined && this.customIdleTtlMs === undefined) {
+			this.idleTtlMs = sanitized.idleTtlMinutes * 60_000;
+		}
 		try {
 			const file = this.prefsPath();
 			await mkdir(dirname(file), { recursive: true });
 			await writeFile(file, JSON.stringify(sanitized, null, 2), "utf8");
 		} catch {}
 		return sanitized;
+	}
+
+	async setIdleTtlMinutes(minutes: number): Promise<AndroidEmulatorStatus> {
+		const clamped = Math.max(1, Math.min(120, Math.round(minutes)));
+		await this.setPreferences({ idleTtlMinutes: clamped });
+		this.idleTtlMs = clamped * 60_000;
+		if (this.active && !this.active.exited) {
+			this.touch(this.active);
+		}
+		const next = await this.status();
+		androidStatusPublisher?.(next);
+		return next;
 	}
 
 	async status(): Promise<AndroidEmulatorStatus> {
@@ -438,6 +465,7 @@ export class AndroidEmulatorManager {
 				);
 				if (bootComplete === "1") {
 					active.state = "running";
+					this.touch(active);
 					transitionedToRunning = true;
 				}
 			}
@@ -1384,8 +1412,13 @@ export class AndroidEmulatorManager {
 	}
 
 	private touch(active: ActiveEmulator): void {
-		active.lastActivityAt = Date.now();
+		const now = Date.now();
+		active.lastActivityAt = now;
 		this.scheduleIdleStop(active);
+		if (now - this.lastTouchEmitAt >= 2000) {
+			this.lastTouchEmitAt = now;
+			this.emitStatus();
+		}
 	}
 
 	private scheduleIdleStop(active: ActiveEmulator): void {

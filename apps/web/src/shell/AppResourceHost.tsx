@@ -57,6 +57,7 @@ const HOST: ResourceHost = {
 		editorTheme: (readVariable) =>
 			resolveThinkrailEditorTheme({ readVariable, toHex: cssColorToHex }),
 		pierreTheme: THINKRAIL_PIERRE_THEME,
+		completeCode: (input) => getTransport().request("editor.complete", input),
 	},
 	bytesUrl: resourceBytesUrl,
 	openFile: (workspaceId, path, options) => {

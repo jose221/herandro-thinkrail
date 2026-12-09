@@ -1,5 +1,5 @@
 import type { Theme } from "@pierre/highlights";
-import type { ResourceMeta } from "@thinkrail/contracts";
+import type { EditorCompletionItem, ResourceMeta } from "@thinkrail/contracts";
 import type { editor } from "monaco-editor/editor/editor.api.js";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { createContext, useContext } from "react";
@@ -35,6 +35,14 @@ export interface ResourceCodeHost {
 		readVariable: (name: string) => string,
 	): Pick<editor.IStandaloneThemeData, "rules" | "colors">;
 	pierreTheme: Theme;
+	completeCode?(input: {
+		workspaceId: string;
+		path: string;
+		text: string;
+		line: number;
+		character: number;
+		triggerCharacter?: string;
+	}): Promise<EditorCompletionItem[]>;
 }
 
 export interface ResourceScope {

@@ -98,9 +98,10 @@ export default function MonacoEditor({
 	const debugDecorationsRef = useRef<string[]>([]);
 	const syncingModelRef = useRef(false);
 	const freshMountRef = useRef(false);
-	const appliedRef = useRef({ scope, path, text, options });
+	const appliedRef = useRef({ scope, workspaceId: resource.workspaceId, path, text, options });
 	const latestRef = useRef({
 		scope,
+		workspaceId: resource.workspaceId,
 		path,
 		text,
 		options,
@@ -122,6 +123,7 @@ export default function MonacoEditor({
 	useLayoutEffect(() => {
 		latestRef.current = {
 			scope,
+			workspaceId: resource.workspaceId,
 			path,
 			text,
 			options,
@@ -146,6 +148,7 @@ export default function MonacoEditor({
 		freshMountRef.current = true;
 		appliedRef.current = {
 			scope: mount.scope,
+			workspaceId: mount.workspaceId,
 			path: mount.path,
 			text: mount.text,
 			options: mount.options,
