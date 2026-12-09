@@ -145,7 +145,7 @@ function isAcpAuthStatusEvent(value: unknown): value is AcpAuthStatusEvent {
 
 function checkFailureKey(client: AcpClientConfig, result: AcpClientCheckResult): MessageKey {
 	const executable = fileName(client.command);
-	if (executable === "agy" && result.issue !== "executable") {
+	if (executable === "agy" && !client.args.includes("acp") && result.issue !== "executable") {
 		return "settings.acp.antigravityCliNotAcp";
 	}
 	if (

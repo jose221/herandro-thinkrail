@@ -2133,8 +2133,8 @@ export const DEFAULT_ACP_CLIENTS: AcpClientConfig[] = [
 	{
 		id: "antigravity",
 		name: "Antigravity",
-		command: "antigravity-acp",
-		args: [],
+		command: "agy",
+		args: ["acp"],
 		enabled: true,
 	},
 ];
