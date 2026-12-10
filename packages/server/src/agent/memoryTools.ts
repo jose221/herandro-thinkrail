@@ -7,6 +7,7 @@ import {
 	listMemoryCheckpoints,
 	systemResourceSnapshot,
 } from "../system";
+import { publishToolReveal } from "./toolReveal";
 import { workspaceIdAt } from "./workspaceTools";
 
 function json(value: unknown) {
@@ -46,6 +47,7 @@ export function memoryToolsExtension(pi: ExtensionAPI): void {
 			),
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "memory", workspaceId: workspaceIdAt(ctx.cwd) });
 			const workspaceId = params.allWorkspaces ? undefined : workspaceIdAt(ctx.cwd);
 			return json(boundedSnapshot(await systemResourceSnapshot(workspaceId)));
 		},
@@ -60,6 +62,7 @@ export function memoryToolsExtension(pi: ExtensionAPI): void {
 			description: Type.Optional(Type.String({ maxLength: 500 })),
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "memory", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(
 				await captureMemoryCheckpoint({
 					workspaceId: workspaceIdAt(ctx.cwd),
@@ -75,6 +78,7 @@ export function memoryToolsExtension(pi: ExtensionAPI): void {
 		description: "List the workspace's memory checkpoints with their captured processes.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "memory", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(listMemoryCheckpoints(workspaceIdAt(ctx.cwd)));
 		},
 	});
@@ -85,6 +89,7 @@ export function memoryToolsExtension(pi: ExtensionAPI): void {
 			"Run a heuristic leak analysis over the workspace checkpoints. Returns HEALTHY, WARNING or LEAK_DETECTED with suspects and recommendations.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "memory", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await analyzeMemory(workspaceIdAt(ctx.cwd)));
 		},
 	});

@@ -1838,6 +1838,22 @@ export type LayoutToolId =
 	| "artifacts"
 	| "context";
 
+export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
+	"projects",
+	"specs",
+	"files",
+	"review",
+	"plan",
+	"emulator",
+	"browser",
+	"requests",
+	"memory",
+	"git",
+	"debug",
+	"artifacts",
+	"context",
+];
+
 export type AndroidEmulatorState = "stopped" | "starting" | "running" | "stopping";
 
 export type AndroidPerformanceMode = "eco" | "balanced" | "performance";
@@ -3382,8 +3398,10 @@ export interface BrowserPreferences {
 }
 
 export interface ToolRevealPush {
-	tool: "emulator" | "browser";
+	tool: LayoutToolId;
 	workspaceId?: string;
+	/** Open this workspace-relative file in a tab at the position (scrolls to it) before revealing the tool. */
+	file?: { path: string; line?: number; column?: number };
 }
 
 export interface EditorCompletionItem {

@@ -15,7 +15,10 @@ visible text and links without executing scripts.
   usually on `:3000`, `:5173`, `:8000` or the port the person already mentioned.
 - Navigate only `http`/`https` URLs. Use `browser_read_page` for documentation or to confirm a route;
   it is text-only and never runs the page's JavaScript.
+- `browser_screenshot` captures the tab the person sees and `browser_console_logs` returns its console
+  and page errors; `browser_get_elements`, `browser_click`, `browser_type`, `browser_press_key`,
+  `browser_set_viewport`, `browser_network_requests` and `browser_storage` drive and inspect it.
 - The browser does not run when the panel is hidden; a suspended panel is resumed by the person.
-  Do not claim to have viewed pixels or console output: this build has no screenshot or DevTools stream.
-- Defer to the person for clicking, typing, or filling forms. If a page refuses framing, say so and
-  offer the equivalent HTTP request instead.
+  `browser_navigate` and `browser_open_tab` reveal the panel so they can watch.
+- Defer to the person for destructive form submissions. If a page refuses framing, say so and offer the
+  equivalent HTTP request instead.

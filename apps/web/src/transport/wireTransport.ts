@@ -60,6 +60,7 @@ import { isChatsContainer, isConnectedGeneration, useAppStore } from "../store";
 import { publishAcpWireEvent } from "./acpEvents";
 import { githubStarToast } from "./githubStar";
 import { createPiEventBatcher, shouldFlushPiEventsBefore } from "./piEventBatcher";
+import { applyToolReveal } from "./toolReveal";
 import { WsTransport } from "./transport";
 
 let transport: WsTransport | null = null;
@@ -632,11 +633,24 @@ export function initTransport(): WsTransport {
 	});
 
 	transport.subscribe(WS_CHANNELS.toolReveal, (data) => {
-		const push = data as ToolRevealPush | undefined;
-		if (!push || (push.tool !== "emulator" && push.tool !== "browser")) return;
 		const store = useAppStore.getState();
-		const targetWorkspaceId = push.workspaceId ?? store.activeWorkspaceId;
-		if (targetWorkspaceId) store.requestToolView(targetWorkspaceId, push.tool);
+		applyToolReveal(data as ToolRevealPush | undefined, {
+			activeWorkspaceId: store.activeWorkspaceId,
+			revealTool: (workspaceId, tool) => store.requestToolView(workspaceId, tool),
+			openFileAt: (workspaceId, path, at) => {
+				void import("../panels/openTabs").then(({ openFileAtLine }) =>
+					openFileAtLine(
+						workspaceId,
+						path,
+						{
+							line: at.line,
+							...(at.column !== undefined ? { column: at.column } : {}),
+						},
+						"keep",
+					),
+				);
+			},
+		});
 	});
 
 	transport.connect();

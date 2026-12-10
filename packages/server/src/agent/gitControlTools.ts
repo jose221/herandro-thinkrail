@@ -15,6 +15,7 @@ import {
 	gitControlSwitchBranch,
 	gitControlUnstage,
 } from "../git";
+import { publishToolReveal } from "./toolReveal";
 import { workspaceIdAt } from "./workspaceTools";
 
 const Paths = Type.Array(Type.String({ minLength: 1, maxLength: 1_000 }), {
@@ -48,6 +49,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "Read the active workspace branch and changed files with line counts.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlStatus(workspaceIdAt(ctx.cwd)));
 		},
 	});
@@ -57,6 +59,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "List local and remote branches and the current branch.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlBranches(workspaceIdAt(ctx.cwd)));
 		},
 	});
@@ -66,6 +69,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "List recent commits in the active workspace.",
 		parameters: Type.Object({ limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })) }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlLog(workspaceIdAt(ctx.cwd), params.limit ?? 30));
 		},
 	});
@@ -78,6 +82,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 			staged: Type.Optional(Type.Boolean()),
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(
 				boundedDiff(await gitControlDiff(workspaceIdAt(ctx.cwd), params.path, params.staged)),
 			);
@@ -90,6 +95,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 			"Stage workspace-relative paths. Use only when the person asked to prepare a commit.",
 		parameters: Type.Object({ paths: Paths }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlStage(workspaceIdAt(ctx.cwd), params.paths));
 		},
 	});
@@ -100,6 +106,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 			"Remove workspace-relative paths from the index without touching the working tree.",
 		parameters: Type.Object({ paths: Paths }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlUnstage(workspaceIdAt(ctx.cwd), params.paths));
 		},
 	});
@@ -112,6 +119,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 			message: Type.String({ minLength: 1, maxLength: 4_000 }),
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlCommit(workspaceIdAt(ctx.cwd), params.message));
 		},
 	});
@@ -121,6 +129,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "Fetch and prune remote refs for the active workspace.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlFetch(workspaceIdAt(ctx.cwd)));
 		},
 	});
@@ -131,6 +140,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 			"Fast-forward pull the active workspace branch. Refuses when it would create a merge commit.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlPull(workspaceIdAt(ctx.cwd)));
 		},
 	});
@@ -140,6 +150,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "Push the active branch to its upstream, creating one on origin when missing.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlPush(workspaceIdAt(ctx.cwd)));
 		},
 	});
@@ -149,6 +160,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "Create and switch to a new branch in the active workspace.",
 		parameters: Type.Object({ name: Type.String({ minLength: 1, maxLength: 200 }) }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlCreateBranch(workspaceIdAt(ctx.cwd), params.name));
 		},
 	});
@@ -158,6 +170,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "Switch the active workspace to an existing local branch.",
 		parameters: Type.Object({ name: Type.String({ minLength: 1, maxLength: 200 }) }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(await gitControlSwitchBranch(workspaceIdAt(ctx.cwd), params.name));
 		},
 	});
@@ -167,6 +180,7 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 		description: "Read one commit's metadata, stats, and patch.",
 		parameters: Type.Object({ sha: Type.String({ minLength: 4, maxLength: 40 }) }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(boundedCommit(await gitControlShowCommit(workspaceIdAt(ctx.cwd), params.sha)));
 		},
 	});

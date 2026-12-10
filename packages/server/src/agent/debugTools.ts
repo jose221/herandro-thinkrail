@@ -23,6 +23,7 @@ import {
 	stepOverDebugSession,
 	stopDebugSession,
 } from "../debug";
+import { publishToolReveal } from "./toolReveal";
 import { workspaceIdAt } from "./workspaceTools";
 
 const EmptySchema = Type.Object({});
@@ -136,6 +137,7 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		parameters: LaunchSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
 			if (params.configIds && params.configIds.length > 0) {
 				const sessions = await Promise.all(
 					params.configIds.map((configId) =>
@@ -163,6 +165,7 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		parameters: LaunchSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
 			if (params.configIds && params.configIds.length > 0) {
 				const sessions = await Promise.all(
 					params.configIds.map((configId) =>
@@ -188,7 +191,9 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		description: "Stop a running/debugging session (or all live sessions with stopAll=true).",
 		parameters: StopSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			await stopDebugSession(workspaceIdAt(ctx.cwd), params.sessionId, params.stopAll === true);
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
+			await stopDebugSession(workspaceId, params.sessionId, params.stopAll === true);
 			return jsonResult({ stopped: true, stopAll: params.stopAll === true });
 		},
 	});
@@ -199,7 +204,9 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		description: "Restart the active or specified debug/run session.",
 		parameters: SessionIdSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			return jsonResult(await restartDebugSession(workspaceIdAt(ctx.cwd), params.sessionId));
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
+			return jsonResult(await restartDebugSession(workspaceId, params.sessionId));
 		},
 	});
 
@@ -236,6 +243,7 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 					? existing.map((item, i) => (i === idx ? nextEntry : item))
 					: [...existing, nextEntry];
 			const updated = await setDebugBreakpoints(workspaceId, nextList);
+			publishToolReveal({ tool: "debug", workspaceId });
 			return jsonResult(updated);
 		},
 	});
@@ -257,7 +265,9 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 					? { ...bp, enabled: params.enabled }
 					: bp,
 			);
-			return jsonResult(await setDebugBreakpoints(workspaceId, nextList));
+			const updated = await setDebugBreakpoints(workspaceId, nextList);
+			publishToolReveal({ tool: "debug", workspaceId });
+			return jsonResult(updated);
 		},
 	});
 
@@ -268,6 +278,7 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		parameters: RemoveBreakpointSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
 			if (params.clearAll) {
 				return jsonResult(await setDebugBreakpoints(workspaceId, []));
 			}
@@ -290,7 +301,9 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		description: "Resume execution of a paused debug session.",
 		parameters: SessionIdSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			await continueDebugSession(workspaceIdAt(ctx.cwd), params.sessionId);
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
+			await continueDebugSession(workspaceId, params.sessionId);
 			return jsonResult({ continued: true });
 		},
 	});
@@ -301,7 +314,9 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		description: "Pause a running debug session.",
 		parameters: SessionIdSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			await pauseDebugSession(workspaceIdAt(ctx.cwd), params.sessionId);
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
+			await pauseDebugSession(workspaceId, params.sessionId);
 			return jsonResult({ paused: true });
 		},
 	});
@@ -313,6 +328,7 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		parameters: StepSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "debug", workspaceId });
 			if (params.direction === "over") {
 				await stepOverDebugSession(workspaceId, params.sessionId);
 			} else if (params.direction === "into") {

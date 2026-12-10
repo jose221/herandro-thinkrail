@@ -56,6 +56,7 @@ import {
 	recordLoadedExtensions,
 	setDisabledPackagesResolver,
 } from "./packages";
+import { thinkrailToolsExtension } from "./thinkrailTools";
 
 export { disabledPackages, setDisabledPackagesResolver };
 
@@ -614,6 +615,7 @@ export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	httpRequestToolsExtension,
 	memoryToolsExtension,
 	gitControlToolsExtension,
+	thinkrailToolsExtension,
 	setTitleExtension,
 	continueInWorkspaceExtension,
 	workspaceToolsExtension,

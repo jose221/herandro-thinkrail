@@ -7,6 +7,7 @@ import {
 	listSavedHttpRequests,
 	saveHttpRequest,
 } from "../httpRequests";
+import { publishToolReveal } from "./toolReveal";
 import { workspaceIdAt } from "./workspaceTools";
 
 const HeaderMap = Type.Record(Type.String({ maxLength: 256 }), Type.String({ maxLength: 8_192 }));
@@ -56,7 +57,9 @@ export function httpRequestToolsExtension(pi: ExtensionAPI): void {
 			"Send an HTTP request through ThinkRail's request client and record it in the workspace history. Use it to verify APIs, local services, and error responses.",
 		parameters: RequestSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "requests", workspaceId: workspaceIdAt(ctx.cwd) });
 			const workspaceId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "requests", workspaceId });
 			return json(
 				boundedBody(await executeHttpRequest({ workspaceId, request: params, source: "agent" })),
 			);
@@ -68,6 +71,7 @@ export function httpRequestToolsExtension(pi: ExtensionAPI): void {
 		description: "List recent user and agent HTTP requests for the active workspace.",
 		parameters: Type.Object({ limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })) }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "requests", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(listHttpHistory(workspaceIdAt(ctx.cwd), params.limit ?? 20));
 		},
 	});
@@ -78,6 +82,7 @@ export function httpRequestToolsExtension(pi: ExtensionAPI): void {
 			"Read one saved HTTP history entry, including request and response headers and bodies.",
 		parameters: Type.Object({ id: Type.String({ minLength: 1, maxLength: 256 }) }),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "requests", workspaceId: workspaceIdAt(ctx.cwd) });
 			const detail = getHttpHistory(workspaceIdAt(ctx.cwd), params.id);
 			return json({
 				...detail,
@@ -99,6 +104,7 @@ export function httpRequestToolsExtension(pi: ExtensionAPI): void {
 		description: "List the workspace's saved HTTP requests and collections.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "requests", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(listSavedHttpRequests(workspaceIdAt(ctx.cwd)));
 		},
 	});
@@ -114,6 +120,7 @@ export function httpRequestToolsExtension(pi: ExtensionAPI): void {
 			request: RequestSchema,
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			publishToolReveal({ tool: "requests", workspaceId: workspaceIdAt(ctx.cwd) });
 			return json(
 				saveHttpRequest({
 					workspaceId: workspaceIdAt(ctx.cwd),

@@ -1126,6 +1126,13 @@ projects ACP sessions into Pi state.
     § Kind detection) and returns `{ installed: "package" | "extension", … }`. The pi runtime build forces
     jiti's transform through the shared `withForcedJitiTransform`, serialized with installed-extension
     loads because the env is process-wide.
+    **Panels on demand.** Host tools publish `ToolRevealPush` (`tool.reveal`) so the person sees
+    what the agent is working with: the browser and emulator tools reveal their panels when they act,
+    every `git_control_*`, `debug_*`, `http_request_*` and `system_memory_*` call reveals its panel, and
+    `thinkrail_open_tool` reveals any `LayoutToolId`. `thinkrail_open_file` carries a workspace-relative
+    path plus line/column and makes the client open that tab at the position. `thinkrail_usage` reports
+    the model, context-window usage and the summed tokens/cost of the session, optionally revealing the
+    Context tool. The bundled `debug-and-run` and `thinkrail-panels` skills teach these flows.
     **Registry extensions** follow the same shape, keyed by extension name instead of workspace. A
     host-injected `setDisabledExtensionsResolver(() => ReadonlySet<string>)` (global — no `agent` →
     settings edge; a throwing resolver means nothing disabled) is read by `buildResourceLoader` at **every

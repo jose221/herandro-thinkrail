@@ -792,6 +792,9 @@ components. The **Skills-reload badge** rides the same tick without a separate s
   dimension, and neither identity may outlive the content it describes. The transient
   A **`reveal-tool` `LayoutIntent`** is the arrangement-agnostic request to reveal/focus a singleton
   side tool; the shell layout integration consumes it and resolves the tool's current saved location.
+  A host `tool.reveal` push (`applyToolReveal`) becomes one of these intents for any `LayoutToolId`;
+  when the push carries a `file` it first opens that workspace file at its line/column through
+  `openFileAtLine` (keep intent), so an agent can point at code and show the panel in one call.
   **`changesRequest`** and **`specRequest`** (with an optional `line` to open the spec at) add an
   optional path/item target to that reveal and carry a
   browser-local request-time center destination without exposing layout concerns to feature views. Async
