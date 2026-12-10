@@ -250,30 +250,30 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 							</p>
 						) : null}
 
-						<div className="grid min-w-0 grid-cols-2 gap-8 lg:grid-cols-4">
-							<div className="rounded-sm border border-border-default p-8">
-								<p className="text-text-muted tr-text-metadata">{t("memory.hostRss")}</p>
+						<div className="grid min-w-0 grid-cols-2 gap-x-16 gap-y-8 lg:grid-cols-4">
+							<div className="flex min-w-0 flex-col gap-2">
+								<p className="tr-text-eyebrow text-text-muted">{t("memory.hostRss")}</p>
 								<p className="tr-title-compact text-text-default">{mb(snapshot.host.rssBytes)}</p>
 							</div>
-							<div className="rounded-sm border border-border-default p-8">
-								<p className="text-text-muted tr-text-metadata">{t("memory.workspaceRss")}</p>
+							<div className="flex min-w-0 flex-col gap-2">
+								<p className="tr-text-eyebrow text-text-muted">{t("memory.workspaceRss")}</p>
 								<p className="tr-title-compact text-text-default">{mb(total)}</p>
 							</div>
-							<div className="rounded-sm border border-border-default p-8">
-								<p className="text-text-muted tr-text-metadata">{t("memory.processCount")}</p>
+							<div className="flex min-w-0 flex-col gap-2">
+								<p className="tr-text-eyebrow text-text-muted">{t("memory.processCount")}</p>
 								<p className="tr-title-compact text-text-default">{snapshot.processes.length}</p>
 							</div>
-							<div className="rounded-sm border border-border-default p-8">
-								<p className="text-text-muted tr-text-metadata">{t("memory.systemMemory")}</p>
+							<div className="flex min-w-0 flex-col gap-2">
+								<p className="tr-text-eyebrow text-text-muted">{t("memory.systemMemory")}</p>
 								<p className="tr-title-compact text-text-default">
 									{mb(snapshot.host.usedBytes)} / {mb(snapshot.host.totalBytes)}
 								</p>
 							</div>
 						</div>
 
-						<section className="min-w-0 rounded-sm border border-border-default p-8">
-							<div className="mb-4 flex items-center gap-8">
-								<h3 className="min-w-0 flex-1 tr-title-compact text-text-default">
+						<section className="flex min-w-0 flex-col gap-4">
+							<div className="flex items-center gap-8">
+								<h3 className="min-w-0 flex-1 tr-text-eyebrow text-text-muted">
 									{t("memory.chartTitle")}
 								</h3>
 								<span className="flex items-center gap-2 text-text-subtle tr-text-metadata">
@@ -308,11 +308,11 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 						</section>
 
 						<section className="flex min-w-0 flex-col gap-8">
-							<h3 className="tr-title-compact text-text-default">{t("memory.processes")}</h3>
-							<div className="min-w-0 overflow-x-auto rounded-sm border border-border-default">
+							<h3 className="tr-text-eyebrow text-text-muted">{t("memory.processes")}</h3>
+							<div className="min-w-0 overflow-x-auto">
 								<table className="w-full min-w-[36rem] border-collapse">
 									<thead>
-										<tr className="border-border-default border-b text-left text-text-muted tr-text-metadata">
+										<tr className="border-border-muted border-b text-left text-text-muted tr-text-metadata">
 											<th className="px-8 py-4 tr-text-eyebrow">{t("memory.process")}</th>
 											<th className="px-8 py-4 tr-text-eyebrow">{t("memory.pid")}</th>
 											<th className="px-8 py-4 tr-text-eyebrow">{t("memory.kindLabel")}</th>
@@ -324,10 +324,7 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 									</thead>
 									<tbody>
 										{snapshot.processes.slice(0, SYSTEM_MONITOR_LIMITS.processes).map((entry) => (
-											<tr
-												key={entry.pid}
-												className="border-border-default border-b last:border-b-0"
-											>
+											<tr key={entry.pid} className="border-border-muted border-b last:border-b-0">
 												<td className="max-w-[16rem] truncate px-8 py-4 tr-text-metadata text-text-default">
 													{entry.name}
 												</td>
@@ -361,9 +358,9 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 							</div>
 						</section>
 
-						<section className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default p-8">
+						<section className="flex min-w-0 flex-col gap-6">
 							<div className="flex min-w-0 flex-wrap items-center gap-8">
-								<h3 className="min-w-0 flex-1 tr-title-compact text-text-default">
+								<h3 className="min-w-0 flex-1 tr-text-eyebrow text-text-muted">
 									{t("memory.checkpoints")}
 								</h3>
 								<span className="text-text-subtle tr-text-metadata">
@@ -409,7 +406,7 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 										return (
 											<li
 												key={checkpoint.id}
-												className="flex min-w-0 items-center gap-8 border-border-default border-b py-4 last:border-b-0"
+												className="flex min-w-0 items-center gap-8 border-border-muted border-b py-4 last:border-b-0"
 											>
 												<span className="min-w-0 flex-1 truncate text-text-default tr-text-metadata">
 													{checkpoint.tag}

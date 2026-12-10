@@ -1004,55 +1004,51 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								view === "changes" ? "flex-1 @xl:flex-none" : "max-h-[45%] border-b",
 							)}
 						>
-							<div className="flex shrink-0 items-center gap-4 overflow-x-auto border-border-default border-b bg-container-header-bg px-8 py-4">
+							<div className="flex shrink-0 items-center gap-2 overflow-x-auto px-8 pb-4">
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "history"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
 										view === "history"
-											? "border-border-default bg-control-bg text-text-default"
-											: "border-transparent text-text-muted hover:text-text-default",
+											? "bg-control-bg-selected text-text-default"
+											: "text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("history")}
 								>
 									<span>{t("git.history")}</span>
-									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
-										{log.length}
-									</span>
+									<span className="tabular-nums text-text-subtle">{log.length}</span>
 								</button>
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "changes"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
 										view === "changes"
-											? "border-border-default bg-control-bg text-text-default"
-											: "border-transparent text-text-muted hover:text-text-default",
+											? "bg-control-bg-selected text-text-default"
+											: "text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("changes")}
 								>
 									<span>{t("git.changes")}</span>
-									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
-										{status.files.length}
-									</span>
+									<span className="tabular-nums text-text-subtle">{status.files.length}</span>
 								</button>
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "worktrees"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
 										view === "worktrees"
-											? "border-border-default bg-control-bg text-text-default"
-											: "border-transparent text-text-muted hover:text-text-default",
+											? "bg-control-bg-selected text-text-default"
+											: "text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("worktrees")}
 								>
 									<span>{t("git.worktrees")}</span>
-									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
+									<span className="tabular-nums text-text-subtle">
 										{branches.worktrees?.length ?? 0}
 									</span>
 								</button>
@@ -1061,17 +1057,15 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									role="tab"
 									aria-selected={view === "stash"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
 										view === "stash"
-											? "border-border-default bg-control-bg text-text-default"
-											: "border-transparent text-text-muted hover:text-text-default",
+											? "bg-control-bg-selected text-text-default"
+											: "text-text-muted hover:text-text-default",
 									)}
 									onClick={() => setView("stash")}
 								>
 									<span>{t("git.stash")}</span>
-									<span className="rounded-full bg-container-content-bg px-6 py-2 tabular-nums text-text-subtle">
-										{stashes.length}
-									</span>
+									<span className="tabular-nums text-text-subtle">{stashes.length}</span>
 								</button>
 							</div>
 
@@ -1312,7 +1306,10 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 										</div>
 
 										<textarea
-											className={cn(INPUT_CLASS, "min-h-[4.5rem] w-full py-6")}
+											className={cn(
+												INPUT_CLASS,
+												"min-h-[4.5rem] w-full border-transparent bg-control-bg py-6",
+											)}
 											value={commitMessage}
 											onChange={(event) => setCommitMessage(event.currentTarget.value)}
 											placeholder={t("git.commitPlaceholder")}

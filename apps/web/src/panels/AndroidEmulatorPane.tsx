@@ -1048,10 +1048,8 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						data-testid="android-emulator-status"
 						role="status"
 						className={cn(
-							"inline-flex shrink-0 items-center gap-6 rounded-full border px-8 py-2 tr-text-metadata",
-							status?.available && running
-								? "border-feedback-success bg-feedback-success-subtle text-feedback-success"
-								: "border-border-default bg-container-sidebar-bg text-text-muted",
+							"inline-flex shrink-0 items-center gap-6 tr-text-metadata",
+							status?.available && running ? "text-feedback-success" : "text-text-muted",
 						)}
 					>
 						<span
@@ -1070,7 +1068,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 					{running && liveIdleRemainingMs !== undefined ? (
 						<span
 							data-testid="android-emulator-idle-timer"
-							className="inline-flex shrink-0 items-center gap-4 rounded-full border border-border-default bg-container-sidebar-bg px-8 py-2 tabular-nums text-text-subtle tr-text-metadata"
+							className="inline-flex shrink-0 items-center gap-4 tabular-nums text-text-subtle tr-text-metadata"
 						>
 							<RiTimeLine className="size-12" aria-hidden="true" />
 							{t("androidEmulator.idleRemaining", {
@@ -1081,7 +1079,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 					{running && (status?.cpuPercent !== undefined || status?.memoryBytes !== undefined) ? (
 						<span
 							data-testid="android-emulator-resources"
-							className="hidden shrink-0 items-center rounded-full border border-border-default bg-container-sidebar-bg px-8 py-2 text-text-subtle tr-text-metadata sm:inline-flex"
+							className="hidden shrink-0 items-center text-text-subtle tr-text-metadata sm:inline-flex"
 						>
 							{t("androidEmulator.resources", {
 								cpu: status.cpuPercent === undefined ? "—" : status.cpuPercent.toFixed(1),
@@ -1116,10 +1114,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 
 			<div className="min-h-0 min-w-0 flex-1 overflow-auto p-12">
 				<div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-12">
-					<section
-						className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-container-sidebar-bg p-12"
-						aria-label={t("androidEmulator.title")}
-					>
+					<section className="flex min-w-0 flex-col gap-8" aria-label={t("androidEmulator.title")}>
 						<div className="flex min-w-0 flex-col gap-8 sm:flex-row sm:items-end">
 							<label className="flex min-w-0 flex-1 flex-col gap-4">
 								<span className="text-text-muted tr-text-metadata">{t("androidEmulator.avd")}</span>
@@ -1186,18 +1181,16 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 					{supported && requestFailed ? (
 						<p
 							role="alert"
-							className="rounded-sm border border-feedback-error bg-feedback-error-subtle px-12 py-8 text-feedback-error tr-text-metadata"
+							className="rounded-sm bg-feedback-error-subtle px-12 py-8 text-feedback-error tr-text-metadata"
 						>
 							{t("androidEmulator.requestFailed")}
 						</p>
 					) : null}
 
-					<section className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-container-sidebar-bg p-12">
+					<section className="flex min-w-0 flex-col gap-8 border-border-muted border-t pt-12">
 						<div className="flex flex-wrap items-center justify-between gap-8">
 							<div className="flex min-w-0 items-center gap-8">
-								<h3 className="tr-title-compact text-text-default">
-									{t("androidEmulator.screen")}
-								</h3>
+								<h3 className="tr-text-eyebrow text-text-muted">{t("androidEmulator.screen")}</h3>
 								{running && liveStreamActive ? (
 									<span className="inline-flex items-center gap-4 rounded-full bg-feedback-success-subtle px-8 py-2 text-feedback-success tr-text-metadata">
 										<span className="size-6 rounded-full bg-feedback-success" aria-hidden="true" />
@@ -1350,7 +1343,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								onSend={sendAnnotatedScreen}
 							/>
 						) : (
-							<div className="flex min-w-0 justify-center overflow-hidden rounded-md border border-border-default bg-container-terminal-bg p-12">
+							<div className="flex min-w-0 justify-center overflow-hidden rounded-md bg-container-terminal-bg p-12">
 								{screen && running ? (
 									<button
 										ref={screenButtonRef}
@@ -1453,10 +1446,10 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						)}
 					</section>
 
-					<section className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-container-sidebar-bg p-12">
+					<section className="flex min-w-0 flex-col gap-8 border-border-muted border-t pt-12">
 						<form onSubmit={submitInstall} className="flex min-w-0 flex-col gap-6">
 							<div className="flex flex-wrap items-baseline justify-between gap-4">
-								<h3 className="tr-title-compact text-text-default">
+								<h3 className="tr-text-eyebrow text-text-muted">
 									{t("androidEmulator.installTitle")}
 								</h3>
 								<span className="text-text-subtle tr-text-metadata">
@@ -1484,7 +1477,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 					</section>
 
 					{supported && detailsRows.length > 0 ? (
-						<details className="rounded-md border border-border-default bg-container-sidebar-bg p-12">
+						<details className="border-border-muted border-t pt-8">
 							<summary className="cursor-pointer select-none tr-title-compact text-text-default">
 								{t("androidEmulator.details")}
 							</summary>
@@ -1499,7 +1492,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						</details>
 					) : null}
 
-					<details className="rounded-md border border-border-default bg-container-sidebar-bg p-12">
+					<details className="border-border-muted border-t pt-8">
 						<summary className="cursor-pointer select-none tr-text-metadata text-text-muted hover:text-text-default">
 							{t("androidEmulator.advancedCoordinates")}
 						</summary>

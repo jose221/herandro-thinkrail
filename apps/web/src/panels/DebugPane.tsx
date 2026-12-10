@@ -360,12 +360,10 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 				aria-label={t("debug.title")}
 				className="flex h-panel-header-row shrink-0 items-center justify-between gap-8 border-border-default border-b bg-container-header-bg px-12"
 			>
-				<div className="flex min-w-0 items-center gap-8">
-					<span className="inline-flex min-w-0 items-center gap-6 rounded-sm border border-border-default bg-container-content-bg px-8 py-2">
-						<span className={cn("size-8 shrink-0 rounded-full", STATUS_DOT[status])} />
-						<span className="truncate tr-text-ui text-text-default">
-							{session?.configName ?? t("debug.title")}
-						</span>
+				<div className="flex min-w-0 items-center gap-6">
+					<span className={cn("size-8 shrink-0 rounded-full", STATUS_DOT[status])} />
+					<span className="min-w-0 truncate tr-text-ui text-text-default">
+						{session?.configName ?? t("debug.title")}
 					</span>
 					<span className="shrink-0 tr-text-metadata text-text-muted">
 						{isPaused && session?.pausedFrame?.path
@@ -488,7 +486,7 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 			{debugState.sessions.length > 0 ? (
 				<div
 					data-testid="debug-sessions-strip"
-					className="flex shrink-0 items-center gap-6 overflow-x-auto border-border-default border-b bg-container-sidebar-bg px-12 py-6"
+					className="flex shrink-0 items-center gap-2 overflow-x-auto px-12 py-4"
 				>
 					{debugState.sessions.map((item) => {
 						const selected = item.sessionId === activeSessionId;
@@ -498,10 +496,10 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 							<div
 								key={item.sessionId}
 								className={cn(
-									"flex shrink-0 items-center gap-6 rounded-sm border px-8 py-4 tr-text-metadata transition-colors",
+									"flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
 									selected
-										? "border-border-default bg-container-elevated-bg text-text-default"
-										: "border-transparent bg-container-content-bg text-text-muted hover:bg-control-bg-hovered hover:text-text-default",
+										? "bg-control-bg-selected text-text-default"
+										: "text-text-muted hover:bg-control-bg-hovered hover:text-text-default",
 								)}
 							>
 								<button
@@ -513,9 +511,7 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 								>
 									<span className={cn("size-6 shrink-0 rounded-full", STATUS_DOT[item.status])} />
 									<span className="max-w-[12rem] truncate">{item.configName}</span>
-									<span className="rounded-sm bg-container-sidebar-bg px-4 py-2 uppercase text-text-subtle">
-										{item.adapterType}
-									</span>
+									<span className="uppercase text-text-subtle">{item.adapterType}</span>
 								</button>
 								<button
 									type="button"
@@ -547,20 +543,17 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 					collapsedSize={0}
 					className="min-w-0"
 				>
-					<aside
-						data-testid="debug-breakpoints-sidebar"
-						className="flex h-full min-w-0 flex-col bg-container-sidebar-bg"
-					>
+					<aside data-testid="debug-breakpoints-sidebar" className="flex h-full min-w-0 flex-col">
 						{isPaused || frames.length > 0 ? (
 							<ResizablePanelGroup direction="vertical" className="min-h-0 flex-1">
 								<ResizablePanel defaultSize={55} minSize={20}>
 									<div className="flex h-full min-h-0 flex-col">
-										<div className="flex shrink-0 items-center justify-between gap-4 border-border-default border-b px-12 py-6">
-											<div className="flex min-w-0 items-center gap-6">
-												<span className="truncate tr-text-metadata text-text-default">
+										<div className="flex shrink-0 items-center justify-between gap-4 px-12 pt-8 pb-4">
+											<div className="flex min-w-0 items-baseline gap-6">
+												<span className="truncate tr-text-eyebrow text-text-muted">
 													{t("debug.breakpoints")}
 												</span>
-												<span className="shrink-0 rounded-sm bg-container-content-bg px-4 py-2 tabular-nums tr-text-metadata text-text-subtle">
+												<span className="shrink-0 tabular-nums tr-text-metadata text-text-subtle">
 													{debugState.breakpoints.length}
 												</span>
 											</div>
@@ -578,15 +571,15 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 
 										<div className="min-h-0 flex-1 overflow-y-auto p-8">
 											{debugState.breakpoints.length === 0 ? (
-												<div className="flex h-full items-center justify-center p-8 text-center tr-text-metadata text-text-subtle">
+												<p className="px-4 py-8 tr-text-metadata text-text-subtle">
 													{t("debug.noBreakpoints")}
-												</div>
+												</p>
 											) : (
 												<ul className="flex flex-col gap-4">
 													{debugState.breakpoints.map((bp) => (
 														<li
 															key={bp.id}
-															className="group flex min-w-0 items-center gap-6 rounded-sm border border-transparent px-6 py-4 hover:border-border-default hover:bg-control-bg-hovered"
+															className="group flex min-w-0 items-center gap-6 rounded-sm px-8 py-2 hover:bg-control-bg-hovered"
 														>
 															<input
 																type="checkbox"
@@ -616,7 +609,7 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 															>
 																<FileTypeIcon path={bp.path} className="size-12 shrink-0" />
 																<span className="min-w-0 flex-1 truncate">{fileName(bp.path)}</span>
-																<span className="shrink-0 rounded-sm bg-container-content-bg px-4 py-2 tabular-nums text-text-subtle">
+																<span className="shrink-0 tabular-nums text-text-subtle">
 																	:{bp.line}
 																</span>
 															</button>
@@ -642,7 +635,7 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 								<ResizableHandle />
 								<ResizablePanel defaultSize={45} minSize={20}>
 									<div className="flex h-full min-h-0 flex-col">
-										<div className="shrink-0 border-border-default border-b px-12 py-6 tr-text-metadata text-text-default">
+										<div className="shrink-0 px-12 pt-8 pb-4 tr-text-eyebrow text-text-muted">
 											{t("debug.callStack")}
 										</div>
 										<div className="min-h-0 flex-1 overflow-y-auto p-8">
@@ -681,12 +674,12 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 							</ResizablePanelGroup>
 						) : (
 							<>
-								<div className="flex shrink-0 items-center justify-between gap-4 border-border-default border-b px-12 py-6">
-									<div className="flex min-w-0 items-center gap-6">
-										<span className="truncate tr-text-metadata text-text-default">
+								<div className="flex shrink-0 items-center justify-between gap-4 px-12 pt-8 pb-4">
+									<div className="flex min-w-0 items-baseline gap-6">
+										<span className="truncate tr-text-eyebrow text-text-muted">
 											{t("debug.breakpoints")}
 										</span>
-										<span className="shrink-0 rounded-sm bg-container-content-bg px-4 py-2 tabular-nums tr-text-metadata text-text-subtle">
+										<span className="shrink-0 tabular-nums tr-text-metadata text-text-subtle">
 											{debugState.breakpoints.length}
 										</span>
 									</div>
@@ -704,15 +697,15 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 
 								<div className="min-h-0 flex-1 overflow-y-auto p-8">
 									{debugState.breakpoints.length === 0 ? (
-										<div className="flex h-full items-center justify-center p-8 text-center tr-text-metadata text-text-subtle">
+										<p className="px-4 py-8 tr-text-metadata text-text-subtle">
 											{t("debug.noBreakpoints")}
-										</div>
+										</p>
 									) : (
 										<ul className="flex flex-col gap-4">
 											{debugState.breakpoints.map((bp) => (
 												<li
 													key={bp.id}
-													className="group flex min-w-0 items-center gap-6 rounded-sm border border-transparent px-6 py-4 hover:border-border-default hover:bg-control-bg-hovered"
+													className="group flex min-w-0 items-center gap-6 rounded-sm px-8 py-2 hover:bg-control-bg-hovered"
 												>
 													<input
 														type="checkbox"
@@ -735,7 +728,7 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 													>
 														<FileTypeIcon path={bp.path} className="size-12 shrink-0" />
 														<span className="min-w-0 flex-1 truncate">{fileName(bp.path)}</span>
-														<span className="shrink-0 rounded-sm bg-container-content-bg px-4 py-2 tabular-nums text-text-subtle">
+														<span className="shrink-0 tabular-nums text-text-subtle">
 															:{bp.line}
 														</span>
 													</button>
@@ -764,19 +757,29 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 				<ResizableHandle data-testid="debug-breakpoints-resize" />
 
 				<ResizablePanel defaultSize={62} minSize={30} className="min-w-0">
-					<div className="flex h-full min-w-0 flex-col bg-container-content-bg">
+					<div className="flex h-full min-w-0 flex-col">
 						{!showSessionView ? (
-							<div className="flex h-full flex-col items-center justify-center gap-8 p-16">
-								<Button
-									variant="primary"
-									size="s"
-									iconLeft={RiAddLine}
-									data-testid="debug-new-session"
-									onClick={() => void launchWorkspaceRunOrDebug(workspaceId, "debug")}
-								>
-									{t("debug.newSession")}
-								</Button>
-								<div className="flex flex-col items-center gap-4">
+							<div className="flex h-full flex-col items-center justify-center gap-12 p-16">
+								<div className="flex flex-wrap items-center justify-center gap-4">
+									<Button
+										variant="primary"
+										size="s"
+										iconLeft={RiAddLine}
+										data-testid="debug-new-session"
+										onClick={() => void launchWorkspaceRunOrDebug(workspaceId, "debug")}
+									>
+										{t("debug.newSession")}
+									</Button>
+									<Button
+										variant="ghost"
+										size="s"
+										iconLeft={RiPlayLine}
+										onClick={() => void launchWorkspaceRunOrDebug(workspaceId, "run")}
+									>
+										{t("debug.run")}
+									</Button>
+								</div>
+								<div className="flex flex-wrap items-center justify-center gap-4">
 									<Button
 										variant="ghost"
 										size="s"
@@ -795,21 +798,13 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 									>
 										{t("debug.editConfigs")}
 									</Button>
-									<Button
-										variant="ghost"
-										size="s"
-										iconLeft={RiPlayLine}
-										onClick={() => void launchWorkspaceRunOrDebug(workspaceId, "run")}
-									>
-										{t("debug.run")}
-									</Button>
 								</div>
 								{debugState.adapters.length > 0 ? (
-									<div className="mt-8 flex flex-col items-center gap-6">
-										<span className="tr-text-metadata text-text-subtle">
+									<div className="flex max-w-xl flex-col items-center gap-4">
+										<span className="tr-text-eyebrow text-text-subtle">
 											{t("debug.adaptersTitle")}
 										</span>
-										<div className="flex max-w-lg flex-wrap items-center justify-center gap-4">
+										<div className="flex flex-wrap items-center justify-center gap-x-12 gap-y-2">
 											{[...debugState.adapters]
 												.filter((a) => a.type !== "dap" && a.type !== "shell")
 												.sort((a, b) => Number(b.available) - Number(a.available))
@@ -818,10 +813,8 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 														key={adapter.type}
 														title={adapter.binaryPath ?? adapter.installHint}
 														className={cn(
-															"inline-flex items-center gap-4 rounded-sm border px-6 py-2 tr-text-metadata",
-															adapter.available
-																? "border-border-default bg-control-bg text-text-default"
-																: "border-border-muted text-text-subtle",
+															"inline-flex items-center gap-4 tr-text-metadata",
+															adapter.available ? "text-text-muted" : "text-text-subtle",
 														)}
 													>
 														<span
