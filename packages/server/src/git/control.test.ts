@@ -98,6 +98,28 @@ posix("status, stage, unstage and commit stay in the workspace", async () => {
 	});
 });
 
+posix("a rebase is tracked by its sequencer directory, not a stale REBASE_HEAD", async () => {
+	git(repo, "switch", "-c", "feature");
+	writeFileSync(join(repo, "README.md"), "# feature\n");
+	git(repo, "commit", "-am", "feat: feature");
+	git(repo, "switch", "main");
+	writeFileSync(join(repo, "README.md"), "# main\n");
+	git(repo, "commit", "-am", "feat: main");
+	git(repo, "switch", "feature");
+
+	expect(() => git(repo, "rebase", "main")).toThrow();
+	expect((await gitControlStatus("w1")).inProgress).toBe("rebase");
+	await gitControlAbort("w1");
+	expect((await gitControlStatus("w1")).inProgress).toBeUndefined();
+
+	expect(() => git(repo, "rebase", "main")).toThrow();
+	writeFileSync(join(repo, "README.md"), "# resolved\n");
+	git(repo, "add", "README.md");
+	git(repo, "-c", "core.editor=true", "rebase", "--continue");
+	expect((await gitControlStatus("w1")).inProgress).toBeUndefined();
+	await expect(gitControlAbort("w1")).rejects.toThrow("No operation in progress");
+});
+
 posix("diffs are bounded to the workspace and branches can be created", async () => {
 	writeFileSync(join(repo, "README.md"), "# changed\n");
 	const diff = await gitControlDiff("w1", "README.md");

@@ -66,19 +66,26 @@ function statusOf(staged: string, unstaged: string): GitControlFile["status"] {
 	return "modified";
 }
 
+const IN_PROGRESS_MARKERS: Array<[string, NonNullable<GitControlStatus["inProgress"]>]> = [
+	["MERGE_HEAD", "merge"],
+	["REVERT_HEAD", "revert"],
+	["CHERRY_PICK_HEAD", "cherry-pick"],
+	// Git leaves REBASE_HEAD behind after a rebase is continued to completion; only a sequencer
+	// directory proves that a rebase is actually running.
+	["rebase-merge", "rebase"],
+	["rebase-apply", "rebase"],
+];
+
 async function inProgressState(cwd: string): Promise<GitControlStatus["inProgress"] | undefined> {
-	const checks: Array<[string, NonNullable<GitControlStatus["inProgress"]>]> = [
-		["MERGE_HEAD", "merge"],
-		["REVERT_HEAD", "revert"],
-		["CHERRY_PICK_HEAD", "cherry-pick"],
-		["REBASE_HEAD", "rebase"],
-	];
-	for (const [marker, kind] of checks) {
-		const res = await gitAsync(cwd, ["rev-parse", "--git-path", marker]);
-		if (res.ok) {
-			const markerPath = resolve(cwd, res.out.trim());
-			if (existsSync(markerPath)) return kind;
-		}
+	const result = await gitAsync(cwd, [
+		"rev-parse",
+		...IN_PROGRESS_MARKERS.flatMap(([marker]) => ["--git-path", marker]),
+	]);
+	if (!result.ok) return undefined;
+	const paths = result.out.trim().split("\n");
+	for (const [index, marker] of IN_PROGRESS_MARKERS.entries()) {
+		const markerPath = paths[index];
+		if (markerPath && existsSync(resolve(cwd, markerPath))) return marker[1];
 	}
 	return undefined;
 }

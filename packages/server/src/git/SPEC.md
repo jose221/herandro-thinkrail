@@ -450,6 +450,10 @@ when none exists. Commit never force-pushes and never rewrites history.
 
 ## Get right
 
+- **An in-progress operation is detected by the state git itself checks.** A rebase is proven by its
+  `rebase-merge`/`rebase-apply` sequencer directory, never by `REBASE_HEAD`: git leaves that file behind
+  after a rebase is continued to completion, so reading it stranded the panel on a "rebase in progress"
+  banner whose Abort could only answer `fatal: no rebase in progress`.
 - **A scope is defined once.** Any new read that has to know what "the diff" is goes through
   `resolveDiffRange` — never its own `git diff <base>` line — and any read of the base ref goes through
   `diffBaseRef`, so `diffBase ?? baseBranch` exists in exactly one place in the codebase.
