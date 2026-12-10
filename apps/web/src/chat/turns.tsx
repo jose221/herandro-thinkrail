@@ -56,6 +56,7 @@ import { FileChip } from "./FileChip";
 import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
+import { sanitizeAssistantProtocol } from "./modelProtocol";
 import { ReviewPackageComments } from "./ReviewPackageComments";
 import { parseReviewPackage, reviewFixCommentsToItems, reviewPackageLabel } from "./reviewPackage";
 import { type ChatRow, LARGE_USER_MESSAGE, type TurnDividerData } from "./rows";
@@ -91,6 +92,7 @@ function ChatTurnViewImpl({
 	/** Live-resource deep link for this chat's latest turn divider only. */
 	stillRunning?: StillRunning | undefined;
 }) {
+	const t = useT();
 	switch (row.kind) {
 		case "user":
 			return (
@@ -132,13 +134,14 @@ function ChatTurnViewImpl({
 					delayMs={row.delayMs}
 				/>
 			);
-		case "markdown":
+		case "markdown": {
+			const protocol = sanitizeAssistantProtocol(row.text);
 			return (
 				<MessageWithCopy
 					messageRole="assistant"
 					side="left"
 					copyable={isFinalAnswer}
-					getText={() => row.text}
+					getText={() => protocol.text}
 				>
 					<div
 						className={cn(
@@ -148,13 +151,24 @@ function ChatTurnViewImpl({
 						)}
 					>
 						<AssistantMarkdown
-							text={row.text}
+							text={protocol.text}
 							workspaceRoot={workspaceRoot}
 							onOpenFile={onOpenFile}
 						/>
+						{protocol.leaked ? (
+							<details className="mt-8 min-w-0">
+								<summary className="cursor-pointer select-none tr-text-metadata text-text-subtle hover:text-text-muted">
+									{t("chat.rawProviderOutput")}
+								</summary>
+								<pre className="mt-4 max-h-64 overflow-auto whitespace-pre-wrap rounded-sm bg-control-bg p-8 tr-code-text-small text-text-muted">
+									{row.text}
+								</pre>
+							</details>
+						) : null}
 					</div>
 				</MessageWithCopy>
 			);
+		}
 		case "backgroundCommandCompletion":
 			return <BackgroundCommandResult id={row.id} details={row.details} />;
 		case "subagentCompletion":

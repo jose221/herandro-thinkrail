@@ -614,6 +614,7 @@
 	"chat.queue.remove": "Quitar mensaje en cola: {{text}}",
 	"chat.queue.steering": "Orientación",
 	"chat.queue.steeringHint": "se entrega en el siguiente paso del agente",
+	"chat.rawProviderOutput": "El proveedor devolvió el formato interno del modelo · ver original",
 	"chat.repeatHint.drafting_many": "Ya enviaste esto en {{count}} otras sesiones desde el {{date}}.",
 	"chat.repeatHint.drafting_one": "Ya enviaste esto en {{count}} otra sesión desde el {{date}}.",
 	"chat.repeatHint.drafting_other": "Ya enviaste esto en {{count}} otras sesiones desde el {{date}}.",

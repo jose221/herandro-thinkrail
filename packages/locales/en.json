@@ -675,6 +675,7 @@
 	"chat.queue.remove": "Remove queued message: {{text}}",
 	"chat.queue.steering": "Steering",
 	"chat.queue.steeringHint": "delivers at the agent's next step",
+	"chat.rawProviderOutput": "The provider leaked the model's internal format · show raw",
 	"chat.repeatHint.drafting_one": "You've sent this in {{count}} other session since {{date}}.",
 	"chat.repeatHint.drafting_other": "You've sent this in {{count}} other sessions since {{date}}.",
 	"chat.repeatHint.never": "Don't suggest for this text",
