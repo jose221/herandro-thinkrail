@@ -18,6 +18,7 @@ export {
 	requestUserMcpList,
 	supportsUserMcp,
 	type UserMcpListMethod,
+	watchMcpChatReload,
 	watchMcpWorkspace,
 } from "./mcp";
 export { RequestError, RequestTimeoutError, wsErrorCode } from "./requestError";
