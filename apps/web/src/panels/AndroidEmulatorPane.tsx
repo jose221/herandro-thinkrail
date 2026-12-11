@@ -52,6 +52,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import type { FormEvent } from "react";
@@ -818,6 +819,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 
 	const handleScreenKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
 		if (!running) return;
+		if (isImeComposing(event.nativeEvent)) return;
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		if (event.key === "Enter") {
 			event.preventDefault();
