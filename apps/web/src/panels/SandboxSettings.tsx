@@ -221,7 +221,12 @@ export function SandboxSettings() {
 								<SettingsRow
 									key={environment.id}
 									label={environment.name}
-									description={`${t(MODE_LABELS[environment.mode])} · ${t(STATE_LABELS[environment.state])}`}
+									description={
+										`${t(MODE_LABELS[environment.mode])} · ${t(STATE_LABELS[environment.state])}` +
+										(environment.ingressPort
+											? ` · ${t("settings.sandbox.ingress", { port: environment.ingressPort })}`
+											: "")
+									}
 									testId={`sandbox-environment-${environment.id}`}
 									control={
 										environment.state === "running" ? (

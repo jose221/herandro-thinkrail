@@ -3179,6 +3179,7 @@
 	"settings.sandbox.environments.empty": "Todavía no hay ningún sandbox. Se inicia de forma perezosa cuando un workspace sandboxed ejecuta un comando de shell.",
 	"settings.sandbox.environments.title": "Entornos",
 	"settings.sandbox.hostTooOld": "Este host todavía no soporta sandboxes. Actualiza ThinkRail para configurar uno.",
+	"settings.sandbox.ingress": "Ingress {{port}}",
 	"settings.sandbox.loadFailed": "No se pudo leer el estado del sandbox.",
 	"settings.sandbox.loading": "Leyendo el estado del sandbox…",
 	"settings.sandbox.mode.description": "Elige qué usa un workspace nuevo cuando el proyecto no lo sobrescribe.",

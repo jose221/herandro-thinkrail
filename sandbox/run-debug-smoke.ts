@@ -1,0 +1,111 @@
+#!/usr/bin/env bun
+/**
+ * End-to-end spike: Run & Debug starts a target inside the sandbox and the
+ * host reaches it through the ingress proxy.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+	closeAllDebugSessions,
+	runWorkspaceTarget,
+	saveDebugConfigs,
+	setRunSpawnResolver,
+	stopDebugSession,
+} from "../packages/server/src/debug";
+import { DockerSandboxEngine } from "../packages/server/src/sandbox/engine";
+import { SandboxManager, type SandboxTarget } from "../packages/server/src/sandbox/manager";
+import { sandboxRunSpawn } from "../packages/server/src/sandbox/run";
+import { SandboxStore } from "../packages/server/src/sandbox/store";
+
+const repo = new URL("..", import.meta.url).pathname;
+const tempRoot = join(repo, "sandbox", ".tmp");
+mkdirSync(tempRoot, { recursive: true });
+const root = mkdtempSync(join(tempRoot, "run-"));
+const project = join(root, "project");
+const worktree = join(root, "worktree");
+const data = join(root, "data");
+mkdirSync(project, { recursive: true });
+mkdirSync(data, { recursive: true });
+writeFileSync(join(project, "index.html"), "run debug ingress\n");
+process.env.THINKRAIL_DATA_DIR = data;
+
+function sh(args: string[], cwd = project) {
+	const result = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
+	if (result.exitCode !== 0) throw new Error(`${args.join(" ")}: ${result.stderr.toString()}`);
+}
+
+function assert(condition: boolean, message: string) {
+	if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
+	console.log(`ok: ${message}`);
+}
+
+console.log(`project: ${project}`);
+try {
+	sh(["git", "init", "-q"]);
+	sh(["git", "config", "user.email", "sandbox@test"]);
+	sh(["git", "config", "user.name", "Sandbox Test"]);
+	sh(["git", "add", "index.html"]);
+	sh(["git", "commit", "-qm", "init"]);
+	sh(["git", "worktree", "add", "-b", "run-debug", worktree, "HEAD"]);
+	writeFileSync(
+		join(data, "workspaces.json"),
+		JSON.stringify([
+			{ id: "w1", projectId: "p1", name: "w1", worktreePath: worktree, createdAt: 1 },
+		]),
+	);
+
+	const engine = new DockerSandboxEngine();
+	await engine.remove("tr-sandbox-run-env");
+	const store = new SandboxStore(join(data, "sandbox.json"));
+	store.updateSettings({ enabled: true, defaultMode: "workspace" });
+	const manager = new SandboxManager({
+		engine: new DockerSandboxEngine(),
+		store,
+		id: () => "run-env",
+	});
+	const target: SandboxTarget = {
+		workspaceId: "w1",
+		projectId: "p1",
+		projectName: "run",
+		worktreePath: worktree,
+		projectPath: project,
+		kind: "managed",
+	};
+	setRunSpawnResolver((workspaceId) =>
+		workspaceId === "w1" ? sandboxRunSpawn(manager, target) : null,
+	);
+	saveDebugConfigs("w1", [
+		{
+			id: "http",
+			name: "HTTP",
+			type: "shell",
+			request: "launch",
+			command: "python3 -m http.server 3000 --bind 0.0.0.0",
+		},
+	]);
+	const session = await runWorkspaceTarget("w1", { configId: "http" });
+	assert(
+		session.status === "starting" || session.status === "running",
+		"debug run starts in sandbox",
+	);
+	const status = await manager.status();
+	const environment = status.environments.find((entry) => entry.id === "run-env");
+	if (!environment?.ingressPort) throw new Error("missing ingress port");
+	await new Promise((resolve) => setTimeout(resolve, 1500));
+	const response = await fetch(`http://127.0.0.1:${environment.ingressPort}/`, {
+		headers: { host: `p3000.localhost:${environment.ingressPort}` },
+	});
+	const body = await response.text();
+	assert(
+		response.ok && body.includes("run debug ingress"),
+		"host reaches the debug target through ingress",
+	);
+	await stopDebugSession("w1", session.sessionId);
+	await manager.remove("run-env");
+	console.log("\nALL RUN/DEBUG SMOKE CHECKS PASSED");
+} finally {
+	setRunSpawnResolver(null);
+	await closeAllDebugSessions();
+	await new DockerSandboxEngine().remove("tr-sandbox-run-env").catch(() => {});
+	rmSync(root, { recursive: true, force: true });
+}

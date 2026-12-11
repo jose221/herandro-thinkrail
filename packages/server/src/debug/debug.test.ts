@@ -23,6 +23,7 @@ import {
 	saveDebugConfigs,
 	setDebugBreakpoints,
 	setDebugPublisher,
+	setRunSpawnResolver,
 	stopDebugSession,
 } from "./index";
 
@@ -45,6 +46,7 @@ beforeEach(() => {
 
 afterEach(async () => {
 	setDebugPublisher(null);
+	setRunSpawnResolver(null);
 	await closeAllDebugSessions();
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
@@ -466,4 +468,35 @@ describe("runWorkspaceTarget", () => {
 		const endState = listDebugState("w1");
 		expect(endState.sessions.every((s) => s.status === "stopped")).toBe(true);
 	});
+});
+
+test("a host RunSpawnResolver sends a run target into the sandbox", async () => {
+	const calls: Array<{ cmd: string[]; cwd: string; runEnv: NodeJS.ProcessEnv }> = [];
+	setRunSpawnResolver((workspaceId) =>
+		workspaceId === "w1"
+			? async (cmd, options) => {
+					calls.push({ cmd, cwd: options.cwd, runEnv: options.runEnv });
+					const stdout = new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(Buffer.from("sandbox-run\n"));
+							controller.close();
+						},
+					});
+					return { stdout, exited: Promise.resolve(0), kill: () => {} };
+				}
+			: null,
+	);
+	saveDebugConfigs("w1", [
+		{ id: "sandbox", name: "Sandbox run", type: "shell", request: "launch", command: "echo hi" },
+	]);
+	const result = await runWorkspaceTarget("w1", { configId: "sandbox" });
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	const state = listDebugState("w1");
+	const output = (state.outputBySession[result.sessionId] ?? [])
+		.map((entry) => entry.text)
+		.join("");
+	expect(calls).toHaveLength(1);
+	expect(calls[0]?.cwd).toBe(worktree);
+	expect(calls[0]?.cmd).toEqual(["sh", "-c", "echo hi"]);
+	expect(output).toContain("sandbox-run");
 });

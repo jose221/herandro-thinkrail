@@ -126,33 +126,69 @@ function buildRunCommand(
 	}
 }
 
+export interface RunProcessHandle {
+	stdout?: ReadableStream<Uint8Array>;
+	stderr?: ReadableStream<Uint8Array>;
+	exited: Promise<number>;
+	kill: () => void;
+}
+
+export type RunProcessSpawn = (
+	cmd: string[],
+	options: { cwd: string; env: NodeJS.ProcessEnv; runEnv: NodeJS.ProcessEnv },
+) => Promise<RunProcessHandle>;
+
+async function defaultSpawn(
+	cmd: string[],
+	options: { cwd: string; env: NodeJS.ProcessEnv; runEnv: NodeJS.ProcessEnv },
+): Promise<RunProcessHandle> {
+	const proc = Bun.spawn(cmd, {
+		cwd: options.cwd,
+		stdout: "pipe",
+		stderr: "pipe",
+		env: { ...options.env, ...options.runEnv },
+	});
+	return {
+		stdout: proc.stdout as ReadableStream<Uint8Array>,
+		stderr: proc.stderr as ReadableStream<Uint8Array>,
+		exited: proc.exited,
+		kill: () => proc.kill(),
+	};
+}
+
 export class RunProcessDriver implements DebugDriver {
-	private proc: ReturnType<typeof Bun.spawn> | null = null;
+	private proc: RunProcessHandle | null = null;
 	private stopped = false;
 
 	private readonly worktreeRoot: string;
 	private readonly config: DebugConfiguration;
 	private readonly callbacks: DebugDriverCallbacks;
+	private readonly spawn: RunProcessSpawn;
 
-	constructor(worktreeRoot: string, config: DebugConfiguration, callbacks: DebugDriverCallbacks) {
+	constructor(
+		worktreeRoot: string,
+		config: DebugConfiguration,
+		callbacks: DebugDriverCallbacks,
+		spawn: RunProcessSpawn = defaultSpawn,
+	) {
 		this.worktreeRoot = worktreeRoot;
 		this.config = config;
 		this.callbacks = callbacks;
+		this.spawn = spawn;
 	}
 
 	async start(): Promise<void> {
 		const { cmd, cwd } = buildRunCommand(this.config, this.worktreeRoot);
 		this.callbacks.onOutput("system", `$ ${cmd.join(" ")}\n`);
-		const proc = Bun.spawn(cmd, {
+		const proc = await this.spawn(cmd, {
 			cwd,
-			stdout: "pipe",
-			stderr: "pipe",
-			env: { ...process.env, ...(this.config.env ?? {}) },
+			env: process.env,
+			runEnv: this.config.env ?? {},
 		});
 		this.proc = proc;
 		this.callbacks.onRunning();
-		if (proc.stdout && typeof proc.stdout !== "number") void this.pump(proc.stdout, "stdout");
-		if (proc.stderr && typeof proc.stderr !== "number") void this.pump(proc.stderr, "stderr");
+		if (proc.stdout) void this.pump(proc.stdout, "stdout");
+		if (proc.stderr) void this.pump(proc.stderr, "stderr");
 		void proc.exited.then((code) => {
 			if (!this.stopped) {
 				this.stopped = true;

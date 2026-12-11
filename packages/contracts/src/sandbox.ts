@@ -68,6 +68,8 @@ export interface SandboxEnvironment {
 	network: SandboxNetworkPolicy;
 	createdAt: number;
 	lastUsedAt: number;
+	/** Host loopback port of the per-environment ingress proxy, when running. */
+	ingressPort?: number;
 	lastError?: string;
 }
 

@@ -42,6 +42,8 @@ lazily on first use.
   hosts and HTTPS CONNECT targets against the environment allowlist and resolves destinations before
   connecting, refusing private/link-local addresses. `none` keeps the old isolated network. `full` is a
   direct bridge and is not recommended.
+- **Ingress is a separate proxy.** Each environment gets a `thinkrail-sandbox-ingress` container with one random loopback host port. The browser names the service by container port in the Host header (`p5173.localhost:<port>` or `5173.sandbox.localhost:<port>`), or by the `/p/<port>/` path fallback; the proxy forwards HTTP and WebSocket upgrades to the app container on the environment network. The app itself is only on the internal network, so it cannot bypass ingress or egress.
+- **Run targets use the same sandbox.** `RunProcessSpawn` is injected into the debug module; `mode: "run"` targets execute through `docker exec`, and debug mode fails closed when a sandbox is active because DAP/Inspector needs bidirectional stdio that the engine does not expose yet.
 - **The allowlist defaults to registries and common providers.** `DEFAULT_SANDBOX_ALLOW` covers npm,
   Yarn, GitHub, PyPI, Go, crates.io and Google OAuth. A project can add domains in `sandbox.json`; the
   Settings UI does not edit the list yet. Package installs work through the proxy; `Keycloak` services
@@ -59,7 +61,8 @@ lazily on first use.
 
 - Move the agent's bash/file execution into the container (worker or `BashOperations`) before calling the
   feature a security boundary. This module alone does not sandbox the in-process agent.
-- Add an ingress proxy for host browsers and services; add a Git broker for writable Git.
-- Surface the allowlist and denied requests in Settings instead of editing `sandbox.json`.
+- Add a Git broker for writable Git.
+- Add DAP/Inspector stdio support so debug mode can run inside the sandbox.
+- Surface the allowlist, denied requests and ingress ports in Settings instead of editing `sandbox.json`.
 - Add cgroup/worker process metrics to the Memory monitor.
 - Add the Settings/New Workspace/topbar UI and the RPC methods in `contracts`.

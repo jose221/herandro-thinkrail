@@ -27,7 +27,7 @@ import {
 import { DapDebugDriver } from "./dapClient";
 import { DbgpDebugDriver } from "./dbgpDriver";
 import { InspectorDebugDriver } from "./inspectorDriver";
-import { RunProcessDriver } from "./runDriver";
+import { RunProcessDriver, type RunProcessSpawn } from "./runDriver";
 import type { DebugDriver, DebugEvaluateResult } from "./types";
 
 const MAX_OUTPUT_ENTRIES = 1_000;
@@ -234,18 +234,34 @@ function selectConfig(
 	throw new Error("No debug configuration selected and no runnable target detected.");
 }
 
+export type RunSpawnResolver = (workspaceId: string) => RunProcessSpawn | null;
+
+let resolveRunSpawn: RunSpawnResolver = () => null;
+
+/** Host seam: return a sandbox-backed spawn for a workspace, or null for the host. */
+export function setRunSpawnResolver(fn: RunSpawnResolver | null): void {
+	resolveRunSpawn = fn ?? (() => null);
+}
+
 function createDriver(
+	workspaceId: string,
 	worktreeRoot: string,
 	config: DebugConfiguration,
 	mode: DebugSessionMode,
 	callbacks: ConstructorParameters<typeof DapDebugDriver>[2],
 ): DebugDriver {
+	const runSpawn = resolveRunSpawn(workspaceId);
+	if (mode === "debug" && runSpawn) {
+		throw new Error(
+			"Debugging inside a sandbox is not available yet; use Run or turn the sandbox off.",
+		);
+	}
 	if (
 		mode === "run" ||
 		config.type === "shell" ||
 		(config.command && !config.program && !config.adapterCommand && config.request !== "attach")
 	) {
-		return new RunProcessDriver(worktreeRoot, config, callbacks);
+		return new RunProcessDriver(worktreeRoot, config, callbacks, runSpawn ?? undefined);
 	}
 	if (config.type === "php" && !config.adapterCommand) {
 		return new DbgpDebugDriver(worktreeRoot, config, callbacks);
@@ -309,7 +325,7 @@ async function launchSingleConfig(
 		emit({ workspaceId, sessionId, kind: "snapshot", snapshot: current.snapshot });
 	};
 
-	const driver = createDriver(root, config, mode, {
+	const driver = createDriver(workspaceId, root, config, mode, {
 		onRunning: () => {
 			const current = map.get(sessionId);
 			if (!current) return;

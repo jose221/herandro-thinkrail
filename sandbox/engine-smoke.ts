@@ -71,6 +71,8 @@ try {
 		networkName: "tr-test-net",
 		proxyName: "tr-test-proxy",
 		proxyImage: "thinkrail-sandbox-proxy:1",
+		ingressProxyName: "tr-sandbox-ingress-smoke",
+		ingressImage: "thinkrail-sandbox-ingress:1",
 		allowlist: [],
 	});
 

@@ -11,6 +11,7 @@ export {
 	type SandboxTarget,
 	type SandboxWorkspaceKind,
 } from "./manager";
+export { sandboxRunSpawn } from "./run";
 export {
 	resetSandboxManager,
 	sandboxManager,

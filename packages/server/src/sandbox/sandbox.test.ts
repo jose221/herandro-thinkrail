@@ -33,6 +33,7 @@ class FakeEngine implements SandboxEngine {
 	async create(spec: SandboxContainerSpec) {
 		this.created.push(spec);
 		this.running = true;
+		return { ingressPort: 49152 };
 	}
 	async start(name: string) {
 		this.started.push(name);
@@ -52,6 +53,10 @@ class FakeEngine implements SandboxEngine {
 			state: this.running ? ("running" as const) : ("stopped" as const),
 		};
 	}
+	async ingressPort(): Promise<number | null> {
+		return 49152;
+	}
+
 	async exec(
 		_name: string,
 		command: string,

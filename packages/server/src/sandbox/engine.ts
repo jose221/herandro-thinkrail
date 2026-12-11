@@ -23,6 +23,8 @@ export interface SandboxContainerSpec {
 	networkName: string;
 	proxyName: string;
 	proxyImage: string;
+	ingressProxyName: string;
+	ingressImage: string;
 	allowlist: string[];
 }
 
@@ -37,12 +39,13 @@ export interface SandboxEngine {
 	readonly kind: SandboxEngineKind;
 	status(): Promise<SandboxEngineStatus>;
 	ensureImage(image: string): Promise<void>;
-	create(spec: SandboxContainerSpec): Promise<void>;
+	create(spec: SandboxContainerSpec): Promise<{ ingressPort?: number }>;
 	start(name: string): Promise<void>;
 	stop(name: string): Promise<void>;
 	remove(name: string): Promise<void>;
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
 	usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage>;
+	ingressPort(name: string): Promise<number | null>;
 	exec(
 		name: string,
 		command: string,
@@ -147,46 +150,45 @@ export class DockerSandboxEngine implements SandboxEngine {
 		}
 	}
 
-	async create(spec: SandboxContainerSpec): Promise<void> {
+	async create(spec: SandboxContainerSpec): Promise<{ ingressPort?: number }> {
 		const exists = await command(["docker", "container", "inspect", spec.name]);
 		if (exists.ok) {
-			await this.start(spec.name);
-			return;
+			const ingressPort = await this.start(spec.name).then(() =>
+				this.ingressPort(spec.ingressProxyName),
+			);
+			return ingressPort === null ? {} : { ingressPort };
 		}
 		const mounts = [
 			`type=bind,src=${spec.mountPath},dst=${spec.mountPath}`,
 			`type=bind,src=${spec.gitDir},dst=${spec.gitDir},ro`,
 			`type=volume,src=${spec.homeVolume},dst=/home/sandbox`,
 		];
-		const networkArgs: string[] = [];
-		if (spec.networkMode === "none") {
-			networkArgs.push("--network", "none");
-		} else {
-			const network = await command(["docker", "network", "inspect", spec.networkName]);
-			if (!network.ok) {
-				const created = await command([
-					"docker",
-					"network",
-					"create",
-					"--label",
-					"thinkrail.sandbox=1",
-					spec.networkName,
-				]);
-				if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox network.");
-			}
-			networkArgs.push("--network", spec.networkName);
-			if (spec.networkMode === "allowlist") {
-				await this.ensureProxy(spec);
-				networkArgs.push(
-					"--env",
-					`HTTP_PROXY=http://${spec.proxyName}:8080`,
-					"--env",
-					`HTTPS_PROXY=http://${spec.proxyName}:8080`,
-					"--env",
-					"NO_PROXY=localhost,127.0.0.1",
-				);
-			}
+		const network = await command(["docker", "network", "inspect", spec.networkName]);
+		if (!network.ok) {
+			const created = await command([
+				"docker",
+				"network",
+				"create",
+				"--internal",
+				"--label",
+				"thinkrail.sandbox=1",
+				spec.networkName,
+			]);
+			if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox network.");
 		}
+		const networkArgs: string[] = ["--network", spec.networkName];
+		if (spec.networkMode === "allowlist") {
+			await this.ensureProxy(spec);
+			networkArgs.push(
+				"--env",
+				`HTTP_PROXY=http://${spec.proxyName}:8080`,
+				"--env",
+				`HTTPS_PROXY=http://${spec.proxyName}:8080`,
+				"--env",
+				"NO_PROXY=localhost,127.0.0.1",
+			);
+		}
+		const ingressPort = await this.ensureIngress(spec);
 		const args = [
 			"docker",
 			"run",
@@ -224,6 +226,56 @@ export class DockerSandboxEngine implements SandboxEngine {
 		];
 		const result = await command(args, 60_000);
 		if (!result.ok) throw new Error(result.stderr || "Could not create the sandbox container.");
+		return ingressPort === null ? {} : { ingressPort };
+	}
+
+	private async ensureIngress(spec: SandboxContainerSpec): Promise<number | null> {
+		await command(["docker", "rm", "-f", spec.ingressProxyName], 30_000);
+		const created = await command(
+			[
+				"docker",
+				"run",
+				"-d",
+				"--name",
+				spec.ingressProxyName,
+				"--label",
+				"thinkrail.sandbox=1",
+				"--label",
+				`thinkrail.environment=${spec.environmentId}`,
+				"--network",
+				"bridge",
+				"--user",
+				"1000:1000",
+				"--cap-drop=ALL",
+				"--security-opt",
+				"no-new-privileges",
+				"--read-only",
+				"--tmpfs",
+				"/tmp:rw,noexec,nosuid,size=64m",
+				"--pids-limit",
+				"128",
+				"-p",
+				"127.0.0.1::8080",
+				"--env",
+				`SANDBOX_APP=${spec.name}`,
+				"--env",
+				"SANDBOX_INGRESS_PORT=8080",
+				spec.ingressImage,
+			],
+			60_000,
+		);
+		if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox ingress.");
+		const attached = await command([
+			"docker",
+			"network",
+			"connect",
+			spec.networkName,
+			spec.ingressProxyName,
+		]);
+		if (!attached.ok && !attached.stderr.includes("already exists")) {
+			throw new Error(attached.stderr || "Could not attach the sandbox ingress.");
+		}
+		return this.ingressPort(spec.ingressProxyName);
 	}
 
 	private async ensureProxy(spec: SandboxContainerSpec): Promise<void> {
@@ -276,6 +328,10 @@ export class DockerSandboxEngine implements SandboxEngine {
 		if ((await command(["docker", "container", "inspect", proxy])).ok) {
 			await command(["docker", "start", proxy]);
 		}
+		const ingress = name.replace(/^tr-sandbox-/, "tr-sandbox-ingress-");
+		if ((await command(["docker", "container", "inspect", ingress])).ok) {
+			await command(["docker", "start", ingress]);
+		}
 		const result = await command(["docker", "start", name]);
 		if (!result.ok) throw new Error(result.stderr || `Could not start ${name}.`);
 	}
@@ -286,16 +342,23 @@ export class DockerSandboxEngine implements SandboxEngine {
 		if ((await command(["docker", "container", "inspect", proxy])).ok) {
 			await command(["docker", "stop", "-t", "5", proxy], 30_000);
 		}
+		const ingress = name.replace(/^tr-sandbox-/, "tr-sandbox-ingress-");
+		if ((await command(["docker", "container", "inspect", ingress])).ok) {
+			await command(["docker", "stop", "-t", "5", ingress], 30_000);
+		}
 		if (!result.ok) throw new Error(result.stderr || `Could not stop ${name}.`);
 	}
 
 	async remove(name: string): Promise<void> {
 		const environment = name.replace(/^tr-sandbox-/, "");
 		const proxy = `tr-sandbox-proxy-${environment}`;
+		const ingress = `tr-sandbox-ingress-${environment}`;
 		const network = `tr-sandbox-net-${environment}`;
 		await command(["docker", "rm", "-f", name], 30_000);
 		await command(["docker", "rm", "-f", proxy], 30_000);
+		await command(["docker", "rm", "-f", ingress], 30_000);
 		await command(["docker", "network", "rm", network], 30_000);
+		await command(["docker", "volume", "rm", `tr-sandbox-home-${environment}`], 30_000);
 	}
 
 	async inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }> {
@@ -358,6 +421,18 @@ export class DockerSandboxEngine implements SandboxEngine {
 			if (timer) clearTimeout(timer);
 			options.signal?.removeEventListener("abort", kill);
 		}
+	}
+
+	async ingressPort(name: string): Promise<number | null> {
+		for (let attempt = 0; attempt < 100; attempt += 1) {
+			const result = await command(["docker", "port", name, "8080"]);
+			if (result.ok && result.stdout) {
+				const port = Number(result.stdout.split("\n")[0]?.split(":").at(-1));
+				if (Number.isInteger(port) && port > 0) return port;
+			}
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		return null;
 	}
 
 	async usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {

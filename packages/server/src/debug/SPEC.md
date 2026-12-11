@@ -32,8 +32,11 @@ managing per-workspace breakpoints, and driving live debug sessions over:
   `restartDebugSession`, `continueDebugSession`, `pauseDebugSession`, `stepOverDebugSession`,
   `stepIntoDebugSession`, `stepOutDebugSession`, `getDebugStackTrace`, `getDebugScopes`,
   `getDebugVariables`, `evaluateDebugExpression`, `removeWorkspaceDebugSessions`,
-  `closeAllDebugSessions`, `setDebugPublisher`.
+  `closeAllDebugSessions`, `setDebugPublisher`, `setRunSpawnResolver`.
 - **Allowed deps:** `contracts`, `persistence` (workspace lookup), `fs` (`resolveWorktreeFile`,
   `workspaceRelativePath`, `writeWorktreeFile`), `log`, `@thinkrail/shared/codedError`, Node
   `crypto`/`fs`/`net`/`path`, `Bun.spawn`/`Bun.which`, `WebSocket`.
 - **Forbidden:** `host`, `agent`, sibling tools; no WebSocket client types cross this boundary.
+- **Host seam:** `setRunSpawnResolver(workspaceId)` returns a `RunProcessSpawn` for sandbox-backed
+  run targets or `null` for the host. Run mode uses it; debug mode fails closed while a resolver is
+  active because DAP/Inspector needs bidirectional stdio the sandbox engine does not expose yet.

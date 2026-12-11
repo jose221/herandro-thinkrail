@@ -144,7 +144,7 @@ import {
 } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
 import { setBrowserPublisher, setBrowserRealtimePublishers, stopBrowserEngine } from "../browser";
-import { closeAllDebugSessions, setDebugPublisher } from "../debug";
+import { closeAllDebugSessions, setDebugPublisher, setRunSpawnResolver } from "../debug";
 import {
 	artifactTools,
 	installedExtensions,
@@ -178,7 +178,12 @@ import {
 	setProjectPublisher,
 } from "../projects";
 import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "../reviews";
-import { resetSandboxManager, SandboxBashOperations, sandboxManager } from "../sandbox";
+import {
+	resetSandboxManager,
+	SandboxBashOperations,
+	sandboxManager,
+	sandboxRunSpawn,
+} from "../sandbox";
 import { getConfig, setSettingsPublisher } from "../settings";
 import {
 	createSpeechRelay,
@@ -430,6 +435,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		const mode = sandbox.modeFor(target);
 		if (mode === "off") return null;
 		return new SandboxBashOperations(sandbox, target, mode);
+	});
+	setRunSpawnResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target) return null;
+		const mode = sandbox.modeFor(target);
+		if (mode === "off") return null;
+		return sandboxRunSpawn(sandbox, target);
 	});
 	const {
 		port = 24242,
@@ -1523,6 +1535,7 @@ function restoreSeamDefaults(): void {
 	setPiTrustSeed(null);
 	setSessionProjectResolver(() => null);
 	setSessionBashResolver(null);
+	setRunSpawnResolver(null);
 	resetSandboxManager();
 	setTerminalPublisher(() => "unavailable");
 	setFeedbackPublisher(null);

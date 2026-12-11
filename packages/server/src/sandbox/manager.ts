@@ -31,6 +31,7 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 
 const DEFAULT_IMAGE = "thinkrail/sandbox-base:1";
 const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:1";
+const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:1";
 
 export interface SandboxManagerOptions {
 	engine: SandboxEngine;
@@ -226,6 +227,7 @@ export class SandboxManager {
 			const networkMode =
 				network.mode === "full" ? "full" : network.mode === "allowlist" ? "allowlist" : "none";
 			if (networkMode === "allowlist") await this.engine.ensureImage(DEFAULT_PROXY_IMAGE);
+			await this.engine.ensureImage(DEFAULT_INGRESS_IMAGE);
 			const spec: SandboxContainerSpec = {
 				name: containerName(environment.id),
 				image: environment.image,
@@ -241,10 +243,16 @@ export class SandboxManager {
 				networkName: `tr-sandbox-net-${environment.id}`,
 				proxyName: `tr-sandbox-proxy-${environment.id}`,
 				proxyImage: DEFAULT_PROXY_IMAGE,
+				ingressProxyName: `tr-sandbox-ingress-${environment.id}`,
+				ingressImage: DEFAULT_INGRESS_IMAGE,
 				allowlist: network.allow.length > 0 ? [...network.allow] : [...DEFAULT_SANDBOX_ALLOW],
 			};
-			await this.engine.create(spec);
-			const running = { ...environment, state: "running" as SandboxState };
+			const created = await this.engine.create(spec);
+			const running = {
+				...environment,
+				state: "running" as SandboxState,
+				...(created.ingressPort ? { ingressPort: created.ingressPort } : {}),
+			};
 			this.store.upsertEnvironment(running);
 			return running;
 		} catch (error) {
@@ -266,7 +274,15 @@ export class SandboxManager {
 			return running;
 		}
 		await this.engine.start(containerName(environment.id));
-		const started = { ...environment, state: "running" as SandboxState, lastUsedAt: this.now() };
+		const ingressPort = await this.engine
+			.ingressPort(`tr-sandbox-ingress-${environment.id}`)
+			.catch(() => null);
+		const started = {
+			...environment,
+			state: "running" as SandboxState,
+			lastUsedAt: this.now(),
+			...(ingressPort ? { ingressPort } : {}),
+		};
 		this.store.upsertEnvironment(started);
 		return started;
 	}
