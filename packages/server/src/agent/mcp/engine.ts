@@ -7,6 +7,7 @@ import {
 	type ExtensionHandler,
 	type InlineExtension,
 	type LoadedMcpConfig,
+	type McpTransportFactory,
 	type RegisteredCommand,
 	type SessionShutdownEvent,
 } from "@earendil-works/pi-coding-agent";
@@ -110,10 +111,12 @@ export function createMcpEngine(options: {
 	lockSignIns?: boolean;
 	openUrl?: (url: string) => void;
 	onCommandSettled?: (sessionId: string) => void;
+	createTransport?: McpTransportFactory;
 }): McpEngine {
 	const mcp = createMcpExtension({
 		loadConfig: options.loadConfig,
 		openUrl: options.openUrl ?? (() => {}),
+		...(options.createTransport ? { createTransport: options.createTransport } : {}),
 	});
 	const lockSignIns = options.lockSignIns ?? true;
 	let shutdown: McpEngine["shutdown"] = async () => {};

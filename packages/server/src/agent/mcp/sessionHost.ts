@@ -5,6 +5,7 @@ import {
 	getAgentDir,
 	type InlineExtension,
 	type McpServerConfig,
+	type McpTransportFactory,
 	type RegisteredMcpServer,
 	type SessionShutdownEvent,
 	type ToolCallEvent,
@@ -46,6 +47,7 @@ export type GrantMcpTool = (server: string, target: string, tool: string) => voi
 export interface McpSessionHostOptions {
 	policy: () => McpProjectPolicy;
 	onCommandSettled?: (sessionId: string) => void;
+	createTransport?: McpTransportFactory;
 	askForToolCall: AskForToolCall;
 	grantTool: GrantMcpTool;
 }
@@ -89,6 +91,7 @@ function blocked(reason: string): ToolCallEventResult {
 export function createMcpSessionHost({
 	policy,
 	onCommandSettled,
+	createTransport,
 	askForToolCall,
 	grantTool,
 }: McpSessionHostOptions): McpSessionHost {
@@ -171,6 +174,7 @@ export function createMcpSessionHost({
 	const engine = createMcpEngine({
 		loadConfig,
 		...(onCommandSettled ? { onCommandSettled } : {}),
+		...(createTransport ? { createTransport } : {}),
 	});
 
 	return {

@@ -1,6 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import type { SandboxMode } from "@thinkrail/contracts";
+import { parseGitCommand, runGitBroker } from "./git";
 import type { SandboxManager, SandboxTarget } from "./manager";
 
 const SAFE_ENV = ["CI", "TERM", "LANG", "TZ", "NO_COLOR", "FORCE_COLOR"] as const;
@@ -43,8 +44,17 @@ export class SandboxBashOperations implements BashOperations {
 			env?: NodeJS.ProcessEnv;
 		},
 	): Promise<{ exitCode: number | null }> {
-		if (!isInside(allowedRoot(this.target, this.mode), cwd)) {
+		const root = allowedRoot(this.target, this.mode);
+		if (!isInside(root, cwd)) {
 			throw new Error(`Sandbox shell path escapes the workspace: ${cwd}`);
+		}
+		const git = parseGitCommand(command);
+		if (git) {
+			return runGitBroker(git, cwd, root, {
+				onData: options.onData,
+				...(options.signal ? { signal: options.signal } : {}),
+				...(options.timeout ? { timeout: options.timeout } : {}),
+			});
 		}
 		const environment = await this.manager.ensureEnvironment(this.target);
 		if (!environment) throw new Error("This workspace is not sandboxed.");

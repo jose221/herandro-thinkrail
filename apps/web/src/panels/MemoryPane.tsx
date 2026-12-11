@@ -33,6 +33,16 @@ const KIND_KEYS: Record<MonitoredProcessKind, MessageKey> = {
 	other: "memory.kind.other",
 };
 
+const SANDBOX_PROCESS_KIND_KEYS: Record<SandboxUsage["processes"][number]["kind"], MessageKey> = {
+	agent: "memory.sandboxKind.agent",
+	terminal: "memory.sandboxKind.terminal",
+	"dev-server": "memory.sandboxKind.devServer",
+	lsp: "memory.sandboxKind.lsp",
+	mcp: "memory.sandboxKind.mcp",
+	android: "memory.sandboxKind.android",
+	other: "memory.sandboxKind.other",
+};
+
 const SANDBOX_STATE_KEYS: Record<SandboxState, MessageKey> = {
 	stopped: "memory.sandboxState.stopped",
 	starting: "memory.sandboxState.starting",
@@ -360,6 +370,44 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 													</dd>
 												</div>
 											</dl>
+											{sandbox.processes.length > 0 ? (
+												<div className="flex min-w-0 flex-col gap-2">
+													<p className="tr-text-eyebrow text-text-muted">
+														{t("memory.sandboxProcesses", {
+															count: sandbox.processes.length,
+														})}
+													</p>
+													<ul className="flex min-w-0 flex-col gap-2">
+														{sandbox.processes.slice(0, 8).map((entry) => (
+															<li
+																key={`${entry.pid}:${entry.name}`}
+																className="flex min-w-0 items-center gap-8 tr-text-metadata text-text-muted"
+															>
+																<span className="min-w-0 flex-1 truncate text-text-default">
+																	{entry.name}
+																</span>
+																<span className="shrink-0 tr-code-text">{entry.pid}</span>
+																<span className="shrink-0">
+																	{t(SANDBOX_PROCESS_KIND_KEYS[entry.kind])}
+																</span>
+																<span className="shrink-0 text-right tr-code-text">
+																	{mb(entry.rssBytes)}
+																</span>
+																<span className="shrink-0 text-right tr-code-text">
+																	{entry.cpuPercent.toFixed(1)}%
+																</span>
+															</li>
+														))}
+													</ul>
+													{sandbox.processes.length > 8 ? (
+														<p className="text-text-subtle tr-text-metadata">
+															{t("memory.sandboxProcessesMore", {
+																count: sandbox.processes.length - 8,
+															})}
+														</p>
+													) : null}
+												</div>
+											) : null}
 										</article>
 									))}
 								</div>

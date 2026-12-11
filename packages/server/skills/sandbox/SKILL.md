@@ -14,21 +14,26 @@ sandbox consumes no CPU or RAM.
 - The agent's `bash` and file tools (`read`, `write`, `edit`, `grep`, `find`, `ls`) for a sandboxed
   workspace.
 - `npm`, `bun`, `node`, `git` reads and other shell commands, with the worktree mounted read-write.
+- Stdio MCP servers configured in `mcp.json` (their command runs in the container; HTTP MCP servers
+  remain a host bridge).
 - `Run` targets started from Run & Debug.
 - The project's dev server, reachable from the host through the per-environment ingress proxy.
 
 ## What stays on the host
 
 - `pi` and model calls (API keys never enter the container).
-- MCP servers, extension server halves, LSP servers, the browser bridge and the Android emulator.
+- Extension server halves, LSP servers, the browser bridge and the Android emulator.
+- HTTP MCP servers. Their headers/OAuth handling stays in pi on the host.
 - DAP/Inspector debugging. `Run` works; `debug.start` fails closed with a clear error.
 
 ## Paths and Git
 
 - Only the workspace worktree (or the project's worktree root in per-project mode) is mounted.
 - `~/.ssh`, `~/.aws`, `~/.thinkrail`, the keychain and other projects are not mounted.
-- `.git` is read-only inside the sandbox. Agent `git commit`, `git push`, branch writes and hook
-  installs fail; use the host Git UI, or turn the sandbox off for that operation.
+- `.git` is read-only inside the container. A direct `git …` command from the agent shell is brokered
+  to the host: `status`, `add`, `commit`, `push` and the other allowlisted subcommands work, while
+  `git config`, `-c`, custom exec paths and hooks are refused. Scripts and terminals that invoke git
+  inside the container still use the read-only `.git` and fail on writes.
 - File tools reject paths outside the worktree, including symlinks that resolve outside it.
 
 ## Network and previews
@@ -57,6 +62,8 @@ sandbox consumes no CPU or RAM.
 
 - `id -u` returns `1000`; `docker` and the host home are unavailable inside.
 - `Settings › Sandbox` shows the Docker engine, environments and allowlist.
-- The Memory monitor shows each running environment's cgroup memory, CPU, PIDs, network and disk.
-  Per-process attribution inside the container is not available yet.
+- The Memory monitor shows each running environment's cgroup memory, CPU, PIDs, network and disk,
+  plus the processes `ps` reports inside the container (agent, terminal, dev server, MCP, other).
 - If an install fails, check the allowlist first, then restart the environment so the proxy reloads.
+- A stdio MCP server needs its command and dependencies inside the container. `npx`/`npm` installs use
+  the allowlist; an absolute host path outside the worktree is not available.

@@ -116,6 +116,11 @@ try {
 	const usage = await engine.usage(name, "env-smoke", ["ws-smoke"]);
 	assert(usage.cgroup.memoryLimitBytes > 0, "engine reads a memory limit");
 	assert(usage.cgroup.pids >= 1, "engine reads pids");
+	assert(usage.processes.length > 0, "engine lists processes inside the container");
+	assert(
+		usage.processes.some((entry) => entry.name === "sleep"),
+		"engine attributes the container's own process",
+	);
 
 	await engine.stop(name);
 	const stopped = await engine.inspect(name);

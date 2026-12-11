@@ -37,8 +37,9 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Sandbox** — optional hardened container for a project's agent shell, file tools,
   package installs, builds, tests and Run targets: enable it, choose per-project, shared-stack or
   per-workspace isolation, see the Docker engine status, start/stop environments, and edit the egress
-  allowlist. MCP servers, extension server halves, LSP, browser/Android and DAP debugging stay on the
-  host; `.git` is read-only inside the sandbox.
+  allowlist. Stdio MCP servers run inside; HTTP MCP servers, extension server halves, LSP,
+  browser/Android and DAP debugging stay on the host. `.git` is read-only inside the sandbox, while
+  direct `git …` commands from the agent shell go through a host broker.
 
 ### Interface
 - **Settings › Appearance** — themes, light/dark/system mode, and (desktop app only) interface zoom,

@@ -87,6 +87,7 @@ import {
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
 	setMcpToolGrantWriter,
+	setMcpTransportResolver,
 	setModelListingPublisher,
 	setModelsFilePublisher,
 	setModelsJsonPublisher,
@@ -184,6 +185,7 @@ import {
 	SandboxBashOperations,
 	sandboxFileOperations,
 	sandboxManager,
+	sandboxMcpTransport,
 	sandboxRunSpawn,
 } from "../sandbox";
 import { getConfig, setSettingsPublisher } from "../settings";
@@ -1060,6 +1062,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setMcpToolGrantWriter((workspaceId, server, target, tool) => {
 		grantProjectMcpTool(getWorkspace(workspaceId).projectId, server, target, tool);
 	});
+	setMcpTransportResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target || sandbox.modeFor(target) === "off") return null;
+		return sandboxMcpTransport(sandbox, target);
+	});
 
 	setSubagentEnabledResolver((name) => !getConfig().disabledSubagents.includes(name));
 	setSubagentsEnabledResolver((workspaceId) => {
@@ -1567,6 +1574,7 @@ function restoreSeamDefaults(): void {
 	setSkillAdmissionResolver(null);
 	setMcpPolicyResolver(null);
 	setMcpToolGrantWriter(() => {});
+	setMcpTransportResolver(null);
 	setSubagentEnabledResolver(null);
 	setSubagentsEnabledResolver(null);
 	setSubagentConcurrencyResolver(null);

@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type {
 	SandboxEngineKind,
 	SandboxEngineStatus,
@@ -124,6 +125,58 @@ function parseSize(value: string): number {
 function parsePair(value: string): [number, number] {
 	const [left = "", right = ""] = value.split("/");
 	return [parseSize(left), parseSize(right)];
+}
+
+const DEV_SERVER = [
+	/\bvite\b/i,
+	/\bnext(?:-server)?\b/i,
+	/\bng\s+serve\b/i,
+	/\bwebpack\b/i,
+	/\bturbo\b.*\bdev\b/i,
+	/\bbun\s+(?:run\s+)?dev\b/i,
+	/\buvicorn\b/i,
+	/\bgunicorn\b/i,
+	/\bflask\s+run\b/i,
+	/\bmanage\.py\s+runserver\b/i,
+	/\bgo\s+run\b/i,
+	/\bcargo\s+run\b/i,
+];
+const MCP = /\bmcp\b/i;
+const TERMINAL = /^(?:ba|z|da|k)?sh$/i;
+
+function processKind(command: string, name: string): SandboxUsage["processes"][number]["kind"] {
+	if (MCP.test(command) || MCP.test(name)) return "mcp";
+	if (DEV_SERVER.some((pattern) => pattern.test(command))) return "dev-server";
+	if (TERMINAL.test(name)) return "terminal";
+	return "other";
+}
+
+/** Parse `ps -eo pid=,ppid=,rss=,pcpu=,etime=,comm=,args=` from inside the container. */
+export function parseContainerProcesses(
+	output: string,
+	workspaceIds: readonly string[],
+): SandboxUsage["processes"] {
+	const processes: SandboxUsage["processes"] = [];
+	for (const line of output.split("\n")) {
+		const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s?(.*)$/.exec(line);
+		if (!match) continue;
+		const pid = Number(match[1]);
+		const rssKb = Number(match[3]);
+		if (!Number.isInteger(pid) || pid <= 0) continue;
+		const command = (match[7] ?? "").trim();
+		const fromArgs = command.split(/\s+/, 1)[0];
+		const name = basename(fromArgs || match[6] || "process").slice(0, 120);
+		if (name === "ps") continue;
+		processes.push({
+			pid,
+			name,
+			...(workspaceIds.length === 1 ? { workspaceId: workspaceIds[0] } : {}),
+			kind: processKind(command, name),
+			rssBytes: Math.max(0, Math.round(rssKb * 1024)),
+			cpuPercent: Math.max(0, Math.round((Number(match[4]) || 0) * 10) / 10),
+		});
+	}
+	return processes.sort((a, b) => b.rssBytes - a.rssBytes).slice(0, 40);
 }
 
 export class DockerSandboxEngine implements SandboxEngine {
@@ -436,17 +489,32 @@ export class DockerSandboxEngine implements SandboxEngine {
 	}
 
 	async usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
-		const result = await command(
-			[
-				"docker",
-				"stats",
-				"--no-stream",
-				"--format",
-				"{{.MemUsage}}|{{.CPUPerc}}|{{.PIDs}}|{{.NetIO}}|{{.BlockIO}}",
-				name,
-			],
-			5_000,
-		);
+		const [result, table] = await Promise.all([
+			command(
+				[
+					"docker",
+					"stats",
+					"--no-stream",
+					"--format",
+					"{{.MemUsage}}|{{.CPUPerc}}|{{.PIDs}}|{{.NetIO}}|{{.BlockIO}}",
+					name,
+				],
+				5_000,
+			),
+			command(
+				[
+					"docker",
+					"exec",
+					"--user",
+					"1000:1000",
+					name,
+					"ps",
+					"-eo",
+					"pid=,ppid=,rss=,pcpu=,etime=,comm=,args=",
+				],
+				5_000,
+			),
+		]);
 		if (!result.ok) throw new Error(result.stderr || "Could not read sandbox usage.");
 		const [memory = "0B / 0B", cpu = "0%", pids = "0", net = "0B / 0B", block = "0B / 0B"] =
 			result.stdout.split("|");
@@ -468,9 +536,9 @@ export class DockerSandboxEngine implements SandboxEngine {
 				networkTxBytes,
 			},
 			runtimeOverheadBytes: 0,
-			processes: [],
+			processes: table.ok ? parseContainerProcesses(table.stdout, workspaceIds) : [],
 		};
 	}
 }
 
-export const __testing = { command, parseSize, parsePair };
+export const __testing = { command, parseContainerProcesses, parseSize, parsePair };

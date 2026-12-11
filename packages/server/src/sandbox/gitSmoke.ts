@@ -1,0 +1,111 @@
+#!/usr/bin/env bun
+/**
+ * Real Docker smoke: the agent shell's git commands go through the host broker
+ * while .git stays read-only for direct commands inside the container.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { SandboxBashOperations } from "./bash";
+import { DockerSandboxEngine } from "./engine";
+import { SandboxManager, type SandboxTarget } from "./manager";
+import { SandboxStore } from "./store";
+
+const repo = new URL("../../../../", import.meta.url).pathname;
+const tempRoot = join(repo, "sandbox", ".tmp");
+mkdirSync(tempRoot, { recursive: true });
+const project = mkdtempSync(join(tempRoot, "git-project-"));
+const worktree = join(project, "worktree");
+const storePath = join(project, "sandbox.json");
+
+function sh(args: string[], cwd = project): string {
+	const result = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
+	const out = result.stdout.toString().trim();
+	const err = result.stderr.toString().trim();
+	if (result.exitCode !== 0) throw new Error(`${args.join(" ")}: ${err || out}`);
+	return out;
+}
+
+function assert(condition: boolean, message: string): asserts condition {
+	if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
+	console.log(`ok: ${message}`);
+}
+
+console.log(`project: ${project}`);
+let manager: SandboxManager | undefined;
+let environmentId: string | undefined;
+try {
+	sh(["git", "init", "-q"]);
+	sh(["git", "config", "user.email", "sandbox@test"]);
+	sh(["git", "config", "user.name", "Sandbox Test"]);
+	writeFileSync(join(project, "README.md"), "hello\n");
+	sh(["git", "add", "README.md"]);
+	sh(["git", "commit", "-qm", "init"]);
+	sh(["git", "worktree", "add", "-b", "sandbox-test", worktree, "HEAD"]);
+
+	const store = new SandboxStore(storePath);
+	store.updateSettings({ enabled: true, network: { ...store.settings().network, mode: "none" } });
+	manager = new SandboxManager({ engine: new DockerSandboxEngine(), store });
+	const target: SandboxTarget = {
+		workspaceId: "ws-git",
+		projectId: "p-git",
+		projectName: "Git fixture",
+		worktreePath: worktree,
+		projectPath: project,
+		kind: "managed",
+	};
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected a sandbox environment");
+	environmentId = environment.id;
+
+	const bash = new SandboxBashOperations(manager, target, "project");
+	const run = async (command: string): Promise<{ code: number | null; output: string }> => {
+		const chunks: Buffer[] = [];
+		const result = await bash.exec(command, worktree, {
+			onData: (data) => chunks.push(data),
+			timeout: 20_000,
+		});
+		return { code: result.exitCode, output: Buffer.concat(chunks).toString("utf8") };
+	};
+
+	const status = await run("git status --short");
+	assert(status.code === 0, "git status runs through the broker");
+	assert(status.output.trim() === "", "the worktree starts clean");
+
+	writeFileSync(join(worktree, "inside.txt"), "from the sandbox\n");
+	const added = await run("git add inside.txt");
+	assert(added.code === 0, "git add runs through the broker");
+	const staged = await run("git status --short");
+	assert(staged.output.includes("A  inside.txt"), "the broker stages the sandbox edit");
+
+	const commit = await run("git commit -m 'broker commit'");
+	assert(commit.code === 0, "git commit runs through the broker");
+	const log = await run("git log -1 --format=%s");
+	assert(log.output.trim() === "broker commit", "the broker commit is in the host repository");
+
+	const refused = await run("git config user.name attacker").then(
+		() => null,
+		(error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+	);
+	assert(refused instanceof Error, "git config is refused by the broker");
+	assert(refused.message.includes("not allowed"), "the refusal explains the policy");
+
+	const inside = Bun.spawnSync(
+		[
+			"docker",
+			"exec",
+			"--workdir",
+			worktree,
+			`tr-sandbox-${environment.id}`,
+			"bash",
+			"-lc",
+			'gitdir="$(git rev-parse --git-dir)" && test -r "$gitdir" && test ! -w "$gitdir"',
+		],
+		{ stdout: "pipe", stderr: "pipe" },
+	);
+	assert(inside.exitCode === 0, ".git stays read-only for direct commands in the container");
+
+	console.log("\nALL GIT BROKER CHECKS PASSED");
+} finally {
+	if (manager && environmentId) await manager.remove(environmentId).catch(() => {});
+	rmSync(project, { recursive: true, force: true });
+}

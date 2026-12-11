@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SANDBOX_SETTINGS, type SandboxUsage } from "@thinkrail/contracts";
 import { SandboxBashOperations } from "./bash";
-import type { SandboxContainerSpec, SandboxEngine } from "./engine";
+import {
+	__testing as __sandboxEngineTesting,
+	type SandboxContainerSpec,
+	type SandboxEngine,
+} from "./engine";
+import { __testing as __sandboxGitTesting } from "./git";
 import { SandboxManager, type SandboxTarget } from "./manager";
 import { SandboxStore } from "./store";
 
@@ -216,6 +221,28 @@ test("usage is delegated to the engine", async () => {
 	expect(usage.cgroup.memoryBytes).toBe(1024);
 });
 
+test("container ps rows become attributed sandbox processes", () => {
+	const processes = __sandboxEngineTesting.parseContainerProcesses(
+		[
+			"      1       0    4096   0.0  00:10 sleep            sleep infinity",
+			"     42       1   51200  12.5  00:09 node             node /app/mcp-server.js",
+			"     43       1    8192   0.0  00:09 bash             bash -lc npm run dev",
+			"     44       1    1024   0.0  00:00 ps               ps -eo pid=,ppid=,rss=,pcpu=,etime=,comm=,args=",
+		].join("\n"),
+		["ws-1"],
+	);
+	expect(processes).toHaveLength(3);
+	expect(processes[0]).toMatchObject({
+		pid: 42,
+		name: "node",
+		kind: "mcp",
+		workspaceId: "ws-1",
+		rssBytes: 50 * 1024 * 1024,
+	});
+	expect(processes[1]).toMatchObject({ pid: 43, name: "bash", kind: "terminal" });
+	expect(processes[2]).toMatchObject({ pid: 1, name: "sleep", kind: "other" });
+});
+
 test("usage snapshots only cover running environments in scope", async () => {
 	const { store, manager, engine, target } = fixture();
 	expect(await manager.usages("ws-1")).toEqual([]);
@@ -239,6 +266,30 @@ test("usage snapshots skip environments whose container is gone", async () => {
 	await manager.ensureEnvironment(target);
 	engine.failUsage = true;
 	expect(await manager.usages("ws-1")).toEqual([]);
+});
+
+test("the git broker parses simple commands and refuses host-only options", () => {
+	expect(__sandboxGitTesting.parseGitCommand("git status --short")).toEqual(["status", "--short"]);
+	expect(__sandboxGitTesting.parseGitCommand("git commit -m 'from the sandbox'")).toEqual([
+		"commit",
+		"-m",
+		"from the sandbox",
+	]);
+	expect(__sandboxGitTesting.parseGitCommand("git log --grep=$HOME")).toBeNull();
+	expect(__sandboxGitTesting.parseGitCommand("cd repo && git status")).toBeNull();
+	expect(__sandboxGitTesting.parseGitCommand("npm test")).toBeNull();
+	expect(
+		__sandboxGitTesting.gitBrokerRefusal(["config", "user.name", "x"], "/repo", "/repo"),
+	).toContain("not allowed");
+	expect(
+		__sandboxGitTesting.gitBrokerRefusal(["commit", "-c", "core.hooksPath=x"], "/repo", "/repo"),
+	).toContain("host-only");
+	expect(
+		__sandboxGitTesting.gitBrokerRefusal(["diff", "--no-index", "/etc/passwd"], "/repo", "/repo"),
+	).toContain("host-only");
+	expect(
+		__sandboxGitTesting.gitBrokerRefusal(["push", "origin", "main"], "/outside", "/repo"),
+	).toContain("escapes");
 });
 
 test("sandbox bash routes commands into the environment and filters env", async () => {

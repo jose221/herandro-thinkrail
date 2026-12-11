@@ -56,10 +56,13 @@ Ya está en `main`:
 - **Allowlist editable** en Ajustes → Sandbox → Red; los cambios se aplican al reiniciar el entorno.
 - Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
 - Métricas cgroup por entorno en el Monitor de memoria: tarjetas, línea del gráfico y `sandboxBytes` en los checkpoints.
+- **Atribución por proceso** dentro del contenedor (`docker exec ps`) en la tarjeta del sandbox.
+- **MCP stdio dentro del sandbox** mediante una fábrica de transportes de pi; HTTP MCP queda como bridge del host.
+- **Broker de Git** para comandos `git …` directos del shell del agente: valida cwd/subcomando, desactiva hooks/fsmonitor y conserva `.git` RO para scripts.
 - Skill `sandbox` incluida y skill `memory-monitor` actualizada.
-- Pruebas unitarias, suite completa y smokes reales de Docker.
+- Pruebas unitarias, suite completa y smokes reales de Docker (engine, MCP y Git).
 
-Pendiente antes de llamarlo completo: debugger DAP dentro, MCP/extensiones dentro, navegador/emulador aislados y broker de Git.
+Pendiente antes de llamarlo completo: mitades server de extensiones dentro, debugger DAP dentro, navegador/emulador aislados y wrapper de Git para scripts/terminal.
 
 ---
 

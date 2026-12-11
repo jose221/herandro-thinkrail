@@ -174,7 +174,7 @@ without bypassing approvals or treating an occupied name as absent.
   chat-local override reloads, even with no remaining config delta. Only successful reloads clear it;
   this host owns no second failure marker. The optional command-completion callback is supplied by the
   session manager; this child module never imports the status coordinator.
-- `engine.ts` — `createMcpEngine({ loadConfig, lockSignIns?, openUrl?, onCommandSettled? })` →
+- `engine.ts` — `createMcpEngine({ loadConfig, lockSignIns?, openUrl?, onCommandSettled?, createTransport? })` →
   `{ extensions, shutdown }`: pi's two built-in descriptors (`mcp` = `createMcpExtension`, `tool-search`),
   `replaceable: true, builtin: true` exactly like pi's CLI; their names are `HOST_BUILTIN_EXTENSION_NAMES`,
   which the pi packages catalog lists as the host's built-ins (the MCP servers page's "Engine features" rows) (pi's `codemode` and `llama.cpp`
@@ -230,7 +230,7 @@ without bypassing approvals or treating an occupied name as absent.
   `globalMcpConfigPath`, `projectMcpConfigPath`, `addMcpServerConfig`, `updateMcpServerConfig`,
   `removeMcpServerConfig`, `assertProjectMcpConfigWritable`, `McpConfigPathUnsafeError`,
   `createMcpSessionHost` + `McpSessionHost` and the option labels `MCP_CONFIRM_DENY` / `MCP_CONFIRM_ONCE` /
-  `MCP_CONFIRM_CHAT` / `MCP_CONFIRM_ALWAYS`, `createMcpEngine` (`{ loadConfig, lockSignIns?, openUrl?, onCommandSettled? }`), `HOST_BUILTIN_EXTENSION_NAMES`, `acquireMcpSignInLock`,
+  `MCP_CONFIRM_CHAT` / `MCP_CONFIRM_ALWAYS`, `createMcpEngine` (`{ loadConfig, lockSignIns?, openUrl?, onCommandSettled?, createTransport? }`), `HOST_BUILTIN_EXTENSION_NAMES`, `acquireMcpSignInLock`,
   `loadHostMcpConfig` + `McpProjectPolicy` + `mcpPolicyOf`, `summarizeMcpServers`, `maskMcpEndpoint` /
   `redactMcpText`, `readMcpServerLog`, `effectiveMcpServerConfig`, the `management.ts` mutations (`writeMcpServerEntry`,
   `removeMcpServerEntry`, `mcpEntryFingerprint`, `setUserMcpEntryFields`, `shareMcpOverrideWithRepo`) over
@@ -242,4 +242,6 @@ without bypassing approvals or treating an occupied name as absent.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (types, `CONFIG_DIR_NAME`, `getAgentDir`, and the
   engine factories `createMcpExtension` / `createToolSearchExtension`); `@thinkrail/contracts` (types);
   `@thinkrail/shared/codedError`; Node `fs`/`path`/`crypto`.
-- **Forbidden:** `host`, `projects`, the web; no connection, OAuth or transport code — those stay in pi.
+- **Forbidden:** `host`, `projects`, the web; no connection, OAuth or transport code — those stay in
+  pi. The host may inject a `McpTransportFactory` for sandboxed stdio servers; this module only
+  forwards it to pi and never builds a transport itself.

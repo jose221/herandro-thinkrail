@@ -45,6 +45,10 @@ function containerName(environmentId: string): string {
 	return `tr-sandbox-${environmentId}`;
 }
 
+export function sandboxContainerName(environmentId: string): string {
+	return containerName(environmentId);
+}
+
 function mergeMode(target: SandboxTarget, mode: SandboxMode): boolean {
 	return mode !== "off" && target.worktreePath.length > 0;
 }

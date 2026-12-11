@@ -15,6 +15,7 @@ import {
 	type ExtensionUIContext,
 	getAgentDir,
 	type McpServerConfig,
+	type McpTransportFactory,
 	type PromptOptions,
 	type RegisteredMcpServer,
 	type SessionEntry,
@@ -800,6 +801,13 @@ export function setMcpPolicyResolver(
 	resolver: ((workspaceId: string) => McpProjectPolicy) | null,
 ): void {
 	mcpPolicyResolver = resolver ?? defaultMcpPolicy;
+}
+
+let mcpTransportResolver: ((workspaceId: string) => McpTransportFactory | null) | null = null;
+export function setMcpTransportResolver(
+	resolver: ((workspaceId: string) => McpTransportFactory | null) | null,
+): void {
+	mcpTransportResolver = resolver;
 }
 
 type McpToolGrantWriter = (
@@ -1692,9 +1700,11 @@ async function createParentSessionInternal(
 			: rawAgentOptions;
 	const sessionId = sessionManager.getSessionId();
 	const toolResponseWaiters = createToolResponseWaiters();
+	const mcpTransport = mcpTransportResolver?.(workspaceId) ?? undefined;
 	const mcpHost = createMcpSessionHost({
 		policy: () => mcpPolicyResolver(workspaceId),
 		onCommandSettled: scheduleMcpStatusRefresh,
+		...(mcpTransport ? { createTransport: mcpTransport } : {}),
 		askForToolCall: (toolCallId, input, title, choices, signal) =>
 			selectForToolCall(
 				sessionId,
