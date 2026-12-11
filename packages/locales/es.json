@@ -3398,6 +3398,8 @@
 	"shell.sandbox.failed": "La acción del sandbox falló.",
 	"shell.sandbox.label": "Sandbox",
 	"shell.sandbox.off": "Sin sandbox",
+	"shell.sandbox.openPort": "Puerto {{port}}",
+	"shell.sandbox.preview": "Abrir preview local",
 	"shell.sandbox.ready": "Sandbox listo",
 	"shell.sandbox.running": "Sandbox encendido",
 	"shell.sandbox.settings": "Ajustes del sandbox…",

@@ -9,6 +9,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
@@ -148,6 +149,26 @@ export function SandboxBar({ workspaceId }: { workspaceId: string }) {
 							{t("shell.sandbox.configure")}
 						</DropdownMenuItem>
 					)}
+					{environment?.ingressPort ? (
+						<>
+							<DropdownMenuSeparator />
+							<DropdownMenuLabel>{t("shell.sandbox.preview")}</DropdownMenuLabel>
+							{[3000, 5173, 8080, 8000].map((port) => (
+								<DropdownMenuItem
+									key={port}
+									onSelect={() =>
+										window.open(
+											`http://p${port}.localhost:${environment.ingressPort}/`,
+											"_blank",
+											"noopener,noreferrer",
+										)
+									}
+								>
+									{t("shell.sandbox.openPort", { port })}
+								</DropdownMenuItem>
+							))}
+						</>
+					) : null}
 					<DropdownMenuSeparator />
 					<DropdownMenuItem
 						onSelect={() => useAppStore.getState().openSettings(SettingsSection.Sandbox)}

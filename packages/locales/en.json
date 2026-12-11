@@ -5632,6 +5632,8 @@
 	"shell.sandbox.failed": "The sandbox action failed.",
 	"shell.sandbox.label": "Sandbox",
 	"shell.sandbox.off": "No sandbox",
+	"shell.sandbox.openPort": "Port {{port}}",
+	"shell.sandbox.preview": "Open local preview",
 	"shell.sandbox.ready": "Sandbox ready",
 	"shell.sandbox.running": "Sandbox on",
 	"shell.sandbox.settings": "Sandbox settings…",
