@@ -5,6 +5,7 @@ export {
 	type SandboxContainerSpec,
 	type SandboxEngine,
 } from "./engine";
+export { sandboxFileOperations } from "./files";
 export {
 	SandboxManager,
 	type SandboxManagerOptions,

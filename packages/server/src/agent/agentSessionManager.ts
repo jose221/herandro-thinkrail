@@ -446,6 +446,23 @@ export function setSessionBashResolver(fn: SessionBashResolver | null): void {
 	resolveSessionBash = fn ?? (() => null);
 }
 
+type SessionToolsOptions = NonNullable<Parameters<typeof createCodingTools>[1]>;
+
+export type SessionToolsResolver = (
+	workspaceId: string,
+	cwd: string,
+) => SessionToolsOptions | null | Promise<SessionToolsOptions | null>;
+
+let resolveSessionTools: SessionToolsResolver = () => null;
+
+/**
+ * Optional host seam: return the coding-tool options for a sandboxed
+ * workspace, including path-guarded file operations and the sandbox shell.
+ */
+export function setSessionToolsResolver(fn: SessionToolsResolver | null): void {
+	resolveSessionTools = fn ?? (() => null);
+}
+
 function persistedCompletion(sessionId: string) {
 	const stateReceipts = receipts();
 	return stateReceipts?.baselineComplete
@@ -1723,14 +1740,17 @@ async function createParentSessionInternal(
 			sessions.get(sessionId)?.commands === commands && canDeliverCompletion(),
 	});
 	try {
-		const sandboxBash = await resolveSessionBash(workspaceId, cwd);
-		const sandboxedOptions = sandboxBash
+		const sessionTools = await resolveSessionTools(workspaceId, cwd);
+		const sandboxBash = sessionTools ? null : await resolveSessionBash(workspaceId, cwd);
+		const toolOptions =
+			sessionTools ?? (sandboxBash ? { bash: { operations: sandboxBash } } : null);
+		const sandboxedOptions = toolOptions
 			? {
 					...agentOptions,
 					noTools: "builtin" as const,
 					customTools: [
 						...(agentOptions.customTools ?? []),
-						...createCodingTools(cwd, { bash: { operations: sandboxBash } }),
+						...createCodingTools(cwd, toolOptions),
 					],
 				}
 			: agentOptions;

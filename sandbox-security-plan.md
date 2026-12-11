@@ -50,13 +50,13 @@ Ya está en la rama `feat/workspace-sandbox`:
 - Contratos y RPC `sandbox.*`, protocolo v151.
 - Motor Docker con contenedor endurecido, `.git` RO, límites de recursos y ciclo de vida.
 - Proxy de egreso con allowlist (HTTP/HTTPS CONNECT), bloqueo de IPs privadas y allowlist por defecto para npm, GitHub, PyPI, Go, crates.io y Google OAuth.
-- Shell del agente dentro del sandbox vía `BashOperations`; instalaciones `npm` verificadas dentro del contenedor.
+- Shell del agente y **tools de archivos con path guard** dentro del sandbox; instalaciones `npm` verificadas dentro del contenedor.
 - **Run** & Debug ejecuta el target dentro del sandbox; el debugger DAP sigue bloqueado dentro.
 - **Ingress proxy** por entorno: el navegador del host abre `http://p<puerto>.localhost:<ingress>` y llega al servicio del contenedor.
 - Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
 - Pruebas unitarias, suite completa y smokes reales de Docker.
 
-Pendiente antes de llamarlo completo: debugger DAP dentro, tools de archivos/MCP/extensiones dentro, navegador/emulador aislados, broker de Git, métricas en el Monitor de memoria y UI para editar la allowlist.
+Pendiente antes de llamarlo completo: debugger DAP dentro, MCP/extensiones dentro, navegador/emulador aislados, broker de Git, métricas en el Monitor de memoria y UI para editar la allowlist.
 
 ---
 

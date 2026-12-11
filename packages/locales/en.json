@@ -5329,7 +5329,7 @@
 	"settings.sandbox.actionFailed": "The sandbox action failed.",
 	"settings.sandbox.changeFailed": "Could not update the sandbox settings.",
 	"settings.sandbox.description": "Run this project's agent shell inside an optional hardened container. It is off by default and never starts until you enable it and use it.",
-	"settings.sandbox.enable.description": "The agent shell, package installs, builds and tests run inside the sandbox. File tools and extensions still run on the host; network access is limited to the sandbox allowlist.",
+	"settings.sandbox.enable.description": "The agent shell, file tools, package installs, builds and tests run inside the sandbox. Extensions and MCP servers still run on the host; network access is limited to the sandbox allowlist.",
 	"settings.sandbox.enable.label": "Enable sandbox",
 	"settings.sandbox.engine.available": "Ready",
 	"settings.sandbox.engine.label": "Container runtime",

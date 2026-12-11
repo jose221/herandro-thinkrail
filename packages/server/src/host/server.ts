@@ -101,6 +101,7 @@ import {
 	setSessionPublisher,
 	setSessionResourcesPublisher,
 	setSessionStatePublisher,
+	setSessionToolsResolver,
 	setSkillAdmissionResolver,
 	setSpecsEnabledResolver,
 	setSubagentConcurrencyResolver,
@@ -181,6 +182,7 @@ import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "
 import {
 	resetSandboxManager,
 	SandboxBashOperations,
+	sandboxFileOperations,
 	sandboxManager,
 	sandboxRunSpawn,
 } from "../sandbox";
@@ -435,6 +437,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		const mode = sandbox.modeFor(target);
 		if (mode === "off") return null;
 		return new SandboxBashOperations(sandbox, target, mode);
+	});
+	setSessionToolsResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target) return null;
+		const mode = sandbox.modeFor(target);
+		if (mode === "off") return null;
+		const files = sandboxFileOperations(target.worktreePath);
+		return {
+			read: { operations: files.read },
+			write: { operations: files.write },
+			edit: { operations: files.edit },
+			grep: { operations: files.grep },
+			find: { operations: files.find },
+			ls: { operations: files.ls },
+			bash: { operations: new SandboxBashOperations(sandbox, target, mode) },
+		};
 	});
 	setRunSpawnResolver((workspaceId) => {
 		const target = sandboxTargetForWorkspace(workspaceId);
@@ -1535,6 +1553,7 @@ function restoreSeamDefaults(): void {
 	setPiTrustSeed(null);
 	setSessionProjectResolver(() => null);
 	setSessionBashResolver(null);
+	setSessionToolsResolver(null);
 	setRunSpawnResolver(null);
 	resetSandboxManager();
 	setTerminalPublisher(() => "unavailable");

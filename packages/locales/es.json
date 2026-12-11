@@ -3168,7 +3168,7 @@
 	"settings.sandbox.actionFailed": "La acción del sandbox falló.",
 	"settings.sandbox.changeFailed": "No se pudo actualizar la configuración del sandbox.",
 	"settings.sandbox.description": "Ejecuta el shell del agente de este proyecto dentro de un contenedor endurecido opcional. Está apagado por defecto y no se inicia hasta que lo actives y lo uses.",
-	"settings.sandbox.enable.description": "El shell del agente, las instalaciones de paquetes, los builds y los tests corren dentro del sandbox. Las tools de archivos y las extensiones siguen en el host; el acceso a red se limita a la allowlist del sandbox.",
+	"settings.sandbox.enable.description": "El shell del agente, las tools de archivos, las instalaciones de paquetes, los builds y los tests corren dentro del sandbox. Las extensiones y los servidores MCP siguen en el host; el acceso a red se limita a la allowlist del sandbox.",
 	"settings.sandbox.enable.label": "Activar sandbox",
 	"settings.sandbox.engine.available": "Listo",
 	"settings.sandbox.engine.label": "Runtime de contenedores",
