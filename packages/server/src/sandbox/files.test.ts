@@ -14,6 +14,10 @@ test("file tools read and write only inside the workspace", async () => {
 		await ops.write.mkdir(join(root, "nested"));
 		await ops.write.writeFile(join(root, "nested", "b.txt"), "world");
 		expect(await ops.ls.readdir(join(root, "nested"))).toEqual(["b.txt"]);
+		expect(await ops.find.glob("**/*.txt", root, { ignore: [], limit: 10 })).toEqual([
+			"a.txt",
+			"nested/b.txt",
+		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
