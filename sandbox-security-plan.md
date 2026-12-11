@@ -53,10 +53,11 @@ Ya está en la rama `feat/workspace-sandbox`:
 - Shell del agente y **tools de archivos con path guard** dentro del sandbox; instalaciones `npm` verificadas dentro del contenedor.
 - **Run** & Debug ejecuta el target dentro del sandbox; el debugger DAP sigue bloqueado dentro.
 - **Ingress proxy** por entorno: el navegador del host abre `http://p<puerto>.localhost:<ingress>` y llega al servicio del contenedor.
+- **Allowlist editable** en Ajustes → Sandbox → Red; los cambios se aplican al reiniciar el entorno.
 - Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
 - Pruebas unitarias, suite completa y smokes reales de Docker.
 
-Pendiente antes de llamarlo completo: debugger DAP dentro, MCP/extensiones dentro, navegador/emulador aislados, broker de Git, métricas en el Monitor de memoria y UI para editar la allowlist.
+Pendiente antes de llamarlo completo: debugger DAP dentro, MCP/extensiones dentro, navegador/emulador aislados, broker de Git y métricas en el Monitor de memoria.
 
 ---
 
