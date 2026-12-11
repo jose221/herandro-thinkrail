@@ -15,6 +15,9 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   vLLM, sglang, or llama.cpp, saved into `pi`'s `models.json` with a **Find models** probe).
 - **Settings › Subagents** — built-in, personal, and trusted project subagent roles with model
   policies, per-role enable switches, delegation defaults, and concurrency limits.
+- **Settings › ACP agents** — external agent clients over ACP with JSON launcher definitions,
+  an executable check, a sign-in terminal, and per-client model catalogs kept separate from `pi`
+  providers.
 - **Settings › Extensions & skills** — built-in ThinkRail extensions (e.g. hint mode, web access,
   Insights), community ThinkRail extensions (Browse or install by npm/git/folder), `pi`
   packages (user or repo scope), `pi` built-ins, and **Skills from other agents** (Claude Code,
