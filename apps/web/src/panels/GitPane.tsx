@@ -37,13 +37,14 @@ import {
 } from "@thinkrail/ui/dialog";
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { cn } from "@thinkrail/ui/utils";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyText } from "../lib";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PatchView, parsePatch } from "./GitPatch";
+import { startGitAutoRefresh } from "./gitAutoRefresh";
 import { openDiffInTab } from "./openTabs";
 
 const COMMIT_PROMPT_STORAGE_KEY = "thinkrail:git:commit-prompt";
@@ -51,6 +52,7 @@ const AUTO_STAGE_STORAGE_KEY = "thinkrail:git:auto-stage";
 const COMMIT_MODEL_STORAGE_KEY = "thinkrail:git:commit-model";
 const COMMIT_THINKING_STORAGE_KEY = "thinkrail:git:commit-thinking";
 const COMMIT_EXTRA_PARAMS_STORAGE_KEY = "thinkrail:git:commit-extra-params";
+const FS_REFRESH_DELAY_MS = 1_500;
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
 
@@ -179,43 +181,135 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [busy, setBusy] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
+	const [visible, setVisible] = useState(true);
 	const [confirmAction, setConfirmAction] = useState<{
 		title: string;
 		description: string;
 		confirmLabel: string;
 		onConfirm: () => Promise<void>;
 	} | null>(null);
+	const rootRef = useRef<HTMLDivElement | null>(null);
+	const loadSequenceRef = useRef(0);
+	const busyRef = useRef<string | null>(null);
+	const autoRefreshingRef = useRef(false);
+	const visibleRef = useRef(visible);
+	const statusRef = useRef(status);
+	const nudgeTimerRef = useRef<number | null>(null);
 
-	const load = useCallback(async () => {
-		if (!supported) return;
-		setLoading(true);
-		try {
-			const [nextStatus, nextBranches, nextLog, nextStashes] = await Promise.all([
-				getTransport().request("git.control.status", { workspaceId }),
-				getTransport().request("git.control.branches", { workspaceId }),
-				getTransport().request("git.control.log", { workspaceId, limit: 50 }),
-				getTransport()
-					.request("git.control.stashList", { workspaceId })
-					.catch(() => [] as GitControlStashEntry[]),
-			]);
-			setStatus(nextStatus);
-			setBranches(nextBranches);
-			setLog(nextLog);
-			setStashes(nextStashes);
-			setFailed(false);
-		} catch {
-			setFailed(true);
-		}
-		setLoading(false);
-	}, [supported, workspaceId]);
+	const load = useCallback(
+		async (options: { fetchFirst?: boolean; silent?: boolean } = {}) => {
+			if (!supported) return;
+			const silent = options.silent === true;
+			const sequence = ++loadSequenceRef.current;
+			if (!silent) setLoading(true);
+			try {
+				if (options.fetchFirst) {
+					try {
+						await getTransport().request("git.control.fetch", { workspaceId });
+					} catch {}
+				}
+				const [nextStatus, nextBranches, nextLog, nextStashes] = await Promise.all([
+					getTransport().request("git.control.status", { workspaceId }),
+					getTransport().request("git.control.branches", { workspaceId }),
+					getTransport().request("git.control.log", { workspaceId, limit: 50 }),
+					getTransport()
+						.request("git.control.stashList", { workspaceId })
+						.catch(() => [] as GitControlStashEntry[]),
+				]);
+				if (sequence === loadSequenceRef.current) {
+					setStatus(nextStatus);
+					setBranches(nextBranches);
+					setLog(nextLog);
+					setStashes(nextStashes);
+					setFailed(false);
+				}
+			} catch {
+				if (sequence === loadSequenceRef.current && !silent) setFailed(true);
+			}
+			if (!silent) setLoading(false);
+		},
+		[supported, workspaceId],
+	);
+
+	const autoRefresh = useCallback(
+		async (fetchFirst: boolean) => {
+			if (
+				!supported ||
+				!visibleRef.current ||
+				(typeof document !== "undefined" && document.visibilityState !== "visible") ||
+				busyRef.current !== null ||
+				autoRefreshingRef.current
+			) {
+				return;
+			}
+			autoRefreshingRef.current = true;
+			try {
+				await load({ fetchFirst, silent: true });
+			} catch {}
+			autoRefreshingRef.current = false;
+		},
+		[load, supported],
+	);
+
+	const autoRefreshRef = useRef(autoRefresh);
+	useEffect(() => {
+		visibleRef.current = visible;
+	}, [visible]);
+	useEffect(() => {
+		statusRef.current = status;
+	}, [status]);
+	useEffect(() => {
+		autoRefreshRef.current = autoRefresh;
+	}, [autoRefresh]);
+
+	useEffect(() => {
+		if (!rootRef.current) return;
+		const observer = new IntersectionObserver(
+			([entry]) => setVisible(entry?.isIntersecting ?? true),
+			{ threshold: 0.02 },
+		);
+		observer.observe(rootRef.current);
+		return () => observer.disconnect();
+	}, []);
 
 	useEffect(() => {
 		if (!supported) {
 			setLoading(protocolVersion === null);
 			return;
 		}
-		void load();
-	}, [load, protocolVersion, supported]);
+		if (!visible) return;
+		void load({ silent: statusRef.current !== null });
+		return startGitAutoRefresh({
+			refresh: () => autoRefreshRef.current(true),
+			visible: () => document.visibilityState === "visible",
+			busy: () => busyRef.current !== null,
+		});
+	}, [load, protocolVersion, supported, visible]);
+
+	useEffect(() => {
+		if (!supported) return;
+		let tick = useAppStore.getState().fsChangesByWorkspace[workspaceId]?.tick ?? 0;
+		return useAppStore.subscribe((state) => {
+			const next = state.fsChangesByWorkspace[workspaceId]?.tick ?? 0;
+			if (next === tick) return;
+			tick = next;
+			if (!visibleRef.current || nudgeTimerRef.current !== null) return;
+			nudgeTimerRef.current = window.setTimeout(() => {
+				nudgeTimerRef.current = null;
+				void autoRefreshRef.current(false);
+			}, FS_REFRESH_DELAY_MS);
+		});
+	}, [supported, workspaceId]);
+
+	useEffect(
+		() => () => {
+			if (nudgeTimerRef.current !== null) {
+				window.clearTimeout(nudgeTimerRef.current);
+				nudgeTimerRef.current = null;
+			}
+		},
+		[],
+	);
 
 	const selectedSha = selectedCommit?.sha ?? null;
 	useEffect(() => {
@@ -244,13 +338,15 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	}, [supported, workspaceId, selectedSha]);
 
 	const run = async (key: string, action: () => Promise<void>) => {
-		if (busy) return;
+		if (busyRef.current !== null) return;
+		busyRef.current = key;
 		setBusy(key);
 		try {
 			await action();
 		} catch (error) {
 			toast.error(errorText(error, t("git.actionFailed")));
 		}
+		busyRef.current = null;
 		setBusy(null);
 	};
 
@@ -633,6 +729,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 	return (
 		<div
+			ref={rootRef}
 			data-testid="git-pane"
 			className="@container flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
 		>

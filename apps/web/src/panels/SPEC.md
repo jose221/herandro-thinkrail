@@ -58,7 +58,13 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
   patch on the other. It commits only the staged index and shows bounded diffs; destructive history
   operations are absent. Selecting a commit also asks `git.commitChecks` for that commit alone and renders
   `CommitChecks` — a state badge plus the individual GitHub check runs with their duration and a link —
-  or nothing at all when the host has no GitHub checks to report.
+  or nothing at all when the host has no GitHub checks to report. While the pane is on screen it keeps
+  itself current: every workspace `fsChanged` frame schedules a coalesced re-read (1.5s), and once a
+  minute it runs `git.control.fetch` before that full re-read, so a PR merged or a terminal commit made
+  outside the pane surfaces without the Refresh button. Both paths are silent (a failure keeps the last
+  good snapshot instead of a toast), single-flight (the next slot is planned only after the previous
+  refresh settles), and suspend while the pane is hidden or another Git action owns the repository, so
+  a background fetch never competes with a user Fetch/Pull/Push.
 
 All four wait for a compatible host before making requests and show no controls on an older client.
 
