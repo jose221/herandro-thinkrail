@@ -17,7 +17,7 @@ import {
 	NATIVE_CLIPBOARD_GLOBAL,
 	needsNativeClipboard,
 } from "./clipboardBridge";
-import { installExternalLinkRouting } from "./externalNavigation";
+import { installExternalOpenRouting } from "./externalNavigation";
 import {
 	createPageZoomBridge,
 	createPageZoomWheel,
@@ -33,7 +33,6 @@ import {
 import { takePreloadGlobal } from "./preloadGlobals";
 import type { DesktopRpc } from "./rpc";
 import { createShortcutsBridge } from "./shortcutsBridge";
-import { installTitleBarDoubleClick } from "./titleBarDoubleClick";
 import {
 	createWindowChromeStyleWriter,
 	INITIAL_WINDOW_CHROME_GLOBAL,
@@ -97,8 +96,7 @@ const rpc = Electroview.defineRPC<DesktopRpc>({
 	},
 });
 const electroview = new Electrobun.Electroview({ rpc });
-installTitleBarDoubleClick(window, () => electroview.rpc?.send.titleBarDoubleClick());
-installExternalLinkRouting(window);
+installExternalOpenRouting(window);
 window.addEventListener("keydown", (event) =>
 	handlePageZoomShortcut(event, navigator.platform, (action) =>
 		pageZoom.bridge.request(action, "shortcut"),

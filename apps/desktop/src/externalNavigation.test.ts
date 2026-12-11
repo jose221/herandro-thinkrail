@@ -1,63 +1,14 @@
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import {
-	desktopNavigationRules,
 	externalNavigationUrl,
-	installExternalLinkRouting,
 	installExternalNavigation,
+	installExternalOpenRouting,
 	isLocalNavigationUrl,
 	windowNavigationRules,
 } from "./externalNavigation";
 
 const origin = "http://127.0.0.1:24242";
-
-type LinkWindow = Parameters<typeof installExternalLinkRouting>[0];
-type FakeClick = {
-	button: number;
-	ctrlKey: boolean;
-	metaKey: boolean;
-	defaultPrevented: boolean;
-	target: unknown;
-	preventDefault(): void;
-};
-
-function linkTarget(href: string, attributes: string[] = []): unknown {
-	const anchor = { href, hasAttribute: (name: string) => attributes.includes(name) };
-	return { nodeType: 1, closest: (selector: string) => (selector === "a[href]" ? anchor : null) };
-}
-
-function routedWindow() {
-	const listeners = new Map<string, ((event: Event) => void)[]>();
-	const assigned: string[] = [];
-	const nativeOpens: unknown[][] = [];
-	const view = {
-		location: { origin, assign: (url: string) => assigned.push(url) },
-		addEventListener: (type: string, listener: (event: Event) => void) => {
-			listeners.set(type, [...(listeners.get(type) ?? []), listener]);
-		},
-		open: (...args: unknown[]) => {
-			nativeOpens.push(args);
-			return null;
-		},
-	} as unknown as LinkWindow;
-	installExternalLinkRouting(view);
-	const dispatch = (type: "click" | "auxclick", target: unknown, init: Partial<FakeClick> = {}) => {
-		const event: FakeClick = {
-			button: type === "click" ? 0 : 1,
-			ctrlKey: false,
-			metaKey: false,
-			defaultPrevented: false,
-			target,
-			preventDefault() {
-				event.defaultPrevented = true;
-			},
-			...init,
-		};
-		for (const listener of listeners.get(type) ?? []) listener(event as unknown as Event);
-		return event;
-	};
-	return { view, assigned, nativeOpens, dispatch };
-}
 
 test("keeps same-origin navigation inside the webview", () => {
 	expect(externalNavigationUrl(`${origin}/#/v1`, origin)).toBeNull();
@@ -100,14 +51,46 @@ test("keeps local development servers inside the webview", () => {
 	).toBeNull();
 });
 
-test("desktopNavigationRules confines to app origin and permits local development servers", () => {
-	const rules = desktopNavigationRules(origin);
-	expect(rules[0]).toBe("^*");
-	expect(rules).toContain(`${origin}/*`);
-	expect(rules).toContain("http://localhost:*/*");
-	expect(rules).toContain("http://127.0.0.1:*/*");
-	expect(rules).toContain("http://0.0.0.0:*/*");
-	expect(rules).toContain("http://[::1]:*/*");
+test("windowNavigationRules confines to app origin, keeps previews and permits local development servers", () => {
+	expect(windowNavigationRules(origin)).toEqual([
+		"^*",
+		`${origin}/*`,
+		"about:srcdoc",
+		`blob:${origin}/*`,
+		"http://localhost",
+		"http://localhost/*",
+		"http://localhost:*",
+		"http://localhost:*/*",
+		"https://localhost",
+		"https://localhost/*",
+		"https://localhost:*",
+		"https://localhost:*/*",
+		"http://127.0.0.1",
+		"http://127.0.0.1/*",
+		"http://127.0.0.1:*",
+		"http://127.0.0.1:*/*",
+		"https://127.0.0.1",
+		"https://127.0.0.1/*",
+		"https://127.0.0.1:*",
+		"https://127.0.0.1:*/*",
+		"http://0.0.0.0",
+		"http://0.0.0.0/*",
+		"http://0.0.0.0:*",
+		"http://0.0.0.0:*/*",
+		"https://0.0.0.0",
+		"https://0.0.0.0/*",
+		"https://0.0.0.0:*",
+		"https://0.0.0.0:*/*",
+		"http://[::1]",
+		"http://[::1]/*",
+		"http://[::1]:*",
+		"http://[::1]:*/*",
+		"https://[::1]",
+		"https://[::1]/*",
+		"https://[::1]:*",
+		"https://[::1]:*/*",
+		`^${origin}/view/*`,
+	]);
 });
 
 test("opens reviewed external protocols only", () => {
@@ -196,50 +179,17 @@ test("subscribes only to this webview's SDK channels and removes its listeners o
 	expect(events.listenerCount("will-navigate-7")).toBe(0);
 });
 
-test("confines the window to its origin while keeping srcdoc previews and same-origin blobs", () => {
-	expect(windowNavigationRules(origin)).toEqual([
-		"^*",
-		`${origin}/*`,
-		"about:srcdoc",
-		`blob:${origin}/*`,
-		`^${origin}/view/*`,
-	]);
-});
-
-test("routes unmodified primary and middle clicks on external links into one same-window navigation", () => {
-	const { assigned, dispatch } = routedWindow();
-
-	const primary = dispatch("click", linkTarget("https://example.com/docs"));
-	const middle = dispatch("auxclick", linkTarget("mailto:hello@thinkrail.ai"));
-
-	expect(primary.defaultPrevented).toBe(true);
-	expect(middle.defaultPrevented).toBe(true);
-	expect(assigned).toEqual(["https://example.com/docs", "mailto:hello@thinkrail.ai"]);
-});
-
-test("leaves same-origin, unsafe, modified, download, and already-handled link clicks to the page", () => {
-	const { assigned, dispatch } = routedWindow();
-	const external = linkTarget("https://example.com/docs");
-
-	const ignored = [
-		dispatch("click", linkTarget(`${origin}/#/v1`)),
-		dispatch("click", linkTarget("javascript:alert(1)")),
-		dispatch("click", linkTarget("https://example.com/report.pdf", ["download"])),
-		dispatch("click", external, { ctrlKey: true }),
-		dispatch("click", external, { metaKey: true }),
-		dispatch("auxclick", external, { button: 2 }),
-		dispatch("click", { nodeType: 3 }),
-		dispatch("click", null),
-	];
-	const handled = dispatch("click", external, { defaultPrevented: true });
-
-	expect(ignored.map((event) => event.defaultPrevented)).toEqual(ignored.map(() => false));
-	expect(handled.defaultPrevented).toBe(true);
-	expect(assigned).toEqual([]);
-});
-
 test("routes window.open of external URLs and delegates every other call to the native open", () => {
-	const { view, assigned, nativeOpens } = routedWindow();
+	const assigned: string[] = [];
+	const nativeOpens: unknown[][] = [];
+	const view = {
+		location: { origin, assign: (url: string) => assigned.push(url) },
+		open: (...args: unknown[]) => {
+			nativeOpens.push(args);
+			return null;
+		},
+	} as unknown as Parameters<typeof installExternalOpenRouting>[0];
+	installExternalOpenRouting(view);
 
 	expect(view.open("https://example.com/compare", "_blank", "noopener,noreferrer")).toBeNull();
 	expect(view.open(new URL("https://example.com/device"))).toBeNull();
