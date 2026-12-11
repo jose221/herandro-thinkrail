@@ -8,6 +8,7 @@ import type {
 	SandboxStatus,
 	SandboxUsage,
 } from "@thinkrail/contracts";
+import { DEFAULT_SANDBOX_ALLOW } from "@thinkrail/contracts";
 import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
 import type { SandboxStore } from "./store";
 
@@ -29,6 +30,7 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 }
 
 const DEFAULT_IMAGE = "thinkrail/sandbox-base:1";
+const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:1";
 
 export interface SandboxManagerOptions {
 	engine: SandboxEngine;
@@ -221,6 +223,9 @@ export class SandboxManager {
 		this.store.upsertEnvironment(environment);
 		try {
 			await this.engine.ensureImage(environment.image);
+			const networkMode =
+				network.mode === "full" ? "full" : network.mode === "allowlist" ? "allowlist" : "none";
+			if (networkMode === "allowlist") await this.engine.ensureImage(DEFAULT_PROXY_IMAGE);
 			const spec: SandboxContainerSpec = {
 				name: containerName(environment.id),
 				image: environment.image,
@@ -232,6 +237,11 @@ export class SandboxManager {
 				resources,
 				workspaceId: target.workspaceId,
 				environmentId: environment.id,
+				networkMode,
+				networkName: `tr-sandbox-net-${environment.id}`,
+				proxyName: `tr-sandbox-proxy-${environment.id}`,
+				proxyImage: DEFAULT_PROXY_IMAGE,
+				allowlist: network.allow.length > 0 ? [...network.allow] : [...DEFAULT_SANDBOX_ALLOW],
 			};
 			await this.engine.create(spec);
 			const running = { ...environment, state: "running" as SandboxState };

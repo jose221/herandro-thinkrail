@@ -13,7 +13,7 @@ const tempRoot = join(repo, "sandbox", ".tmp");
 mkdirSync(tempRoot, { recursive: true });
 const project = mkdtempSync(join(tempRoot, "project-"));
 const worktree = join(project, "worktree");
-const image = "thinkrail-sandbox-smoke:1";
+const image = "thinkrail/sandbox-base:1";
 const name = "tr-sandbox-engine-smoke";
 const homeVolume = "tr-sandbox-engine-smoke-home";
 
@@ -67,6 +67,11 @@ try {
 		resources: { ...DEFAULT_SANDBOX_RESOURCES, cpus: 1, memoryMb: 256, pids: 128 },
 		workspaceId: "ws-smoke",
 		environmentId: "env-smoke",
+		networkMode: "none",
+		networkName: "tr-test-net",
+		proxyName: "tr-test-proxy",
+		proxyImage: "thinkrail-sandbox-proxy:1",
+		allowlist: [],
 	});
 
 	const inspected = await engine.inspect(name);

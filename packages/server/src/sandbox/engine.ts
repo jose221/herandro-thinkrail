@@ -19,6 +19,11 @@ export interface SandboxContainerSpec {
 	resources: SandboxResources;
 	workspaceId: string;
 	environmentId: string;
+	networkMode: "none" | "allowlist" | "full";
+	networkName: string;
+	proxyName: string;
+	proxyImage: string;
+	allowlist: string[];
 }
 
 export interface SandboxExecOptions {
@@ -153,6 +158,35 @@ export class DockerSandboxEngine implements SandboxEngine {
 			`type=bind,src=${spec.gitDir},dst=${spec.gitDir},ro`,
 			`type=volume,src=${spec.homeVolume},dst=/home/sandbox`,
 		];
+		const networkArgs: string[] = [];
+		if (spec.networkMode === "none") {
+			networkArgs.push("--network", "none");
+		} else {
+			const network = await command(["docker", "network", "inspect", spec.networkName]);
+			if (!network.ok) {
+				const created = await command([
+					"docker",
+					"network",
+					"create",
+					"--label",
+					"thinkrail.sandbox=1",
+					spec.networkName,
+				]);
+				if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox network.");
+			}
+			networkArgs.push("--network", spec.networkName);
+			if (spec.networkMode === "allowlist") {
+				await this.ensureProxy(spec);
+				networkArgs.push(
+					"--env",
+					`HTTP_PROXY=http://${spec.proxyName}:8080`,
+					"--env",
+					`HTTPS_PROXY=http://${spec.proxyName}:8080`,
+					"--env",
+					"NO_PROXY=localhost,127.0.0.1",
+				);
+			}
+		}
 		const args = [
 			"docker",
 			"run",
@@ -180,8 +214,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 			`${spec.resources.memoryMb}m`,
 			"--cpus",
 			String(spec.resources.cpus),
-			"--network",
-			"none",
+			...networkArgs,
 			"--workdir",
 			spec.worktreePath,
 			...mounts.flatMap((mount) => ["--mount", mount]),
@@ -193,19 +226,76 @@ export class DockerSandboxEngine implements SandboxEngine {
 		if (!result.ok) throw new Error(result.stderr || "Could not create the sandbox container.");
 	}
 
+	private async ensureProxy(spec: SandboxContainerSpec): Promise<void> {
+		await command(["docker", "rm", "-f", spec.proxyName], 30_000);
+		const allowlist = JSON.stringify(spec.allowlist);
+		const created = await command(
+			[
+				"docker",
+				"run",
+				"-d",
+				"--name",
+				spec.proxyName,
+				"--label",
+				"thinkrail.sandbox=1",
+				"--label",
+				`thinkrail.environment=${spec.environmentId}`,
+				"--network",
+				"bridge",
+				"--user",
+				"1000:1000",
+				"--cap-drop=ALL",
+				"--security-opt",
+				"no-new-privileges",
+				"--read-only",
+				"--tmpfs",
+				"/tmp:rw,noexec,nosuid,size=64m",
+				"--pids-limit",
+				"128",
+				"--env",
+				`SANDBOX_ALLOWLIST=${allowlist}`,
+				spec.proxyImage,
+			],
+			60_000,
+		);
+		if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox proxy.");
+		const attached = await command([
+			"docker",
+			"network",
+			"connect",
+			spec.networkName,
+			spec.proxyName,
+		]);
+		if (!attached.ok && !attached.stderr.includes("already exists")) {
+			throw new Error(attached.stderr || "Could not attach the sandbox proxy.");
+		}
+	}
+
 	async start(name: string): Promise<void> {
+		const proxy = name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
+		if ((await command(["docker", "container", "inspect", proxy])).ok) {
+			await command(["docker", "start", proxy]);
+		}
 		const result = await command(["docker", "start", name]);
 		if (!result.ok) throw new Error(result.stderr || `Could not start ${name}.`);
 	}
 
 	async stop(name: string): Promise<void> {
 		const result = await command(["docker", "stop", "-t", "5", name], 30_000);
+		const proxy = name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
+		if ((await command(["docker", "container", "inspect", proxy])).ok) {
+			await command(["docker", "stop", "-t", "5", proxy], 30_000);
+		}
 		if (!result.ok) throw new Error(result.stderr || `Could not stop ${name}.`);
 	}
 
 	async remove(name: string): Promise<void> {
-		const result = await command(["docker", "rm", "-f", name], 30_000);
-		if (!result.ok) throw new Error(result.stderr || `Could not remove ${name}.`);
+		const environment = name.replace(/^tr-sandbox-/, "");
+		const proxy = `tr-sandbox-proxy-${environment}`;
+		const network = `tr-sandbox-net-${environment}`;
+		await command(["docker", "rm", "-f", name], 30_000);
+		await command(["docker", "rm", "-f", proxy], 30_000);
+		await command(["docker", "network", "rm", network], 30_000);
 	}
 
 	async inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }> {

@@ -116,9 +116,27 @@ export const DEFAULT_SANDBOX_RESOURCES: SandboxResources = {
 	diskMb: 10_240,
 };
 
+export const DEFAULT_SANDBOX_ALLOW: readonly string[] = [
+	"registry.npmjs.org",
+	"registry.yarnpkg.com",
+	"github.com",
+	"api.github.com",
+	"codeload.github.com",
+	"objects.githubusercontent.com",
+	"pypi.org",
+	"files.pythonhosted.org",
+	"proxy.golang.org",
+	"sum.golang.org",
+	"crates.io",
+	"static.crates.io",
+	"accounts.google.com",
+	"oauth2.googleapis.com",
+	"www.googleapis.com",
+];
+
 export const DEFAULT_SANDBOX_NETWORK: SandboxNetworkPolicy = {
 	mode: "allowlist",
-	allow: [],
+	allow: [...DEFAULT_SANDBOX_ALLOW],
 	allowHost: false,
 	allowLan: false,
 	phases: { install: "allowlist", run: "allowlist", services: "allowlist" },

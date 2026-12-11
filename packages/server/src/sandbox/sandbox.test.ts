@@ -124,6 +124,9 @@ test("project mode creates one container, mounts the worktree root and .git read
 	expect(spec.gitDir).toBe("/projects/app/.git");
 	expect(spec.worktreePath).toBe("/projects/app/workspace-1");
 	expect(spec.resources.cpus).toBe(DEFAULT_SANDBOX_SETTINGS.defaultResources.cpus);
+	expect(spec.networkMode).toBe("allowlist");
+	expect(spec.proxyName).toBe("tr-sandbox-proxy-env-1");
+	expect(spec.allowlist).toContain("registry.npmjs.org");
 });
 
 test("ensure is idempotent and attaches a second worktree of the same project", async () => {

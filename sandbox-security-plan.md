@@ -43,6 +43,21 @@ El objetivo de este plan es añadir un **sandbox de seguridad opcional**, config
 
 ---
 
+## 0.1 Estado de implementación (2026-12-11)
+
+Ya está en la rama `feat/workspace-sandbox`:
+
+- Contratos y RPC `sandbox.*`, protocolo v151.
+- Motor Docker con contenedor endurecido, `.git` RO, límites de recursos y ciclo de vida.
+- Proxy de egreso con allowlist (HTTP/HTTPS CONNECT), bloqueo de IPs privadas y allowlist por defecto para npm, GitHub, PyPI, Go, crates.io y Google OAuth.
+- Shell del agente dentro del sandbox vía `BashOperations`; instalaciones `npm` verificadas dentro del contenedor.
+- Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
+- Pruebas unitarias, suite completa y smokes reales de Docker.
+
+Pendiente antes de llamarlo completo: Run & Debug dentro del sandbox, ingress para el navegador/emulador, tools de archivos/MCP/extensiones dentro, broker de Git, métricas en el Monitor de memoria y UI para editar la allowlist.
+
+---
+
 ## 1. Objetivo general
 
 Permitir que el usuario ejecute el runtime de un workspace de ThinkRail dentro de un **entorno aislado, opcional y configurable**, que contenga el impacto de código y dependencias maliciosas —sin exponer el home, las credenciales ni los demás proyectos— y que mantenga el flujo normal de desarrollo: editar archivos, usar terminal, instalar dependencias, correr tests, levantar servicios y acceder a APIs externas autorizadas.
