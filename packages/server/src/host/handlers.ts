@@ -2190,7 +2190,11 @@ const handlers: WsHandlers = {
 	"sandbox.start": async (params) => {
 		const manager = sandboxManager();
 		if (params.environmentId) {
-			await manager.start(params.environmentId);
+			const environment = manager.environment(params.environmentId);
+			const target = environment.workspaceIds[0]
+				? sandboxTargetForWorkspace(environment.workspaceIds[0])
+				: null;
+			await manager.start(params.environmentId, target ?? undefined);
 		} else if (params.workspaceId) {
 			const target = sandboxTargetForWorkspace(params.workspaceId);
 			if (!target) throw new Error(`Unknown workspace: ${params.workspaceId}`);

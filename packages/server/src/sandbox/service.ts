@@ -1,4 +1,6 @@
+import { dataDir } from "../persistence";
 import { DockerSandboxEngine } from "./engine";
+import { SidecarGitBroker } from "./gitBroker";
 import { SandboxManager } from "./manager";
 import { defaultSandboxStore } from "./store";
 
@@ -10,6 +12,7 @@ export function sandboxManager(): SandboxManager {
 		manager = new SandboxManager({
 			engine: new DockerSandboxEngine(),
 			store: defaultSandboxStore(),
+			gitBroker: new SidecarGitBroker(dataDir()),
 		});
 	}
 	return manager;

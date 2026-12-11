@@ -59,12 +59,16 @@ lazily on first use.
   path, and surfaces the child's stderr on failure. HTTP MCP servers keep pi's host transport and its
   OAuth/header handling; they are a host bridge, not isolated. `mcp.json` env values for a stdio server
   enter the container, so credentials need the same trust as the project.
-- **The git broker covers the agent's direct git commands.** `SandboxBashOperations` recognizes a simple
-  `git …` command (no shell operators/substitutions), validates the cwd and an allowlist of subcommands,
-  rejects host-only options, and runs it on the host with `core.hooksPath=/dev/null` and
-  `core.fsmonitor=false`. The worktree is shared, so the broker sees sandbox edits. `.git` stays RO for
-  direct commands and scripts that call git inside the container; `git config`, `-c`, custom exec paths
-  and hooks remain refused.
+- **Git has a host broker for the agent shell and a sidecar for everything in the container.**
+  `SandboxBashOperations` recognizes a simple `git …` command (no shell operators/substitutions),
+  validates the cwd and an allowlist of subcommands, rejects host-only options, and runs it on the host
+  with `core.hooksPath=/dev/null` and `core.fsmonitor=false`; this path keeps host credentials for
+  pushes. Everything else that calls `git` inside the app container goes through a per-environment
+  `tr-sandbox-git-<id>` sidecar on the internal network: a host-UID Bun server with the project and
+  `.git` mounted RW, the same argument policy, hooks/fsmonitor off, and a per-environment bearer token.
+  The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. The sidecar
+  has no host credentials, so a `git push` from a script needs credentials configured in the project or
+  fails closed.
 - **Usage is cgroup-first, with container processes.** `docker stats` supplies memory/CPU/PIDs/network/
   block; `docker exec ps` supplies per-process rows (PID, name, RSS, CPU, coarse kind) from `procps`,
   attributed to the environment's single workspace when it has one. `usages(workspaceId)` returns only
@@ -78,8 +82,7 @@ lazily on first use.
 
 - Move the server halves of extensions into a container worker; they still run on the host. The
   extension API's factories, commands, hooks, queries and host services need an RPC surface first.
-- Add a container-side git wrapper so scripts and terminals reach the broker too; today only a direct
-  `git …` command through the agent shell is brokered.
+- Add Git credentials to the sidecar when a project needs authenticated pushes from scripts.
 - Add DAP/Inspector stdio support so debug mode can run inside the sandbox.
 - Make HTTP MCP servers an explicit host bridge in the UI; they still run on the host.
 - Surface denied proxy requests in Settings.

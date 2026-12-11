@@ -113,7 +113,7 @@ export function gitBrokerRefusal(
 	return null;
 }
 
-function brokerEnv(): Record<string, string> {
+export function brokerEnv(): Record<string, string> {
 	const env: Record<string, string> = {};
 	for (const [name, value] of Object.entries(process.env)) {
 		if (value === undefined) continue;
@@ -203,4 +203,34 @@ export async function runGitBroker(
 	}
 }
 
-export const __testing = { gitBrokerRefusal, parseGitCommand };
+/** Capture one validated git command for the container-side socket bridge. */
+export async function captureGitBroker(
+	args: readonly string[],
+	cwd: string,
+	root: string,
+	timeoutMs = 120_000,
+): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
+	const refusal = gitBrokerRefusal(args, cwd, root);
+	if (refusal) return { stdout: "", stderr: refusal, exitCode: 1 };
+	const proc = Bun.spawn(
+		["git", "-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args],
+		{ stdout: "pipe", stderr: "pipe", stdin: "ignore", env: brokerEnv() },
+	);
+	let killed = false;
+	const timer = setTimeout(() => {
+		killed = true;
+		proc.kill();
+	}, timeoutMs);
+	try {
+		const [stdout, stderr, exitCode] = await Promise.all([
+			new Response(proc.stdout).text(),
+			new Response(proc.stderr).text(),
+			proc.exited,
+		]);
+		return { stdout, stderr, exitCode: killed ? null : exitCode };
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+export const __testing = { captureGitBroker, gitBrokerRefusal, parseGitCommand };

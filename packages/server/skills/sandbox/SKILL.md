@@ -30,10 +30,12 @@ sandbox consumes no CPU or RAM.
 
 - Only the workspace worktree (or the project's worktree root in per-project mode) is mounted.
 - `~/.ssh`, `~/.aws`, `~/.thinkrail`, the keychain and other projects are not mounted.
-- `.git` is read-only inside the container. A direct `git …` command from the agent shell is brokered
-  to the host: `status`, `add`, `commit`, `push` and the other allowlisted subcommands work, while
-  `git config`, `-c`, custom exec paths and hooks are refused. Scripts and terminals that invoke git
-  inside the container still use the read-only `.git` and fail on writes.
+- `.git` is read-only inside the agent container. A direct `git …` command from the agent shell is
+  brokered to the host: `status`, `add`, `commit`, `push` and the other allowlisted subcommands work,
+  while `git config`, `-c`, custom exec paths and hooks are refused. Scripts and terminals that invoke
+  `git` in the container go through a per-environment broker sidecar with the same policy; that sidecar
+  has no host credentials, so an authenticated push from a script needs credentials in the project or
+  fails.
 - File tools reject paths outside the worktree, including symlinks that resolve outside it.
 
 ## Network and previews

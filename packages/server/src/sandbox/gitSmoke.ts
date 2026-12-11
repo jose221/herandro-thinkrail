@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SandboxBashOperations } from "./bash";
 import { DockerSandboxEngine } from "./engine";
+import { SidecarGitBroker } from "./gitBroker";
 import { SandboxManager, type SandboxTarget } from "./manager";
 import { SandboxStore } from "./store";
 
@@ -44,7 +45,11 @@ try {
 
 	const store = new SandboxStore(storePath);
 	store.updateSettings({ enabled: true, network: { ...store.settings().network, mode: "none" } });
-	manager = new SandboxManager({ engine: new DockerSandboxEngine(), store });
+	manager = new SandboxManager({
+		engine: new DockerSandboxEngine(),
+		store,
+		gitBroker: new SidecarGitBroker(project),
+	});
 	const target: SandboxTarget = {
 		workspaceId: "ws-git",
 		projectId: "p-git",
@@ -88,6 +93,22 @@ try {
 	);
 	assert(refused instanceof Error, "git config is refused by the broker");
 	assert(refused.message.includes("not allowed"), "the refusal explains the policy");
+
+	const container = `tr-sandbox-${environment.id}`;
+	const containerStatus = Bun.spawnSync(
+		["docker", "exec", "--workdir", worktree, container, "git", "status", "--short"],
+		{ stdout: "pipe", stderr: "pipe" },
+	);
+	if (containerStatus.exitCode !== 0) {
+		console.error("container git stderr:", containerStatus.stderr.toString());
+		console.error("container git stdout:", containerStatus.stdout.toString());
+	}
+	assert(containerStatus.exitCode === 0, "the container-side git wrapper reaches the broker");
+	const containerRefusal = Bun.spawnSync(
+		["docker", "exec", "--workdir", worktree, container, "git", "config", "user.name", "x"],
+		{ stdout: "pipe", stderr: "pipe" },
+	);
+	assert(containerRefusal.exitCode !== 0, "the container-side wrapper refuses git config");
 
 	const inside = Bun.spawnSync(
 		[

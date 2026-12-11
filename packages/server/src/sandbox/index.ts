@@ -6,7 +6,8 @@ export {
 	type SandboxEngine,
 } from "./engine";
 export { sandboxFileOperations } from "./files";
-export { gitBrokerRefusal, parseGitCommand, runGitBroker } from "./git";
+export { captureGitBroker, gitBrokerRefusal, parseGitCommand, runGitBroker } from "./git";
+export { type GitBrokerEndpoint, type SandboxGitBroker, SidecarGitBroker } from "./gitBroker";
 export {
 	SandboxManager,
 	type SandboxManagerOptions,

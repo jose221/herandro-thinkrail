@@ -10,6 +10,7 @@ import type {
 } from "@thinkrail/contracts";
 import { DEFAULT_SANDBOX_ALLOW } from "@thinkrail/contracts";
 import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
+import type { SandboxGitBroker } from "./gitBroker";
 import type { SandboxStore } from "./store";
 
 export type SandboxWorkspaceKind = "default" | "managed" | "external" | "chat";
@@ -39,6 +40,7 @@ export interface SandboxManagerOptions {
 	image?: string;
 	now?: () => number;
 	id?: () => string;
+	gitBroker?: SandboxGitBroker;
 }
 
 function containerName(environmentId: string): string {
@@ -59,7 +61,9 @@ export class SandboxManager {
 	private readonly image: string;
 	private readonly now: () => number;
 	private readonly id: () => string;
+	private readonly gitBroker: SandboxGitBroker | undefined;
 	private readonly pending = new Map<string, Promise<SandboxEnvironment | null>>();
+	private readonly targets = new Map<string, SandboxTarget>();
 
 	constructor(options: SandboxManagerOptions) {
 		this.engine = options.engine;
@@ -67,6 +71,7 @@ export class SandboxManager {
 		this.image = options.image ?? DEFAULT_IMAGE;
 		this.now = options.now ?? Date.now;
 		this.id = options.id ?? randomUUID;
+		this.gitBroker = options.gitBroker;
 	}
 
 	async status(): Promise<SandboxStatus> {
@@ -106,7 +111,10 @@ export class SandboxManager {
 		const mode = this.modeFor(target);
 		if (mode === "off" || !mergeMode(target, mode)) return null;
 		const existing = this.findEnvironment(target, mode);
-		if (existing) return this.startEnvironment(this.attachWorkspace(existing, target));
+		if (existing) {
+			this.targets.set(existing.id, target);
+			return this.startEnvironment(this.attachWorkspace(existing, target), target);
+		}
 		const pending = this.pending.get(target.workspaceId);
 		if (pending) return pending;
 		const created = this.createEnvironment(target, mode).finally(() => {
@@ -116,9 +124,14 @@ export class SandboxManager {
 		return created;
 	}
 
-	async start(environmentId: string): Promise<SandboxEnvironment> {
+	environment(environmentId: string): SandboxEnvironment {
+		return this.requireEnvironment(environmentId);
+	}
+
+	async start(environmentId: string, target?: SandboxTarget): Promise<SandboxEnvironment> {
 		const environment = this.requireEnvironment(environmentId);
-		return this.startEnvironment(environment);
+		if (target) this.targets.set(environmentId, target);
+		return this.startEnvironment(environment, target);
 	}
 
 	async stop(environmentId: string): Promise<SandboxEnvironment> {
@@ -131,6 +144,8 @@ export class SandboxManager {
 
 	async remove(environmentId: string): Promise<void> {
 		const environment = this.requireEnvironment(environmentId);
+		await this.gitBroker?.stop(environmentId).catch(() => {});
+		this.targets.delete(environmentId);
 		await this.engine.remove(containerName(environmentId)).catch(() => {});
 		this.store.removeEnvironment(environment.id);
 	}
@@ -256,8 +271,12 @@ export class SandboxManager {
 			lastUsedAt: this.now(),
 		};
 		this.store.upsertEnvironment(environment);
+		this.targets.set(environment.id, target);
 		try {
 			await this.engine.ensureImage(environment.image);
+			const endpoint = await this.gitBroker
+				?.ensure(environment.id, mountPathFor(target, mode))
+				.catch(() => undefined);
 			const networkMode =
 				network.mode === "full" ? "full" : network.mode === "allowlist" ? "allowlist" : "none";
 			if (networkMode === "allowlist") await this.engine.ensureImage(DEFAULT_PROXY_IMAGE);
@@ -280,6 +299,19 @@ export class SandboxManager {
 				ingressProxyName: `tr-sandbox-ingress-${environment.id}`,
 				ingressImage: DEFAULT_INGRESS_IMAGE,
 				allowlist: network.allow.length > 0 ? [...network.allow] : [...DEFAULT_SANDBOX_ALLOW],
+				...(endpoint
+					? {
+							gitBrokerName: `tr-sandbox-git-${environment.id}`,
+							gitBrokerImage: environment.image,
+							gitBrokerScript: endpoint.scriptPath,
+							gitBrokerUrl: endpoint.url,
+							gitBrokerToken: endpoint.token,
+							gitBrokerRoot: mountPathFor(target, mode),
+							gitBrokerAuthorName: endpoint.authorName,
+							gitBrokerAuthorEmail: endpoint.authorEmail,
+							gitWrapperPath: endpoint.wrapperPath,
+						}
+					: {}),
 			};
 			const created = await this.engine.create(spec);
 			const running = {
@@ -300,7 +332,18 @@ export class SandboxManager {
 		}
 	}
 
-	private async startEnvironment(environment: SandboxEnvironment): Promise<SandboxEnvironment> {
+	private async startEnvironment(
+		environment: SandboxEnvironment,
+		target?: SandboxTarget,
+	): Promise<SandboxEnvironment> {
+		if (this.gitBroker) {
+			const known = target ?? this.targets.get(environment.id);
+			if (known) {
+				await this.gitBroker
+					.ensure(environment.id, mountPathFor(known, environment.mode))
+					.catch(() => undefined);
+			}
+		}
 		const inspected = await this.engine.inspect(containerName(environment.id));
 		if (inspected.running) {
 			const running = { ...environment, state: "running" as SandboxState, lastUsedAt: this.now() };

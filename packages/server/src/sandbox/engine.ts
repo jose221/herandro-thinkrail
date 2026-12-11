@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import type {
 	SandboxEngineKind,
 	SandboxEngineStatus,
@@ -27,6 +27,16 @@ export interface SandboxContainerSpec {
 	ingressProxyName: string;
 	ingressImage: string;
 	allowlist: string[];
+	/** Broker sidecar and the wrapper mounted into the app container. */
+	gitBrokerName?: string;
+	gitBrokerImage?: string;
+	gitBrokerScript?: string;
+	gitBrokerUrl?: string;
+	gitBrokerToken?: string;
+	gitBrokerRoot?: string;
+	gitBrokerAuthorName?: string;
+	gitBrokerAuthorEmail?: string;
+	gitWrapperPath?: string;
 }
 
 export interface SandboxExecOptions {
@@ -216,6 +226,9 @@ export class DockerSandboxEngine implements SandboxEngine {
 			`type=bind,src=${spec.gitDir},dst=${spec.gitDir},ro`,
 			`type=volume,src=${spec.homeVolume},dst=/home/sandbox`,
 		];
+		if (spec.gitWrapperPath) {
+			mounts.push(`type=bind,src=${dirname(spec.gitWrapperPath)},dst=/home/sandbox/bin,ro`);
+		}
 		const network = await command(["docker", "network", "inspect", spec.networkName]);
 		if (!network.ok) {
 			const created = await command([
@@ -229,6 +242,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 			]);
 			if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox network.");
 		}
+		await this.ensureGitBroker(spec);
 		const networkArgs: string[] = ["--network", spec.networkName];
 		if (spec.networkMode === "allowlist") {
 			await this.ensureProxy(spec);
@@ -269,6 +283,16 @@ export class DockerSandboxEngine implements SandboxEngine {
 			`${spec.resources.memoryMb}m`,
 			"--cpus",
 			String(spec.resources.cpus),
+			...(spec.gitBrokerUrl && spec.gitBrokerToken
+				? [
+						"--env",
+						`THINKRAIL_GIT_BROKER=${spec.gitBrokerUrl}`,
+						"--env",
+						`THINKRAIL_GIT_TOKEN=${spec.gitBrokerToken}`,
+						"--env",
+						"PATH=/home/sandbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+					]
+				: []),
 			...networkArgs,
 			"--workdir",
 			spec.worktreePath,
@@ -280,6 +304,72 @@ export class DockerSandboxEngine implements SandboxEngine {
 		const result = await command(args, 60_000);
 		if (!result.ok) throw new Error(result.stderr || "Could not create the sandbox container.");
 		return ingressPort === null ? {} : { ingressPort };
+	}
+
+	private async ensureGitBroker(spec: SandboxContainerSpec): Promise<void> {
+		if (
+			!spec.gitBrokerName ||
+			!spec.gitBrokerImage ||
+			!spec.gitBrokerScript ||
+			!spec.gitBrokerRoot ||
+			!spec.gitBrokerToken
+		) {
+			return;
+		}
+		await command(["docker", "rm", "-f", spec.gitBrokerName], 30_000);
+		const uid = process.getuid?.() ?? 1000;
+		const gid = process.getgid?.() ?? 1000;
+		const result = await command(
+			[
+				"docker",
+				"run",
+				"-d",
+				"--name",
+				spec.gitBrokerName,
+				"--label",
+				"thinkrail.sandbox=1",
+				"--label",
+				`thinkrail.environment=${spec.environmentId}`,
+				"--network",
+				spec.networkName,
+				"--network-alias",
+				"git-broker",
+				"--user",
+				`${uid}:${gid}`,
+				"--cap-drop=ALL",
+				"--security-opt",
+				"no-new-privileges",
+				"--read-only",
+				"--tmpfs",
+				"/tmp:rw,noexec,nosuid,size=256m",
+				"--pids-limit",
+				"128",
+				"--memory",
+				"512m",
+				"--cpus",
+				"0.5",
+				"--mount",
+				`type=bind,src=${spec.mountPath},dst=${spec.mountPath}`,
+				"--mount",
+				`type=bind,src=${spec.gitDir},dst=${spec.gitDir}`,
+				"--mount",
+				`type=bind,src=${spec.gitBrokerScript},dst=/tmp/git-broker.js,ro`,
+				"--env",
+				`THINKRAIL_GIT_ROOT=${spec.gitBrokerRoot}`,
+				"--env",
+				`THINKRAIL_GIT_TOKEN=${spec.gitBrokerToken}`,
+				"--env",
+				`THINKRAIL_GIT_AUTHOR_NAME=${spec.gitBrokerAuthorName ?? "ThinkRail Sandbox"}`,
+				"--env",
+				`THINKRAIL_GIT_AUTHOR_EMAIL=${spec.gitBrokerAuthorEmail ?? "sandbox@thinkrail.local"}`,
+				"--entrypoint",
+				"bun",
+				spec.gitBrokerImage,
+				"/tmp/git-broker.js",
+			],
+			60_000,
+		);
+		if (!result.ok) throw new Error(result.stderr || "Could not create the git broker.");
 	}
 
 	private async ensureIngress(spec: SandboxContainerSpec): Promise<number | null> {
@@ -377,6 +467,10 @@ export class DockerSandboxEngine implements SandboxEngine {
 	}
 
 	async start(name: string): Promise<void> {
+		const broker = name.replace(/^tr-sandbox-/, "tr-sandbox-git-");
+		if ((await command(["docker", "container", "inspect", broker])).ok) {
+			await command(["docker", "start", broker]);
+		}
 		const proxy = name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
 		if ((await command(["docker", "container", "inspect", proxy])).ok) {
 			await command(["docker", "start", proxy]);
@@ -391,6 +485,10 @@ export class DockerSandboxEngine implements SandboxEngine {
 
 	async stop(name: string): Promise<void> {
 		const result = await command(["docker", "stop", "-t", "5", name], 30_000);
+		const broker = name.replace(/^tr-sandbox-/, "tr-sandbox-git-");
+		if ((await command(["docker", "container", "inspect", broker])).ok) {
+			await command(["docker", "stop", "-t", "5", broker], 30_000);
+		}
 		const proxy = name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
 		if ((await command(["docker", "container", "inspect", proxy])).ok) {
 			await command(["docker", "stop", "-t", "5", proxy], 30_000);
@@ -404,10 +502,12 @@ export class DockerSandboxEngine implements SandboxEngine {
 
 	async remove(name: string): Promise<void> {
 		const environment = name.replace(/^tr-sandbox-/, "");
+		const broker = `tr-sandbox-git-${environment}`;
 		const proxy = `tr-sandbox-proxy-${environment}`;
 		const ingress = `tr-sandbox-ingress-${environment}`;
 		const network = `tr-sandbox-net-${environment}`;
 		await command(["docker", "rm", "-f", name], 30_000);
+		await command(["docker", "rm", "-f", broker], 30_000);
 		await command(["docker", "rm", "-f", proxy], 30_000);
 		await command(["docker", "rm", "-f", ingress], 30_000);
 		await command(["docker", "network", "rm", network], 30_000);
