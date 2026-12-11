@@ -9,6 +9,7 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Switch } from "@thinkrail/ui/switch";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -284,7 +285,7 @@ export function SandboxSettings() {
 											aria-label={t("settings.sandbox.network.allow.placeholder")}
 											onChange={(event) => setDomain(event.target.value)}
 											onKeyDown={(event) => {
-												if (event.key === "Enter") {
+												if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) {
 													event.preventDefault();
 													addDomain();
 												}
