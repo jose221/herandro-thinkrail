@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { LoginFrame, LoginPush } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { liveSessionIdsOf, mcpSessionView } from "./agentSessionManager";
+import { liveSessionIdsOf, mcpSessionView, mcpTransportFor } from "./agentSessionManager";
 import {
 	acquireMcpSignInLock,
 	createMcpEngine,
@@ -123,7 +123,12 @@ function probeUi(probe: Probe, notices: { message: string; level: string }[]): E
 
 async function openProbe(
 	probe: Probe,
-	options: { cwd: string; projectTrusted: boolean; policy: McpProjectPolicy },
+	options: {
+		cwd: string;
+		projectTrusted: boolean;
+		policy: McpProjectPolicy;
+		workspaceId?: string;
+	},
 	notices: { message: string; level: string }[],
 ): Promise<AgentSession> {
 	const { cwd, projectTrusted, policy } = options;
@@ -138,6 +143,7 @@ async function openProbe(
 				.map((server) => ({ ...server, config: { ...server.config, enabled: true } })),
 		};
 	};
+	const transport = options.workspaceId ? mcpTransportFor(options.workspaceId) : null;
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
 		agentDir,
@@ -151,6 +157,7 @@ async function openProbe(
 		extensionFactories: createMcpEngine({
 			loadConfig,
 			lockSignIns: false,
+			...(transport ? { createTransport: transport } : {}),
 			openUrl: (url) => {
 				if (!isAllowedSignInUrl(url)) {
 					throw new Error("The server sent a sign-in address that is not https or loopback.");

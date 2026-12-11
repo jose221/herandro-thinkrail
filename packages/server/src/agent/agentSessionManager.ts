@@ -810,6 +810,11 @@ export function setMcpTransportResolver(
 	mcpTransportResolver = resolver;
 }
 
+/** The sandbox transport for a workspace, for probes and Settings sign-ins. */
+export function mcpTransportFor(workspaceId: string): McpTransportFactory | null {
+	return mcpTransportResolver?.(workspaceId) ?? null;
+}
+
 type McpToolGrantWriter = (
 	workspaceId: string,
 	server: string,
