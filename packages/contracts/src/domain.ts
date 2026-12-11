@@ -10,6 +10,7 @@ import type {
 	ThinkingLevel,
 	WireModel,
 } from "./piProtocol";
+import type { SandboxUsage } from "./sandbox";
 
 export interface SessionStateRecord {
 	sessionId: string;
@@ -3693,6 +3694,8 @@ export interface SystemResourceSnapshot {
 		rssBytes: number;
 	};
 	processes: MonitoredProcess[];
+	/** Running sandbox environments in scope; empty when the sandbox is off or stopped. */
+	sandboxes: SandboxUsage[];
 }
 
 export interface MemoryCheckpointProcess {
@@ -3709,6 +3712,8 @@ export interface MemoryCheckpoint {
 	description?: string;
 	workspaceId?: string;
 	totalRssBytes: number;
+	/** Sandbox cgroup memory at capture time; absent when no sandbox was running. */
+	sandboxBytes?: number;
 	processes: MemoryCheckpointProcess[];
 }
 

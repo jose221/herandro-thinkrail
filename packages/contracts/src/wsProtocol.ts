@@ -238,7 +238,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 151;
+export const PROTOCOL_VERSION = 152;
+export const SANDBOX_METRICS_PROTOCOL_VERSION = 152;
 export const SANDBOX_PROTOCOL_VERSION = 151;
 export const GIT_CHECKS_PROTOCOL_VERSION = 150;
 export const IDE_NAVIGATION_PROTOCOL_VERSION = 149;

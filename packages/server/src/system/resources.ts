@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import {
 	type MonitoredProcess,
 	type MonitoredProcessKind,
+	type SandboxUsage,
 	SYSTEM_MONITOR_LIMITS,
 	type SystemResourceSnapshot,
 } from "@thinkrail/contracts";
@@ -44,6 +45,15 @@ interface CachedSample {
 
 let cached: CachedSample | null = null;
 let inflight: Promise<CachedSample> | null = null;
+
+type SandboxUsageProvider = (workspaceId?: string) => Promise<SandboxUsage[]>;
+const noSandboxUsage = async (): Promise<SandboxUsage[]> => [];
+let sandboxUsageProvider: SandboxUsageProvider = noSandboxUsage;
+
+/** Injected by the host so this module never reaches into the sandbox module. */
+export function setSandboxUsageProvider(provider: SandboxUsageProvider | null): void {
+	sandboxUsageProvider = provider ?? noSandboxUsage;
+}
 
 function parseElapsed(value: string): number {
 	const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(value);
@@ -178,7 +188,10 @@ async function sample(): Promise<CachedSample> {
 export async function systemResourceSnapshot(
 	workspaceId?: string,
 ): Promise<SystemResourceSnapshot> {
-	const sampleResult = await sample();
+	const [sampleResult, sandboxes] = await Promise.all([
+		sample(),
+		sandboxUsageProvider(workspaceId).catch(() => []),
+	]);
 	const processes = sampleResult.processes
 		.filter(
 			(entry) =>
@@ -209,6 +222,7 @@ export async function systemResourceSnapshot(
 			rssBytes: process.memoryUsage.rss(),
 		},
 		processes,
+		sandboxes,
 	};
 }
 

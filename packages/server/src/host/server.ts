@@ -196,6 +196,7 @@ import {
 	stopEngine,
 	stopSpeechInstall,
 } from "../speech";
+import { setSandboxUsageProvider } from "../system";
 import {
 	clearTerminalClient,
 	closeAllTerminals,
@@ -431,6 +432,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	getConfig();
 	setPiTrustSeed(piTrustsProjectPath);
 	const sandbox = sandboxManager();
+	setSandboxUsageProvider((workspaceId) => sandbox.usages(workspaceId));
 	setSessionBashResolver((workspaceId, cwd) => {
 		const target = sandboxTargetForWorkspace(workspaceId);
 		if (!target || cwd !== target.worktreePath) return null;
@@ -1555,6 +1557,7 @@ function restoreSeamDefaults(): void {
 	setSessionBashResolver(null);
 	setSessionToolsResolver(null);
 	setRunSpawnResolver(null);
+	setSandboxUsageProvider(null);
 	resetSandboxManager();
 	setTerminalPublisher(() => "unavailable");
 	setFeedbackPublisher(null);

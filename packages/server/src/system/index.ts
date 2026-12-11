@@ -4,4 +4,4 @@ export {
 	killMonitoredProcess,
 	listMemoryCheckpoints,
 } from "./checkpoints";
-export { systemResourceSnapshot } from "./resources";
+export { setSandboxUsageProvider, systemResourceSnapshot } from "./resources";

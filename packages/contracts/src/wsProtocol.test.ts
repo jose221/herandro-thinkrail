@@ -113,6 +113,7 @@ import {
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	readToolResponseMessage,
+	SANDBOX_METRICS_PROTOCOL_VERSION,
 	SANDBOX_PROTOCOL_VERSION,
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
@@ -1092,7 +1093,8 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(IDE_NAVIGATION_PROTOCOL_VERSION).toBe(149);
 	expect(GIT_CHECKS_PROTOCOL_VERSION).toBe(150);
 	expect(SANDBOX_PROTOCOL_VERSION).toBe(151);
-	expect(PROTOCOL_VERSION).toBe(151);
+	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
+	expect(PROTOCOL_VERSION).toBe(152);
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");
 	expect(WS_METHODS.sandboxStart).toBe("sandbox.start");
 	expect(WS_METHODS.sandboxStop).toBe("sandbox.stop");

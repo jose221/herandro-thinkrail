@@ -88,6 +88,8 @@ export interface SandboxStatus {
 
 export interface SandboxUsage {
 	environmentId: string;
+	/** Environment name for display; the manager fills it in. */
+	name?: string;
 	workspaceIds: string[];
 	state: SandboxState;
 	cgroup: {

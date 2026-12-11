@@ -9,6 +9,9 @@ import {
 	type MemoryAnalysis,
 	type MemoryCheckpoint,
 	type MonitoredProcessKind,
+	SANDBOX_METRICS_PROTOCOL_VERSION,
+	type SandboxState,
+	type SandboxUsage,
 	SYSTEM_MONITOR_LIMITS,
 	type SystemResourceSnapshot,
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
@@ -30,6 +33,15 @@ const KIND_KEYS: Record<MonitoredProcessKind, MessageKey> = {
 	other: "memory.kind.other",
 };
 
+const SANDBOX_STATE_KEYS: Record<SandboxState, MessageKey> = {
+	stopped: "memory.sandboxState.stopped",
+	starting: "memory.sandboxState.starting",
+	running: "memory.sandboxState.running",
+	idle: "memory.sandboxState.idle",
+	stopping: "memory.sandboxState.stopping",
+	error: "memory.sandboxState.error",
+};
+
 const VERDICT_KEYS: Record<MemoryAnalysis["verdict"], MessageKey> = {
 	HEALTHY: "memory.verdict.healthy",
 	WARNING: "memory.verdict.warning",
@@ -43,6 +55,7 @@ interface Point {
 	at: number;
 	total: number;
 	host: number;
+	sandbox: number;
 }
 
 function mb(bytes: number): string {
@@ -57,7 +70,7 @@ function elapsed(seconds: number): string {
 	return `${seconds}s`;
 }
 
-function line(points: Point[], key: "total" | "host", max: number): string {
+function line(points: Point[], key: "total" | "host" | "sandbox", max: number): string {
 	if (points.length === 0) return "";
 	const step = points.length === 1 ? 0 : 100 / (points.length - 1);
 	return points
@@ -73,6 +86,8 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const supported = protocolVersion !== null && protocolVersion >= WORKSPACE_TOOLS_PROTOCOL_VERSION;
+	const sandboxMetrics =
+		protocolVersion !== null && protocolVersion >= SANDBOX_METRICS_PROTOCOL_VERSION;
 	const [scope, setScope] = useState<"workspace" | "all">("workspace");
 	const [snapshot, setSnapshot] = useState<SystemResourceSnapshot | null>(null);
 	const [history, setHistory] = useState<Point[]>([]);
@@ -90,20 +105,27 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 	const load = useCallback(async () => {
 		if (!supported) return;
 		const params = scope === "workspace" ? { workspaceId } : {};
+		let next: SystemResourceSnapshot;
 		try {
-			const next = await getTransport().request("system.resources", params);
-			setSnapshot(next);
-			setFailed(false);
-			const total = next.processes.reduce((sum, entry) => sum + entry.rssBytes, 0);
-			setHistory((current) => {
-				const point = { at: next.at, total, host: next.host.rssBytes };
-				const last = current.at(-1);
-				if (last && last.at === point.at) return current;
-				return [...current.slice(-119), point];
-			});
+			next = await getTransport().request("system.resources", params);
 		} catch {
 			setFailed(true);
+			setLoading(false);
+			return;
 		}
+		setSnapshot(next);
+		setFailed(false);
+		const total = next.processes.reduce((sum, entry) => sum + entry.rssBytes, 0);
+		const sandbox = (next.sandboxes ?? []).reduce(
+			(sum, entry) => sum + entry.cgroup.memoryBytes,
+			0,
+		);
+		setHistory((current) => {
+			const point = { at: next.at, total, host: next.host.rssBytes, sandbox };
+			const last = current.at(-1);
+			if (last && last.at === point.at) return current;
+			return [...current.slice(-119), point];
+		});
 		setLoading(false);
 	}, [scope, supported, workspaceId]);
 
@@ -145,8 +167,9 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 		() => snapshot?.processes.reduce((sum, entry) => sum + entry.rssBytes, 0) ?? 0,
 		[snapshot],
 	);
+	const sandboxes = useMemo(() => snapshot?.sandboxes ?? [], [snapshot]);
 	const maxPoint = useMemo(
-		() => Math.max(1, ...history.map((point) => Math.max(point.total, point.host))),
+		() => Math.max(1, ...history.map((point) => Math.max(point.total, point.host, point.sandbox))),
 		[history],
 	);
 
@@ -271,6 +294,79 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 							</div>
 						</div>
 
+						{sandboxMetrics && sandboxes.length > 0 ? (
+							<section data-testid="memory-sandboxes" className="flex min-w-0 flex-col gap-8">
+								<h3 className="tr-text-eyebrow text-text-muted">{t("memory.sandboxes")}</h3>
+								<div className="grid min-w-0 gap-8 lg:grid-cols-2">
+									{sandboxes.map((sandbox: SandboxUsage) => (
+										<article
+											key={sandbox.environmentId}
+											className="flex min-w-0 flex-col gap-6 rounded-sm border border-border-muted bg-sunken p-8"
+										>
+											<div className="flex min-w-0 items-center gap-8">
+												<p className="min-w-0 flex-1 truncate tr-title-compact text-text-default">
+													{sandbox.name ?? sandbox.environmentId}
+												</p>
+												<span className="shrink-0 rounded-sm bg-control-bg px-6 py-2 text-text-muted tr-text-metadata">
+													{t(SANDBOX_STATE_KEYS[sandbox.state])}
+												</span>
+											</div>
+											<dl className="grid min-w-0 grid-cols-2 gap-x-16 gap-y-6">
+												<div className="flex min-w-0 flex-col gap-2">
+													<dt className="tr-text-eyebrow text-text-muted">
+														{t("memory.sandboxMemory")}
+													</dt>
+													<dd className="tr-code-text text-text-default">
+														{t("memory.sandboxMemoryValue", {
+															used: mb(sandbox.cgroup.memoryBytes),
+															limit: mb(sandbox.cgroup.memoryLimitBytes),
+														})}
+													</dd>
+												</div>
+												<div className="flex min-w-0 flex-col gap-2">
+													<dt className="tr-text-eyebrow text-text-muted">
+														{t("memory.sandboxCpu")}
+													</dt>
+													<dd className="tr-code-text text-text-default">
+														{sandbox.cgroup.cpuPercent.toFixed(1)}%
+													</dd>
+												</div>
+												<div className="flex min-w-0 flex-col gap-2">
+													<dt className="tr-text-eyebrow text-text-muted">
+														{t("memory.sandboxPids")}
+													</dt>
+													<dd className="tr-code-text text-text-default">{sandbox.cgroup.pids}</dd>
+												</div>
+												<div className="flex min-w-0 flex-col gap-2">
+													<dt className="tr-text-eyebrow text-text-muted">
+														{t("memory.sandboxNetwork")}
+													</dt>
+													<dd className="tr-code-text text-text-default">
+														{t("memory.sandboxNetworkValue", {
+															rx: mb(sandbox.cgroup.networkRxBytes),
+															tx: mb(sandbox.cgroup.networkTxBytes),
+														})}
+													</dd>
+												</div>
+												<div className="flex min-w-0 flex-col gap-2">
+													<dt className="tr-text-eyebrow text-text-muted">
+														{t("memory.sandboxDisk")}
+													</dt>
+													<dd className="tr-code-text text-text-default">
+														{t("memory.sandboxDiskValue", {
+															read: mb(sandbox.cgroup.blockReadBytes),
+															write: mb(sandbox.cgroup.blockWriteBytes),
+														})}
+													</dd>
+												</div>
+											</dl>
+										</article>
+									))}
+								</div>
+								<p className="text-text-subtle tr-text-metadata">{t("memory.sandboxHint")}</p>
+							</section>
+						) : null}
+
 						<section className="flex min-w-0 flex-col gap-4">
 							<div className="flex items-center gap-8">
 								<h3 className="min-w-0 flex-1 tr-text-eyebrow text-text-muted">
@@ -284,6 +380,12 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 									<span className="inline-block size-4 rounded-full bg-feedback-warning" />
 									{t("memory.host")}
 								</span>
+								{sandboxes.length > 0 ? (
+									<span className="flex items-center gap-2 text-text-subtle tr-text-metadata">
+										<span className="inline-block size-4 rounded-full bg-series-6" />
+										{t("memory.sandbox")}
+									</span>
+								) : null}
 							</div>
 							<svg
 								viewBox="0 0 100 40"
@@ -298,6 +400,12 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 									d={line(history, "host", maxPoint)}
 									className="fill-none stroke-feedback-warning"
 								/>
+								{sandboxes.length > 0 ? (
+									<path
+										d={line(history, "sandbox", maxPoint)}
+										className="fill-none stroke-series-6"
+									/>
+								) : null}
 							</svg>
 							<div className="flex justify-between text-text-subtle tr-text-metadata">
 								<span>{mb(maxPoint)}</span>
@@ -414,6 +522,13 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 												<span className="shrink-0 tr-code-text text-text-muted">
 													{mb(checkpoint.totalRssBytes)}
 												</span>
+												{checkpoint.sandboxBytes ? (
+													<span className="shrink-0 tr-code-text text-series-6">
+														{t("memory.checkpointSandbox", {
+															value: mb(checkpoint.sandboxBytes),
+														})}
+													</span>
+												) : null}
 												<span
 													className={cn(
 														"shrink-0 tr-code-text",

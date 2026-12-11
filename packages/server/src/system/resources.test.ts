@@ -1,7 +1,28 @@
-import { expect, test } from "bun:test";
-import type { MemoryCheckpoint } from "@thinkrail/contracts";
+import { afterEach, expect, test } from "bun:test";
+import type { MemoryCheckpoint, SandboxUsage } from "@thinkrail/contracts";
 import { analyzeCheckpoints } from "./checkpoints";
-import { parsePs } from "./resources";
+import { parsePs, setSandboxUsageProvider, systemResourceSnapshot } from "./resources";
+
+afterEach(() => setSandboxUsageProvider(null));
+
+const SANDBOX: SandboxUsage = {
+	environmentId: "env-1",
+	name: "Project",
+	workspaceIds: ["ws-1"],
+	state: "running",
+	cgroup: {
+		memoryBytes: 512 * 1024 * 1024,
+		memoryLimitBytes: 2048 * 1024 * 1024,
+		cpuPercent: 12.5,
+		pids: 9,
+		blockReadBytes: 1024,
+		blockWriteBytes: 2048,
+		networkRxBytes: 4096,
+		networkTxBytes: 8192,
+	},
+	runtimeOverheadBytes: 0,
+	processes: [],
+};
 
 const PS = [
 	"    1     0   6688   0.9 10:43:56 /sbin/launchd    /sbin/launchd",
@@ -30,6 +51,26 @@ function checkpoint(
 		processes: processes.map((entry) => ({ ...entry, key: `${entry.pid}:${entry.name}` })),
 	};
 }
+
+test("a snapshot carries sandbox usage for the requested workspace", async () => {
+	const calls: Array<string | undefined> = [];
+	setSandboxUsageProvider(async (workspaceId) => {
+		calls.push(workspaceId);
+		return [SANDBOX];
+	});
+	const snapshot = await systemResourceSnapshot("ws-1");
+	expect(calls).toEqual(["ws-1"]);
+	expect(snapshot.sandboxes).toEqual([SANDBOX]);
+});
+
+test("a failing sandbox provider never breaks host sampling", async () => {
+	setSandboxUsageProvider(async () => {
+		throw new Error("docker is down");
+	});
+	const snapshot = await systemResourceSnapshot();
+	expect(snapshot.sandboxes).toEqual([]);
+	expect(snapshot.host.totalBytes).toBeGreaterThan(0);
+});
 
 test("leak analysis distinguishes healthy growth from a sustained leak", () => {
 	const healthy = analyzeCheckpoints([

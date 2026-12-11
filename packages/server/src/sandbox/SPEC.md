@@ -45,24 +45,24 @@ lazily on first use.
 - **Ingress is a separate proxy.** Each environment gets a `thinkrail-sandbox-ingress` container with one random loopback host port. The browser names the service by container port in the Host header (`p5173.localhost:<port>` or `5173.sandbox.localhost:<port>`), or by the `/p/<port>/` path fallback; the proxy forwards HTTP and WebSocket upgrades to the app container on the environment network. The app itself is only on the internal network, so it cannot bypass ingress or egress.
 - **Run targets use the same sandbox.** `RunProcessSpawn` is injected into the debug module; `mode: "run"` targets execute through `docker exec`, and debug mode fails closed when a sandbox is active because DAP/Inspector needs bidirectional stdio that the engine does not expose yet.
 - **The allowlist defaults to registries and common providers.** `DEFAULT_SANDBOX_ALLOW` covers npm,
-  Yarn, GitHub, PyPI, Go, crates.io and Google OAuth. A project can add domains in `sandbox.json`; the
-  Settings UI does not edit the list yet. Package installs work through the proxy; `Keycloak` services
-  in the same environment should be reached directly and excluded from `HTTP_PROXY` (the current
-  `NO_PROXY` is `localhost,127.0.0.1`).
+  Yarn, GitHub, PyPI, Go, crates.io and Google OAuth. **Settings › Sandbox › Network** edits the list;
+  a running environment must restart before its proxy reads the new one. Package installs work through
+  the proxy; `Keycloak` services in the same environment should be reached directly and excluded from
+  `HTTP_PROXY` (the current `NO_PROXY` is `localhost,127.0.0.1`).
 - **Fail-closed.** A missing image, missing engine or rejected mount is an error on the environment and is
   surfaced to the caller; there is no silent unsandboxed fallback.
-- **Usage is cgroup-first.** `docker stats` supplies memory/CPU/PIDs/network/block; per-process attribution
-  inside the container is a later worker phase, so `processes` is empty for now and `runtimeOverheadBytes`
-  stays 0 until the VM/runtime split is measured.
+- **Usage is cgroup-first.** `docker stats` supplies memory/CPU/PIDs/network/block. `usages(workspaceId)`
+  returns only environments that are running and in scope, skipping containers that disappeared; the
+  host injects that provider into the system snapshot for the Memory monitor. Per-process attribution
+  inside the container is a later worker phase, so `processes` is empty for now and
+  `runtimeOverheadBytes` stays 0 until the VM/runtime split is measured.
 - **Persistence.** `~/.thinkrail/sandbox.json` holds settings, environments and project/workspace policies.
   Runtime state is re-read from the engine on `status`; a corrupt file falls back to disabled defaults.
 
 ## Follow-ups
 
-- Move the agent's bash/file execution into the container (worker or `BashOperations`) before calling the
-  feature a security boundary. This module alone does not sandbox the in-process agent.
+- Move MCP servers and extension server halves into the container; they still run on the host.
 - Add a Git broker for writable Git.
 - Add DAP/Inspector stdio support so debug mode can run inside the sandbox.
-- Surface the allowlist, denied requests and ingress ports in Settings instead of editing `sandbox.json`.
-- Add cgroup/worker process metrics to the Memory monitor.
-- Add the Settings/New Workspace/topbar UI and the RPC methods in `contracts`.
+- Surface denied proxy requests and per-process attribution inside the container.
+- Add the New Workspace "run in sandbox" choice; Settings and the topbar are done.

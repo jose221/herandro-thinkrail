@@ -436,14 +436,17 @@ export class DockerSandboxEngine implements SandboxEngine {
 	}
 
 	async usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
-		const result = await command([
-			"docker",
-			"stats",
-			"--no-stream",
-			"--format",
-			"{{.MemUsage}}|{{.CPUPerc}}|{{.PIDs}}|{{.NetIO}}|{{.BlockIO}}",
-			name,
-		]);
+		const result = await command(
+			[
+				"docker",
+				"stats",
+				"--no-stream",
+				"--format",
+				"{{.MemUsage}}|{{.CPUPerc}}|{{.PIDs}}|{{.NetIO}}|{{.BlockIO}}",
+				name,
+			],
+			5_000,
+		);
 		if (!result.ok) throw new Error(result.stderr || "Could not read sandbox usage.");
 		const [memory = "0B / 0B", cpu = "0%", pids = "0", net = "0B / 0B", block = "0B / 0B"] =
 			result.stdout.split("|");

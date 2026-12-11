@@ -82,6 +82,7 @@ export async function captureMemoryCheckpoint(input: {
 			name: entry.name,
 			rssBytes: entry.rssBytes,
 		}));
+	const sandboxBytes = snapshot.sandboxes.reduce((sum, entry) => sum + entry.cgroup.memoryBytes, 0);
 	const checkpoint: MemoryCheckpoint = {
 		id: randomUUID(),
 		at: Date.now(),
@@ -89,6 +90,7 @@ export async function captureMemoryCheckpoint(input: {
 		...(input.description?.trim() ? { description: trim(input.description.trim(), 500) } : {}),
 		...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
 		totalRssBytes: snapshot.processes.reduce((sum, entry) => sum + entry.rssBytes, 0),
+		...(sandboxBytes > 0 ? { sandboxBytes } : {}),
 		processes,
 	};
 	const current = read();

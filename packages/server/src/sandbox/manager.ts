@@ -144,11 +144,41 @@ export class SandboxManager {
 
 	async usage(environmentId: string): Promise<SandboxUsage> {
 		const environment = this.requireEnvironment(environmentId);
-		return this.engine.usage(
+		const usage = await this.engine.usage(
 			containerName(environmentId),
 			environment.id,
 			environment.workspaceIds,
 		);
+		return { ...usage, name: environment.name };
+	}
+
+	/** Running environments for a workspace (or all of them) without starting anything. */
+	async usages(workspaceId?: string): Promise<SandboxUsage[]> {
+		if (!this.store.enabled()) return [];
+		const environments = this.store
+			.environments()
+			.filter(
+				(environment) =>
+					(workspaceId === undefined || environment.workspaceIds.includes(workspaceId)) &&
+					(environment.state === "running" ||
+						environment.state === "starting" ||
+						environment.state === "idle"),
+			);
+		const results = await Promise.all(
+			environments.map(async (environment): Promise<SandboxUsage | null> => {
+				try {
+					const usage = await this.engine.usage(
+						containerName(environment.id),
+						environment.id,
+						environment.workspaceIds,
+					);
+					return { ...usage, name: environment.name };
+				} catch {
+					return null;
+				}
+			}),
+		);
+		return results.filter((usage): usage is SandboxUsage => usage !== null);
 	}
 
 	private attachWorkspace(

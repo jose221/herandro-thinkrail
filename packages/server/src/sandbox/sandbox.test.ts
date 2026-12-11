@@ -21,8 +21,10 @@ class FakeEngine implements SandboxEngine {
 	started: string[] = [];
 	stopped: string[] = [];
 	removed: string[] = [];
+	usageCalls: string[] = [];
 	running = false;
 	failImage = false;
+	failUsage = false;
 
 	async status() {
 		return { kind: this.kind, available: true, version: "test" };
@@ -67,7 +69,9 @@ class FakeEngine implements SandboxEngine {
 		options.onData(Buffer.from(command));
 		return { exitCode: 0 };
 	}
-	async usage(_name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
+	async usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
+		this.usageCalls.push(name);
+		if (this.failUsage) throw new Error("container is not running");
 		return {
 			environmentId,
 			workspaceIds,
@@ -208,7 +212,33 @@ test("usage is delegated to the engine", async () => {
 	if (!environment) throw new Error("expected an environment");
 	const usage = await manager.usage(environment.id);
 	expect(usage.environmentId).toBe(environment.id);
+	expect(usage.name).toBe("Project");
 	expect(usage.cgroup.memoryBytes).toBe(1024);
+});
+
+test("usage snapshots only cover running environments in scope", async () => {
+	const { store, manager, engine, target } = fixture();
+	expect(await manager.usages("ws-1")).toEqual([]);
+	expect(engine.usageCalls).toEqual([]);
+
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	const usage = await manager.usages("ws-1");
+	expect(usage).toHaveLength(1);
+	expect(usage[0]).toMatchObject({ environmentId: environment.id, name: "Project" });
+	expect(await manager.usages("ws-2")).toEqual([]);
+
+	await manager.stop(environment.id);
+	expect(await manager.usages("ws-1")).toEqual([]);
+});
+
+test("usage snapshots skip environments whose container is gone", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	await manager.ensureEnvironment(target);
+	engine.failUsage = true;
+	expect(await manager.usages("ws-1")).toEqual([]);
 });
 
 test("sandbox bash routes commands into the environment and filters env", async () => {
