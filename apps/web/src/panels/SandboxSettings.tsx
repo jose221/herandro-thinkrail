@@ -1,4 +1,4 @@
-import { RiPlayLine, RiStopLine } from "@remixicon/react";
+import { RiAddLine, RiCloseLine, RiPlayLine, RiStopLine } from "@remixicon/react";
 import {
 	SANDBOX_PROTOCOL_VERSION,
 	type SandboxEnvironment,
@@ -12,6 +12,7 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
 import { useCallback, useEffect, useState } from "react";
 import {
+	SETTINGS_INPUT,
 	SettingsChoice,
 	type SettingsChoiceOption,
 	SettingsGroup,
@@ -48,6 +49,7 @@ export function SandboxSettings() {
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
+	const [domain, setDomain] = useState("");
 
 	const load = useCallback(() => {
 		if (!supported) {
@@ -101,6 +103,26 @@ export function SandboxSettings() {
 	const setEnabled = (enabled: boolean) => update({ enabled });
 	const setMode = (mode: SandboxMode) => {
 		if (mode !== status?.settings.defaultMode) update({ defaultMode: mode });
+	};
+
+	const addDomain = () => {
+		if (!status) return;
+		const next = domain.trim().toLowerCase().replace(/\.$/, "");
+		if (!next || status.settings.network.allow.includes(next)) return;
+		update({
+			network: { ...status.settings.network, allow: [...status.settings.network.allow, next] },
+		});
+		setDomain("");
+	};
+
+	const removeDomain = (entry: string) => {
+		if (!status) return;
+		update({
+			network: {
+				...status.settings.network,
+				allow: status.settings.network.allow.filter((item) => item !== entry),
+			},
+		});
 	};
 
 	const run = (environment: SandboxEnvironment, action: "start" | "stop") => {
@@ -203,6 +225,86 @@ export function SandboxSettings() {
 									disabled={!status.settings.enabled || busy === "settings"}
 									testId="sandbox-default-mode"
 								/>
+							}
+						/>
+					</SettingsGroup>
+
+					<SettingsGroup title={t("settings.sandbox.network.title")} scope="device">
+						<SettingsRow
+							label={t("settings.sandbox.network.mode")}
+							description={t("settings.sandbox.network.modeDescription")}
+							control={
+								<SettingsChoice
+									label={t("settings.sandbox.network.mode")}
+									options={[
+										{ id: "allowlist", label: t("settings.sandbox.network.allowlist") },
+										{ id: "none", label: t("settings.sandbox.network.none") },
+									]}
+									value={status.settings.network.mode === "none" ? "none" : "allowlist"}
+									onSelect={(mode) => update({ network: { ...status.settings.network, mode } })}
+									testId="sandbox-network-mode"
+								/>
+							}
+						/>
+						<SettingsRow
+							layout="stacked"
+							label={t("settings.sandbox.network.allow.label")}
+							description={t("settings.sandbox.network.allow.description")}
+							control={
+								<span className="flex flex-col gap-8">
+									<span className="flex flex-wrap gap-4">
+										{status.settings.network.allow.length === 0 ? (
+											<span className="tr-text-metadata text-text-muted">
+												{t("settings.sandbox.network.allow.empty")}
+											</span>
+										) : (
+											status.settings.network.allow.map((entry) => (
+												<span
+													key={entry}
+													className="inline-flex items-center gap-4 rounded-xs border border-border-default px-8 py-2 tr-code-text text-text-default"
+												>
+													{entry}
+													<IconButton
+														variant="ghost"
+														size="s"
+														icon={RiCloseLine}
+														label={t("settings.sandbox.network.allow.remove", { domain: entry })}
+														tooltip={t("settings.sandbox.network.allow.remove", { domain: entry })}
+														onClick={() => removeDomain(entry)}
+													/>
+												</span>
+											))
+										)}
+									</span>
+									<span className="flex items-center gap-4">
+										<input
+											type="text"
+											value={domain}
+											placeholder={t("settings.sandbox.network.allow.placeholder")}
+											aria-label={t("settings.sandbox.network.allow.placeholder")}
+											onChange={(event) => setDomain(event.target.value)}
+											onKeyDown={(event) => {
+												if (event.key === "Enter") {
+													event.preventDefault();
+													addDomain();
+												}
+											}}
+											className={SETTINGS_INPUT}
+										/>
+										<Button
+											variant="outline"
+											size="s"
+											iconLeft={RiAddLine}
+											disabled={domain.trim().length === 0}
+											onClick={addDomain}
+										>
+											{t("settings.sandbox.network.allow.add")}
+										</Button>
+									</span>
+									<p className="tr-text-metadata text-text-muted">
+										{t("settings.sandbox.network.allow.restartHint")}
+									</p>
+								</span>
 							}
 						/>
 					</SettingsGroup>
