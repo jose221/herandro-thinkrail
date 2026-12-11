@@ -1,0 +1,308 @@
+import type {
+	SandboxEngineKind,
+	SandboxEngineStatus,
+	SandboxResources,
+	SandboxState,
+	SandboxUsage,
+} from "@thinkrail/contracts";
+
+export interface SandboxContainerSpec {
+	name: string;
+	image: string;
+	/** Working directory inside the container (same absolute path as the host). */
+	worktreePath: string;
+	/** Host folder mounted read-write: one worktree, or a project's worktree root. */
+	mountPath: string;
+	projectPath: string;
+	gitDir: string;
+	homeVolume: string;
+	resources: SandboxResources;
+	workspaceId: string;
+	environmentId: string;
+}
+
+export interface SandboxExecOptions {
+	onData: (data: Buffer) => void;
+	signal?: AbortSignal;
+	timeout?: number;
+	env?: Record<string, string>;
+}
+
+export interface SandboxEngine {
+	readonly kind: SandboxEngineKind;
+	status(): Promise<SandboxEngineStatus>;
+	ensureImage(image: string): Promise<void>;
+	create(spec: SandboxContainerSpec): Promise<void>;
+	start(name: string): Promise<void>;
+	stop(name: string): Promise<void>;
+	remove(name: string): Promise<void>;
+	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
+	usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage>;
+	exec(
+		name: string,
+		command: string,
+		cwd: string,
+		options: SandboxExecOptions,
+	): Promise<{ exitCode: number | null }>;
+}
+
+interface CommandResult {
+	ok: boolean;
+	stdout: string;
+	stderr: string;
+	exitCode: number;
+}
+
+async function command(args: string[], timeoutMs = 15_000): Promise<CommandResult> {
+	let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
+	try {
+		proc = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
+	} catch (error) {
+		return {
+			ok: false,
+			stdout: "",
+			stderr: error instanceof Error ? error.message : String(error),
+			exitCode: -1,
+		};
+	}
+	const timer = setTimeout(() => proc.kill(), timeoutMs);
+	try {
+		const [stdout, stderr, exitCode] = await Promise.all([
+			new Response(proc.stdout).text(),
+			new Response(proc.stderr).text(),
+			proc.exited,
+		]);
+		return { ok: exitCode === 0, stdout: stdout.trim(), stderr: stderr.trim(), exitCode };
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+async function pump(
+	stream: ReadableStream<Uint8Array>,
+	onData: (data: Buffer) => void,
+): Promise<void> {
+	const reader = stream.getReader();
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) return;
+			if (value) onData(Buffer.from(value));
+		}
+	} finally {
+		reader.releaseLock();
+	}
+}
+
+function parseSize(value: string): number {
+	const match = /^([\d.]+)\s*([kmgt]?i?b)$/i.exec(value.trim());
+	if (!match) return 0;
+	const amount = Number(match[1]);
+	const unit = (match[2] ?? "").toLowerCase();
+	const multipliers: Record<string, number> = {
+		b: 1,
+		kb: 1_000,
+		kib: 1_024,
+		mb: 1_000_000,
+		mib: 1_048_576,
+		gb: 1_000_000_000,
+		gib: 1_073_741_824,
+		tb: 1_000_000_000_000,
+		tib: 1_099_511_627_776,
+	};
+	return Math.round(amount * (multipliers[unit] ?? 0));
+}
+
+function parsePair(value: string): [number, number] {
+	const [left = "", right = ""] = value.split("/");
+	return [parseSize(left), parseSize(right)];
+}
+
+export class DockerSandboxEngine implements SandboxEngine {
+	readonly kind = "docker" as const;
+
+	async status(): Promise<SandboxEngineStatus> {
+		const result = await command(["docker", "version", "--format", "{{.Server.Version}}"]);
+		if (!result.ok) {
+			return {
+				kind: this.kind,
+				available: false,
+				detail: result.stderr || "Docker is not running.",
+			};
+		}
+		return { kind: this.kind, available: true, version: result.stdout };
+	}
+
+	async ensureImage(image: string): Promise<void> {
+		const result = await command(["docker", "image", "inspect", image]);
+		if (!result.ok) {
+			throw new Error(
+				`Sandbox image ${image} is missing. Build it with: docker build -t ${image} sandbox`,
+			);
+		}
+	}
+
+	async create(spec: SandboxContainerSpec): Promise<void> {
+		const exists = await command(["docker", "container", "inspect", spec.name]);
+		if (exists.ok) {
+			await this.start(spec.name);
+			return;
+		}
+		const mounts = [
+			`type=bind,src=${spec.mountPath},dst=${spec.mountPath}`,
+			`type=bind,src=${spec.gitDir},dst=${spec.gitDir},ro`,
+			`type=volume,src=${spec.homeVolume},dst=/home/sandbox`,
+		];
+		const args = [
+			"docker",
+			"run",
+			"-d",
+			"--name",
+			spec.name,
+			"--label",
+			"thinkrail.sandbox=1",
+			"--label",
+			`thinkrail.environment=${spec.environmentId}`,
+			"--label",
+			`thinkrail.workspace=${spec.workspaceId}`,
+			"--init",
+			"--user",
+			"1000:1000",
+			"--cap-drop=ALL",
+			"--security-opt",
+			"no-new-privileges",
+			"--read-only",
+			"--tmpfs",
+			"/tmp:rw,noexec,nosuid,size=512m",
+			"--pids-limit",
+			String(spec.resources.pids),
+			"--memory",
+			`${spec.resources.memoryMb}m`,
+			"--cpus",
+			String(spec.resources.cpus),
+			"--network",
+			"none",
+			"--workdir",
+			spec.worktreePath,
+			...mounts.flatMap((mount) => ["--mount", mount]),
+			spec.image,
+			"sleep",
+			"infinity",
+		];
+		const result = await command(args, 60_000);
+		if (!result.ok) throw new Error(result.stderr || "Could not create the sandbox container.");
+	}
+
+	async start(name: string): Promise<void> {
+		const result = await command(["docker", "start", name]);
+		if (!result.ok) throw new Error(result.stderr || `Could not start ${name}.`);
+	}
+
+	async stop(name: string): Promise<void> {
+		const result = await command(["docker", "stop", "-t", "5", name], 30_000);
+		if (!result.ok) throw new Error(result.stderr || `Could not stop ${name}.`);
+	}
+
+	async remove(name: string): Promise<void> {
+		const result = await command(["docker", "rm", "-f", name], 30_000);
+		if (!result.ok) throw new Error(result.stderr || `Could not remove ${name}.`);
+	}
+
+	async inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }> {
+		const result = await command(["docker", "inspect", "--format", "{{json .State}}", name]);
+		if (!result.ok) return { running: false, state: "error", detail: result.stderr };
+		try {
+			const state = JSON.parse(result.stdout) as { Running?: boolean; Status?: string };
+			if (state.Running) return { running: true, state: "running" };
+			if (state.Status === "exited" || state.Status === "created")
+				return { running: false, state: "stopped" };
+			return { running: false, state: "stopped" };
+		} catch {
+			return { running: false, state: "error", detail: "Could not parse docker inspect." };
+		}
+	}
+
+	async exec(
+		name: string,
+		command: string,
+		cwd: string,
+		options: SandboxExecOptions,
+	): Promise<{ exitCode: number | null }> {
+		const env = Object.entries(options.env ?? {}).flatMap(([key, value]) => [
+			"-e",
+			`${key}=${value}`,
+		]);
+		const proc = Bun.spawn(
+			[
+				"docker",
+				"exec",
+				"-i",
+				"--workdir",
+				cwd,
+				"--user",
+				"1000:1000",
+				...env,
+				name,
+				"bash",
+				"-lc",
+				command,
+			],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		let killed = false;
+		const kill = () => {
+			if (killed) return;
+			killed = true;
+			proc.kill();
+		};
+		const timer = options.timeout && options.timeout > 0 ? setTimeout(kill, options.timeout) : null;
+		options.signal?.addEventListener("abort", kill, { once: true });
+		try {
+			const [, , exitCode] = await Promise.all([
+				pump(proc.stdout, options.onData),
+				pump(proc.stderr, options.onData),
+				proc.exited,
+			]);
+			return { exitCode: killed ? null : exitCode };
+		} finally {
+			if (timer) clearTimeout(timer);
+			options.signal?.removeEventListener("abort", kill);
+		}
+	}
+
+	async usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
+		const result = await command([
+			"docker",
+			"stats",
+			"--no-stream",
+			"--format",
+			"{{.MemUsage}}|{{.CPUPerc}}|{{.PIDs}}|{{.NetIO}}|{{.BlockIO}}",
+			name,
+		]);
+		if (!result.ok) throw new Error(result.stderr || "Could not read sandbox usage.");
+		const [memory = "0B / 0B", cpu = "0%", pids = "0", net = "0B / 0B", block = "0B / 0B"] =
+			result.stdout.split("|");
+		const [memoryBytes, memoryLimitBytes] = parsePair(memory);
+		const [networkRxBytes, networkTxBytes] = parsePair(net);
+		const [blockReadBytes, blockWriteBytes] = parsePair(block);
+		return {
+			environmentId,
+			workspaceIds,
+			state: "running",
+			cgroup: {
+				memoryBytes,
+				memoryLimitBytes,
+				cpuPercent: Number.parseFloat(cpu) || 0,
+				pids: Number.parseInt(pids, 10) || 0,
+				blockReadBytes,
+				blockWriteBytes,
+				networkRxBytes,
+				networkTxBytes,
+			},
+			runtimeOverheadBytes: 0,
+			processes: [],
+		};
+	}
+}
+
+export const __testing = { command, parseSize, parsePair };

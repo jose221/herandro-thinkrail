@@ -94,6 +94,7 @@ import {
 	setProjectToolsHost,
 	setRequestReviewHandler,
 	setReviewCommentHandler,
+	setSessionBashResolver,
 	setSessionCreatedPublisher,
 	setSessionDeletedPublisher,
 	setSessionProjectResolver,
@@ -177,6 +178,7 @@ import {
 	setProjectPublisher,
 } from "../projects";
 import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "../reviews";
+import { resetSandboxManager, SandboxBashOperations, sandboxManager } from "../sandbox";
 import { getConfig, setSettingsPublisher } from "../settings";
 import {
 	createSpeechRelay,
@@ -278,6 +280,7 @@ import {
 	setReviewFailedPublisher,
 } from "./requestReview";
 import { runObservation } from "./runAnalytics";
+import { sandboxTargetForWorkspace } from "./sandboxTarget";
 import { hostSearch, setSearchTextPublisher } from "./search";
 import {
 	REVIEW_REFRESH_INTERVAL_MS,
@@ -420,6 +423,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	await initializeHostRuntime();
 	getConfig();
 	setPiTrustSeed(piTrustsProjectPath);
+	const sandbox = sandboxManager();
+	setSessionBashResolver((workspaceId, cwd) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target || cwd !== target.worktreePath) return null;
+		const mode = sandbox.modeFor(target);
+		if (mode === "off") return null;
+		return new SandboxBashOperations(sandbox, target, mode);
+	});
 	const {
 		port = 24242,
 		host = "localhost",
@@ -1511,6 +1522,8 @@ function restoreSeamDefaults(): void {
 	resetImages();
 	setPiTrustSeed(null);
 	setSessionProjectResolver(() => null);
+	setSessionBashResolver(null);
+	resetSandboxManager();
 	setTerminalPublisher(() => "unavailable");
 	setFeedbackPublisher(null);
 	setGithubStarPublisher(null);

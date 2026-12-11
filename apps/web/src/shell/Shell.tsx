@@ -24,6 +24,7 @@ import { canStartProjectlessChat } from "../panels/chatActions";
 import { NewWorkspaceDialog } from "../panels/NewWorkspaceDialog";
 import { RunDebugBar } from "../panels/RunDebugBar";
 import { RunDebugConfigDialog } from "../panels/RunDebugConfigDialog";
+import { SandboxBar } from "../panels/SandboxBar";
 import { SettingsDialog } from "../panels/SettingsDialog";
 import { SettledRemovalDialog } from "../panels/SettledRemovalDialog";
 import { SurveyInvitationDialog } from "../panels/SurveyInvitationDialog";
@@ -304,7 +305,12 @@ function ShellLayout() {
 					data-testid="topbar-actions"
 					className="window-no-drag ml-auto flex shrink-0 items-center gap-12"
 				>
-					{activeWorkspace && !activeChat ? <RunDebugBar workspaceId={activeWorkspace.id} /> : null}
+					{activeWorkspace && !activeChat ? (
+						<>
+							<RunDebugBar workspaceId={activeWorkspace.id} />
+							<SandboxBar workspaceId={activeWorkspace.id} />
+						</>
+					) : null}
 					{updates ? (
 						<UpdateReadyButton
 							updates={updates}

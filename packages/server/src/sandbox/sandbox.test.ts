@@ -1,0 +1,229 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_SANDBOX_SETTINGS, type SandboxUsage } from "@thinkrail/contracts";
+import { SandboxBashOperations } from "./bash";
+import type { SandboxContainerSpec, SandboxEngine } from "./engine";
+import { SandboxManager, type SandboxTarget } from "./manager";
+import { SandboxStore } from "./store";
+
+const dirs: string[] = [];
+
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+class FakeEngine implements SandboxEngine {
+	readonly kind = "docker" as const;
+	created: SandboxContainerSpec[] = [];
+	execCalls: Array<{ command: string; cwd: string; env?: Record<string, string> }> = [];
+	started: string[] = [];
+	stopped: string[] = [];
+	removed: string[] = [];
+	running = false;
+	failImage = false;
+
+	async status() {
+		return { kind: this.kind, available: true, version: "test" };
+	}
+	async ensureImage() {
+		if (this.failImage) throw new Error("missing image");
+	}
+	async create(spec: SandboxContainerSpec) {
+		this.created.push(spec);
+		this.running = true;
+	}
+	async start(name: string) {
+		this.started.push(name);
+		this.running = true;
+	}
+	async stop(name: string) {
+		this.stopped.push(name);
+		this.running = false;
+	}
+	async remove(name: string) {
+		this.removed.push(name);
+		this.running = false;
+	}
+	async inspect() {
+		return {
+			running: this.running,
+			state: this.running ? ("running" as const) : ("stopped" as const),
+		};
+	}
+	async exec(
+		_name: string,
+		command: string,
+		cwd: string,
+		options: { onData: (data: Buffer) => void; env?: Record<string, string> },
+	): Promise<{ exitCode: number | null }> {
+		this.execCalls.push({ command, cwd, ...(options.env ? { env: options.env } : {}) });
+		options.onData(Buffer.from(command));
+		return { exitCode: 0 };
+	}
+	async usage(_name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
+		return {
+			environmentId,
+			workspaceIds,
+			state: "running",
+			cgroup: {
+				memoryBytes: 1024,
+				memoryLimitBytes: 2048,
+				cpuPercent: 1,
+				pids: 2,
+				blockReadBytes: 0,
+				blockWriteBytes: 0,
+				networkRxBytes: 0,
+				networkTxBytes: 0,
+			},
+			runtimeOverheadBytes: 0,
+			processes: [],
+		};
+	}
+}
+
+function fixture() {
+	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
+	dirs.push(dir);
+	const store = new SandboxStore(join(dir, "sandbox.json"));
+	const engine = new FakeEngine();
+	const manager = new SandboxManager({
+		engine,
+		store,
+		id: () => "env-1",
+		now: () => 100,
+	});
+	const target: SandboxTarget = {
+		workspaceId: "ws-1",
+		projectId: "p-1",
+		projectName: "Project",
+		worktreePath: "/projects/app/workspace-1",
+		projectPath: "/projects/app",
+		kind: "managed",
+	};
+	return { dir, store, engine, manager, target };
+}
+
+test("disabled sandbox never calls the engine", async () => {
+	const { manager, engine, target } = fixture();
+	expect(await manager.ensureEnvironment(target)).toBeNull();
+	expect(engine.created).toHaveLength(0);
+});
+
+test("project mode creates one container, mounts the worktree root and .git read-only", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	expect(environment?.state).toBe("running");
+	expect(environment?.mode).toBe("project");
+	expect(engine.created).toHaveLength(1);
+	const spec = engine.created[0];
+	if (!spec) throw new Error("expected a container spec");
+	expect(spec.mountPath).toBe("/projects/app");
+	expect(spec.gitDir).toBe("/projects/app/.git");
+	expect(spec.worktreePath).toBe("/projects/app/workspace-1");
+	expect(spec.resources.cpus).toBe(DEFAULT_SANDBOX_SETTINGS.defaultResources.cpus);
+});
+
+test("ensure is idempotent and attaches a second worktree of the same project", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const first = await manager.ensureEnvironment(target);
+	const second = await manager.ensureEnvironment({ ...target, workspaceId: "ws-2" });
+	expect(second?.id).toBe(first?.id);
+	expect(second?.workspaceIds).toEqual(["ws-1", "ws-2"]);
+	expect(engine.created).toHaveLength(1);
+	expect(engine.started.length).toBeLessThanOrEqual(1);
+});
+
+test("workspace mode uses its own environment and mounts only the worktree", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true, defaultMode: "workspace" });
+	const environment = await manager.ensureEnvironment(target);
+	expect(environment?.mode).toBe("workspace");
+	expect(engine.created[0]?.mountPath).toBe("/projects/app/workspace-1");
+});
+
+test("stop and remove reach the engine and update the store", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	await manager.stop(environment.id);
+	expect(engine.stopped).toEqual(["tr-sandbox-env-1"]);
+	expect(store.environments()[0]?.state).toBe("stopped");
+	await manager.remove(environment.id);
+	expect(engine.removed).toEqual(["tr-sandbox-env-1"]);
+	expect(store.environments()).toHaveLength(0);
+});
+
+test("a missing image becomes a visible error and does not fall back", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	engine.failImage = true;
+	await expect(manager.ensureEnvironment(target)).rejects.toThrow("missing image");
+	expect(store.environments()[0]?.state).toBe("error");
+	expect(store.environments()[0]?.lastError).toContain("missing image");
+});
+
+test("the environment limit is enforced", async () => {
+	const { store, manager, target } = fixture();
+	store.updateSettings({ enabled: true, maxEnvironments: 1 });
+	await manager.ensureEnvironment(target);
+	await expect(
+		manager.ensureEnvironment({
+			...target,
+			workspaceId: "ws-2",
+			projectId: "p-2",
+			projectName: "Other",
+			worktreePath: "/other/workspace-1",
+			projectPath: "/other",
+		}),
+	).rejects.toThrow("Sandbox limit reached");
+});
+
+test("status reports engine availability and environment state", async () => {
+	const { store, manager, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	const status = await manager.status();
+	expect(status.engine).toEqual({ kind: "docker", available: true, version: "test" });
+	expect(status.environments.find((entry) => entry.id === environment.id)?.state).toBe("running");
+});
+
+test("usage is delegated to the engine", async () => {
+	const { store, manager, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	const usage = await manager.usage(environment.id);
+	expect(usage.environmentId).toBe(environment.id);
+	expect(usage.cgroup.memoryBytes).toBe(1024);
+});
+
+test("sandbox bash routes commands into the environment and filters env", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const ops = new SandboxBashOperations(manager, target, "project");
+	const chunks: Buffer[] = [];
+	const result = await ops.exec("npm test", target.worktreePath, {
+		onData: (data) => chunks.push(data),
+		env: { PATH: "/host/bin", TERM: "xterm", SECRET_TOKEN: "nope" },
+		timeout: 1000,
+	});
+	expect(result.exitCode).toBe(0);
+	expect(Buffer.concat(chunks).toString()).toBe("npm test");
+	expect(engine.execCalls[0]?.cwd).toBe(target.worktreePath);
+	expect(engine.execCalls[0]?.env).toEqual({ HOME: "/home/sandbox", TERM: "xterm" });
+});
+
+test("sandbox bash refuses a cwd outside the mounted workspace", async () => {
+	const { store, manager, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const ops = new SandboxBashOperations(manager, target, "workspace");
+	await expect(
+		ops.exec("cat /etc/passwd", "/projects/app/workspace-2", { onData: () => {} }),
+	).rejects.toThrow("escapes the workspace");
+});

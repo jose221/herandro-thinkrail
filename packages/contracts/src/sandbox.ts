@@ -1,0 +1,138 @@
+/**
+ * Optional per-project sandbox. It is an execution environment, not a
+ * workspace: one environment can host every worktree of a project.
+ */
+export type SandboxMode = "off" | "project" | "stack" | "workspace";
+
+export type SandboxState = "stopped" | "starting" | "running" | "idle" | "stopping" | "error";
+
+export type SandboxEngineKind = "docker" | "podman";
+
+export interface SandboxResources {
+	cpus: number;
+	memoryMb: number;
+	pids: number;
+	diskMb: number;
+}
+
+export type SandboxNetworkMode = "none" | "allowlist" | "full";
+
+export interface SandboxNetworkPolicy {
+	mode: SandboxNetworkMode;
+	allow: string[];
+	allowHost: boolean;
+	allowLan: boolean;
+	phases?: {
+		install?: "none" | "allowlist";
+		run?: "none" | "allowlist";
+		services?: "allowlist" | "full";
+	};
+}
+
+export interface SandboxSettings {
+	enabled: boolean;
+	engine: SandboxEngineKind;
+	defaultMode: SandboxMode;
+	idleTimeoutMinutes: number;
+	maxRuntimeMinutes: number;
+	maxEnvironments: number;
+	diskQuotaGb: number;
+	defaultResources: SandboxResources;
+	network: SandboxNetworkPolicy;
+	stopVmWhenIdle: boolean;
+}
+
+export interface ProjectSandboxPolicy {
+	mode: SandboxMode;
+	stackId?: string;
+	idleTimeoutMinutes?: number;
+	resources?: Partial<SandboxResources>;
+	network?: Partial<SandboxNetworkPolicy>;
+}
+
+export interface WorkspaceSandboxOverride {
+	mode?: SandboxMode;
+	stackId?: string;
+	ephemeral?: boolean;
+}
+
+export interface SandboxEnvironment {
+	id: string;
+	name: string;
+	mode: Exclude<SandboxMode, "off">;
+	projectIds: string[];
+	workspaceIds: string[];
+	image: string;
+	state: SandboxState;
+	resources: SandboxResources;
+	network: SandboxNetworkPolicy;
+	createdAt: number;
+	lastUsedAt: number;
+	lastError?: string;
+}
+
+export interface SandboxEngineStatus {
+	kind: SandboxEngineKind;
+	available: boolean;
+	version?: string;
+	detail?: string;
+}
+
+export interface SandboxStatus {
+	settings: SandboxSettings;
+	engine: SandboxEngineStatus;
+	environments: SandboxEnvironment[];
+}
+
+export interface SandboxUsage {
+	environmentId: string;
+	workspaceIds: string[];
+	state: SandboxState;
+	cgroup: {
+		memoryBytes: number;
+		memoryLimitBytes: number;
+		cpuPercent: number;
+		pids: number;
+		blockReadBytes: number;
+		blockWriteBytes: number;
+		networkRxBytes: number;
+		networkTxBytes: number;
+	};
+	runtimeOverheadBytes: number;
+	processes: Array<{
+		pid: number;
+		name: string;
+		workspaceId?: string;
+		kind: "agent" | "terminal" | "dev-server" | "lsp" | "mcp" | "android" | "other";
+		rssBytes: number;
+		cpuPercent: number;
+	}>;
+}
+
+export const DEFAULT_SANDBOX_RESOURCES: SandboxResources = {
+	cpus: 2,
+	memoryMb: 2048,
+	pids: 512,
+	diskMb: 10_240,
+};
+
+export const DEFAULT_SANDBOX_NETWORK: SandboxNetworkPolicy = {
+	mode: "allowlist",
+	allow: [],
+	allowHost: false,
+	allowLan: false,
+	phases: { install: "allowlist", run: "allowlist", services: "allowlist" },
+};
+
+export const DEFAULT_SANDBOX_SETTINGS: SandboxSettings = {
+	enabled: false,
+	engine: "docker",
+	defaultMode: "project",
+	idleTimeoutMinutes: 15,
+	maxRuntimeMinutes: 480,
+	maxEnvironments: 4,
+	diskQuotaGb: 40,
+	defaultResources: DEFAULT_SANDBOX_RESOURCES,
+	network: DEFAULT_SANDBOX_NETWORK,
+	stopVmWhenIdle: true,
+};

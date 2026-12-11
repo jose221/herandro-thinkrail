@@ -31,6 +31,7 @@ const GATED = [
 	SettingsSection.Extensions,
 	SettingsSection.Skills,
 	SettingsSection.Workspaces,
+	SettingsSection.Sandbox,
 ];
 
 const ids = (protocolVersion: number | null, hasUpdates: boolean) =>
@@ -89,6 +90,7 @@ describe("settingsNavGroups", () => {
 				SettingsSection.Acp,
 				SettingsSection.Templates,
 				SettingsSection.Environment,
+				SettingsSection.Sandbox,
 			],
 			[
 				SettingsSection.Appearance,

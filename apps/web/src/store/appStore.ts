@@ -557,6 +557,7 @@ export const SettingsSection = {
 	Subagents: "subagents",
 	Text: "text",
 	Acp: "acp",
+	Sandbox: "sandbox",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];
 

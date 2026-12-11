@@ -18,6 +18,7 @@ import {
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	SANDBOX_PROTOCOL_VERSION,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
@@ -720,6 +721,14 @@ export const SETTING = {
 		section: SettingsSection.Feedback,
 		label: "settings.feedback.emailLabel",
 		keywords: ["feedback", "mail", "contact"],
+	},
+	sandboxEnable: {
+		id: "sandbox-enable",
+		section: SettingsSection.Sandbox,
+		label: "settings.sandbox.enable.label",
+		description: "settings.sandbox.enable.description",
+		keywords: ["sandbox", "container", "docker", "isolation", "security"],
+		requiresProtocolVersion: SANDBOX_PROTOCOL_VERSION,
 	},
 } as const satisfies Record<string, SettingEntry>;
 

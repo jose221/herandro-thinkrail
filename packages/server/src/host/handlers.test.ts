@@ -41,6 +41,7 @@ import {
 	PROVIDER_CONFIG_OPEN_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_PROTOCOL_VERSION,
 	PROVIDER_MODELS_PROTOCOL_VERSION,
+	SANDBOX_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
@@ -207,6 +208,12 @@ test("settings.update gates the ACP start timeout on its protocol version", asyn
 			{ ...CTX, protocolVersion: ACP_START_TIMEOUT_PROTOCOL_VERSION - 1 },
 		),
 	).rejects.toThrow("ACP settings require a newer host protocol.");
+});
+
+test("sandbox controls are refused by an older host protocol", async () => {
+	await expect(
+		handleRequest("sandbox.status", {}, { ...CTX, protocolVersion: SANDBOX_PROTOCOL_VERSION - 1 }),
+	).rejects.toThrow("Sandbox controls require a newer host protocol.");
 });
 
 test.skipIf(process.platform === "win32")(

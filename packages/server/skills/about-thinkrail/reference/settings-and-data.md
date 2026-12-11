@@ -34,6 +34,10 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Environment** — choose an alternate `pi` config directory (`PI_CODING_AGENT_DIR`)
   and extra environment variables passed to the agent, terminals, and MCP servers (applies on next
   app restart; host-wide).
+- **Settings › Sandbox** — optional hardened container for a project's agent shell, builds and
+  tests: enable it, choose per-project or per-workspace isolation, see the Docker engine status and
+  start/stop environments. File tools and extensions still run on the host; package installs and
+  external services await the network proxy phase.
 
 ### Interface
 - **Settings › Appearance** — themes, light/dark/system mode, and (desktop app only) interface zoom,

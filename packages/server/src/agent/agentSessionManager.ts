@@ -5,8 +5,10 @@ import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
+	type BashOperations,
 	type CreateAgentSessionOptions,
 	createAgentSession,
+	createCodingTools,
 	type ExtensionCommandContext,
 	type ExtensionError,
 	type ExtensionFactory,
@@ -427,6 +429,21 @@ export function setSessionStatePublisher(fn: (record: SessionStateRecord) => voi
 let resolveProjectId: (workspaceId: string) => string | null = () => null;
 export function setSessionProjectResolver(fn: (workspaceId: string) => string | null): void {
 	resolveProjectId = fn;
+}
+
+export type SessionBashResolver = (
+	workspaceId: string,
+	cwd: string,
+) => BashOperations | null | Promise<BashOperations | null>;
+
+let resolveSessionBash: SessionBashResolver = () => null;
+
+/**
+ * Optional host seam: when a workspace is sandboxed, return BashOperations that
+ * execute the agent's shell inside its environment. `null` keeps the local shell.
+ */
+export function setSessionBashResolver(fn: SessionBashResolver | null): void {
+	resolveSessionBash = fn ?? (() => null);
 }
 
 function persistedCompletion(sessionId: string) {
@@ -1706,8 +1723,19 @@ async function createParentSessionInternal(
 			sessions.get(sessionId)?.commands === commands && canDeliverCompletion(),
 	});
 	try {
+		const sandboxBash = await resolveSessionBash(workspaceId, cwd);
+		const sandboxedOptions = sandboxBash
+			? {
+					...agentOptions,
+					noTools: "builtin" as const,
+					customTools: [
+						...(agentOptions.customTools ?? []),
+						...createCodingTools(cwd, { bash: { operations: sandboxBash } }),
+					],
+				}
+			: agentOptions;
 		const result = await createAgentSession({
-			...agentOptions,
+			...sandboxedOptions,
 			modelRuntime: generation.runtime,
 			resourceLoader: await buildResourceLoader(
 				cwd,

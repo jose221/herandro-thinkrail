@@ -1,0 +1,269 @@
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import type {
+	SandboxEnvironment,
+	SandboxMode,
+	SandboxSettings,
+	SandboxState,
+	SandboxStatus,
+	SandboxUsage,
+} from "@thinkrail/contracts";
+import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
+import type { SandboxStore } from "./store";
+
+export type SandboxWorkspaceKind = "default" | "managed" | "external" | "chat";
+
+export interface SandboxTarget {
+	workspaceId: string;
+	projectId: string;
+	projectName: string;
+	worktreePath: string;
+	projectPath: string;
+	kind: SandboxWorkspaceKind;
+}
+
+function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
+	if (target.kind === "default") return target.projectPath;
+	if (mode === "project" && target.kind === "managed") return dirname(target.worktreePath);
+	return target.worktreePath;
+}
+
+const DEFAULT_IMAGE = "thinkrail/sandbox-base:1";
+
+export interface SandboxManagerOptions {
+	engine: SandboxEngine;
+	store: SandboxStore;
+	image?: string;
+	now?: () => number;
+	id?: () => string;
+}
+
+function containerName(environmentId: string): string {
+	return `tr-sandbox-${environmentId}`;
+}
+
+function mergeMode(target: SandboxTarget, mode: SandboxMode): boolean {
+	return mode !== "off" && target.worktreePath.length > 0;
+}
+
+export class SandboxManager {
+	private readonly engine: SandboxEngine;
+	private readonly store: SandboxStore;
+	private readonly image: string;
+	private readonly now: () => number;
+	private readonly id: () => string;
+	private readonly pending = new Map<string, Promise<SandboxEnvironment | null>>();
+
+	constructor(options: SandboxManagerOptions) {
+		this.engine = options.engine;
+		this.store = options.store;
+		this.image = options.image ?? DEFAULT_IMAGE;
+		this.now = options.now ?? Date.now;
+		this.id = options.id ?? randomUUID;
+	}
+
+	async status(): Promise<SandboxStatus> {
+		const engine = await this.engine.status();
+		const environments = await Promise.all(
+			this.store.environments().map(async (environment) => {
+				const state = await this.engine.inspect(containerName(environment.id)).catch(() => null);
+				if (!state) return environment;
+				return {
+					...environment,
+					state: state.state,
+					...(state.detail ? { lastError: state.detail } : {}),
+				};
+			}),
+		);
+		return { settings: this.store.settings(), engine, environments };
+	}
+
+	settings(): SandboxSettings {
+		return this.store.settings();
+	}
+
+	updateSettings(patch: Partial<SandboxSettings>): SandboxSettings {
+		return this.store.updateSettings(patch);
+	}
+
+	modeFor(target: SandboxTarget): SandboxMode {
+		if (!this.store.enabled()) return "off";
+		const override = this.store.workspaceOverride(target.workspaceId)?.mode;
+		if (override) return override;
+		const project = this.store.projectPolicy(target.projectId)?.mode;
+		if (project) return project;
+		return this.store.settings().defaultMode;
+	}
+
+	async ensureEnvironment(target: SandboxTarget): Promise<SandboxEnvironment | null> {
+		const mode = this.modeFor(target);
+		if (mode === "off" || !mergeMode(target, mode)) return null;
+		const existing = this.findEnvironment(target, mode);
+		if (existing) return this.startEnvironment(this.attachWorkspace(existing, target));
+		const pending = this.pending.get(target.workspaceId);
+		if (pending) return pending;
+		const created = this.createEnvironment(target, mode).finally(() => {
+			this.pending.delete(target.workspaceId);
+		});
+		this.pending.set(target.workspaceId, created);
+		return created;
+	}
+
+	async start(environmentId: string): Promise<SandboxEnvironment> {
+		const environment = this.requireEnvironment(environmentId);
+		return this.startEnvironment(environment);
+	}
+
+	async stop(environmentId: string): Promise<SandboxEnvironment> {
+		const environment = this.requireEnvironment(environmentId);
+		await this.engine.stop(containerName(environmentId));
+		const stopped = { ...environment, state: "stopped" as SandboxState, lastUsedAt: this.now() };
+		this.store.upsertEnvironment(stopped);
+		return stopped;
+	}
+
+	async remove(environmentId: string): Promise<void> {
+		const environment = this.requireEnvironment(environmentId);
+		await this.engine.remove(containerName(environmentId)).catch(() => {});
+		this.store.removeEnvironment(environment.id);
+	}
+
+	async exec(
+		environmentId: string,
+		command: string,
+		cwd: string,
+		options: SandboxExecOptions,
+	): Promise<{ exitCode: number | null }> {
+		const environment = this.requireEnvironment(environmentId);
+		const running = await this.startEnvironment(environment);
+		return this.engine.exec(containerName(running.id), command, cwd, options);
+	}
+
+	async usage(environmentId: string): Promise<SandboxUsage> {
+		const environment = this.requireEnvironment(environmentId);
+		return this.engine.usage(
+			containerName(environmentId),
+			environment.id,
+			environment.workspaceIds,
+		);
+	}
+
+	private attachWorkspace(
+		environment: SandboxEnvironment,
+		target: SandboxTarget,
+	): SandboxEnvironment {
+		if (environment.workspaceIds.includes(target.workspaceId)) return environment;
+		const attached = {
+			...environment,
+			workspaceIds: [...environment.workspaceIds, target.workspaceId],
+			lastUsedAt: this.now(),
+		};
+		this.store.upsertEnvironment(attached);
+		return attached;
+	}
+
+	private findEnvironment(
+		target: SandboxTarget,
+		mode: SandboxMode,
+	): SandboxEnvironment | undefined {
+		return this.store
+			.environments()
+			.find(
+				(environment) =>
+					environment.state !== "error" &&
+					environment.mode === mode &&
+					environment.projectIds.includes(target.projectId) &&
+					(mode !== "workspace" || environment.workspaceIds.includes(target.workspaceId)),
+			);
+	}
+
+	private async createEnvironment(
+		target: SandboxTarget,
+		mode: Exclude<SandboxMode, "off">,
+	): Promise<SandboxEnvironment> {
+		const settings = this.store.settings();
+		for (const stale of this.store.environments()) {
+			if (
+				stale.state === "error" &&
+				stale.mode === mode &&
+				stale.projectIds.includes(target.projectId)
+			) {
+				this.store.removeEnvironment(stale.id);
+			}
+		}
+		if (this.store.environments().length >= settings.maxEnvironments) {
+			throw new Error(
+				`Sandbox limit reached (${settings.maxEnvironments}). Stop and remove an environment first.`,
+			);
+		}
+		const project = this.store.projectPolicy(target.projectId);
+		const resources = {
+			...settings.defaultResources,
+			...(project?.resources ?? {}),
+		};
+		const network = {
+			...settings.network,
+			...(project?.network ?? {}),
+		};
+		const environment: SandboxEnvironment = {
+			id: this.id(),
+			name: target.projectName,
+			mode,
+			projectIds: [target.projectId],
+			workspaceIds: [target.workspaceId],
+			image: this.image,
+			state: "starting",
+			resources,
+			network,
+			createdAt: this.now(),
+			lastUsedAt: this.now(),
+		};
+		this.store.upsertEnvironment(environment);
+		try {
+			await this.engine.ensureImage(environment.image);
+			const spec: SandboxContainerSpec = {
+				name: containerName(environment.id),
+				image: environment.image,
+				worktreePath: target.worktreePath,
+				mountPath: mountPathFor(target, mode),
+				projectPath: target.projectPath,
+				gitDir: join(target.projectPath, ".git"),
+				homeVolume: `tr-sandbox-home-${environment.id}`,
+				resources,
+				workspaceId: target.workspaceId,
+				environmentId: environment.id,
+			};
+			await this.engine.create(spec);
+			const running = { ...environment, state: "running" as SandboxState };
+			this.store.upsertEnvironment(running);
+			return running;
+		} catch (error) {
+			const failed: SandboxEnvironment = {
+				...environment,
+				state: "error",
+				lastError: error instanceof Error ? error.message : String(error),
+			};
+			this.store.upsertEnvironment(failed);
+			throw error;
+		}
+	}
+
+	private async startEnvironment(environment: SandboxEnvironment): Promise<SandboxEnvironment> {
+		const inspected = await this.engine.inspect(containerName(environment.id));
+		if (inspected.running) {
+			const running = { ...environment, state: "running" as SandboxState, lastUsedAt: this.now() };
+			this.store.upsertEnvironment(running);
+			return running;
+		}
+		await this.engine.start(containerName(environment.id));
+		const started = { ...environment, state: "running" as SandboxState, lastUsedAt: this.now() };
+		this.store.upsertEnvironment(started);
+		return started;
+	}
+
+	private requireEnvironment(environmentId: string): SandboxEnvironment {
+		const environment = this.store.environments().find((entry) => entry.id === environmentId);
+		if (!environment) throw new Error(`Unknown sandbox environment: ${environmentId}`);
+		return environment;
+	}
+}

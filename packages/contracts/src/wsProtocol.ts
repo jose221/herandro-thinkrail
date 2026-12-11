@@ -190,6 +190,7 @@ import type {
 	WireCustomMessage,
 	WireModel,
 } from "./piProtocol";
+import type { SandboxEnvironment, SandboxSettings, SandboxStatus, SandboxUsage } from "./sandbox";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
 
 export interface TerminalDataPush {
@@ -237,7 +238,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 150;
+export const PROTOCOL_VERSION = 151;
+export const SANDBOX_PROTOCOL_VERSION = 151;
 export const GIT_CHECKS_PROTOCOL_VERSION = 150;
 export const IDE_NAVIGATION_PROTOCOL_VERSION = 149;
 export const TOOL_SYNC_PROTOCOL_VERSION = 148;
@@ -865,6 +867,12 @@ export const WS_METHODS = {
 	systemResourcesCheckpoints: "system.resources.checkpoints",
 	systemResourcesAnalyze: "system.resources.analyze",
 	systemProcessKill: "system.process.kill",
+	sandboxStatus: "sandbox.status",
+	sandboxSettingsUpdate: "sandbox.settings.update",
+	sandboxStart: "sandbox.start",
+	sandboxStop: "sandbox.stop",
+	sandboxRemove: "sandbox.remove",
+	sandboxUsage: "sandbox.usage",
 	gitControlBranches: "git.control.branches",
 	gitControlStatus: "git.control.status",
 	gitControlLog: "git.control.log",
@@ -2386,6 +2394,18 @@ export interface WsMethodMap {
 		params: { pid: number; signal?: "SIGTERM" | "SIGKILL" };
 		result: Ack;
 	};
+	"sandbox.status": { params: Record<string, never>; result: SandboxStatus };
+	"sandbox.settings.update": {
+		params: Partial<SandboxSettings>;
+		result: SandboxStatus;
+	};
+	"sandbox.start": {
+		params: { environmentId?: string; workspaceId?: string };
+		result: SandboxStatus;
+	};
+	"sandbox.stop": { params: { environmentId: string }; result: SandboxEnvironment };
+	"sandbox.remove": { params: { environmentId: string }; result: Ack };
+	"sandbox.usage": { params: { environmentId: string }; result: SandboxUsage };
 	"git.control.branches": {
 		params: { workspaceId: string };
 		result: GitControlBranches;

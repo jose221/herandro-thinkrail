@@ -43,6 +43,7 @@ import { ModelsSettings } from "./ModelsSettings";
 import { NotificationsSettings } from "./NotificationsSettings";
 import { PrivacySettings } from "./PrivacySettings";
 import { ProvidersSettings } from "./ProvidersSettings";
+import { SandboxSettings } from "./SandboxSettings";
 import { SettingsSearchField, SettingsSearchResults } from "./SettingsSearchView";
 import { SETTINGS_PANEL_ID, SettingsTabs, settingsTabId } from "./SettingsTabs";
 import { SkillsSettings } from "./SkillsSettings";
@@ -92,6 +93,8 @@ function sectionContent(section: SettingsSection, injected: SectionContent): Rea
 			return <TemplatesSettings />;
 		case SettingsSection.Environment:
 			return <EnvironmentSettings />;
+		case SettingsSection.Sandbox:
+			return <SandboxSettings />;
 		case SettingsSection.Extensions:
 			return <ExtensionsSettings />;
 		case SettingsSection.Skills:

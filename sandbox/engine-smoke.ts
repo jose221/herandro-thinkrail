@@ -1,0 +1,122 @@
+#!/usr/bin/env bun
+/**
+ * Phase 0/1 spike: exercise the real DockerSandboxEngine against a git
+ * worktree. Run with `bun sandbox/engine-smoke.ts` while Docker is running.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DEFAULT_SANDBOX_RESOURCES } from "@thinkrail/contracts";
+import { DockerSandboxEngine } from "../packages/server/src/sandbox/engine";
+
+const repo = new URL("..", import.meta.url).pathname;
+const tempRoot = join(repo, "sandbox", ".tmp");
+mkdirSync(tempRoot, { recursive: true });
+const project = mkdtempSync(join(tempRoot, "project-"));
+const worktree = join(project, "worktree");
+const image = "thinkrail-sandbox-smoke:1";
+const name = "tr-sandbox-engine-smoke";
+const homeVolume = "tr-sandbox-engine-smoke-home";
+
+function sh(args: string[], cwd = project) {
+	const result = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
+	const out = result.stdout.toString().trim();
+	const err = result.stderr.toString().trim();
+	if (result.exitCode !== 0) throw new Error(`${args.join(" ")}: ${err || out}`);
+	return out;
+}
+
+function raw(args: string[], check = true) {
+	const result = Bun.spawnSync(args, { stdout: "pipe", stderr: "pipe" });
+	const out = result.stdout.toString().trim();
+	const err = result.stderr.toString().trim();
+	if (check && result.exitCode !== 0) throw new Error(`${args.join(" ")}: ${err || out}`);
+	return { out, err, code: result.exitCode ?? 0 };
+}
+
+function assert(condition: boolean, message: string) {
+	if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
+	console.log(`ok: ${message}`);
+}
+
+console.log(`project: ${project}`);
+try {
+	sh(["git", "init", "-q"]);
+	sh(["git", "config", "user.email", "sandbox@test"]);
+	sh(["git", "config", "user.name", "Sandbox Test"]);
+	writeFileSync(join(project, "README.md"), "hello\n");
+	sh(["git", "add", "README.md"]);
+	sh(["git", "commit", "-qm", "init"]);
+	sh(["git", "worktree", "add", "-b", "sandbox-test", worktree, "HEAD"]);
+	writeFileSync(join(worktree, "inside.txt"), "from host\n");
+
+	const engine = new DockerSandboxEngine();
+	const status = await engine.status();
+	assert(status.available, "docker engine is available");
+	await engine.ensureImage(image);
+	raw(["docker", "rm", "-f", name], false);
+	raw(["docker", "volume", "rm", "-f", homeVolume], false);
+
+	await engine.create({
+		name,
+		image,
+		worktreePath: worktree,
+		mountPath: worktree,
+		projectPath: project,
+		gitDir: join(project, ".git"),
+		homeVolume,
+		resources: { ...DEFAULT_SANDBOX_RESOURCES, cpus: 1, memoryMb: 256, pids: 128 },
+		workspaceId: "ws-smoke",
+		environmentId: "env-smoke",
+	});
+
+	const inspected = await engine.inspect(name);
+	assert(
+		inspected.running && inspected.state === "running",
+		"engine reports the container running",
+	);
+
+	const inside = raw([
+		"docker",
+		"exec",
+		name,
+		"bash",
+		"-lc",
+		[
+			"set -eu",
+			"id -u",
+			"test ! -e /Users/joseangelalvaradogonzalez/.ssh",
+			"test ! -e /Users/joseangelalvaradogonzalez/.thinkrail",
+			"test ! -e /var/run/docker.sock",
+			"cat inside.txt",
+			"git status --short",
+			"! touch /workspace-denied",
+			"! touch .git/denied",
+			"echo worktree-ok",
+		].join("\n"),
+	]).out;
+	assert(inside.includes("1000"), "container runs as the sandbox uid");
+	assert(inside.includes("worktree-ok"), "worktree is writable and .git is read-only");
+
+	const chunks: Buffer[] = [];
+	const exec = await engine.exec(name, "id -u; pwd; cat inside.txt", worktree, {
+		onData: (data) => chunks.push(data),
+		timeout: 10_000,
+	});
+	const execOutput = Buffer.concat(chunks).toString("utf8");
+	assert(exec.exitCode === 0 && execOutput.includes("1000"), "engine exec runs as the sandbox uid");
+	assert(execOutput.includes(worktree), "engine exec lands in the worktree cwd");
+
+	const usage = await engine.usage(name, "env-smoke", ["ws-smoke"]);
+	assert(usage.cgroup.memoryLimitBytes > 0, "engine reads a memory limit");
+	assert(usage.cgroup.pids >= 1, "engine reads pids");
+
+	await engine.stop(name);
+	const stopped = await engine.inspect(name);
+	assert(!stopped.running, "engine stops the container");
+
+	console.log("\nALL ENGINE SMOKE CHECKS PASSED");
+} finally {
+	raw(["docker", "rm", "-f", name], false);
+	raw(["docker", "volume", "rm", "-f", homeVolume], false);
+	rmSync(project, { recursive: true, force: true });
+}

@@ -32,6 +32,7 @@ import {
 	PROVIDER_CONFIG_OPEN_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_PROTOCOL_VERSION,
 	PROVIDER_MODELS_PROTOCOL_VERSION,
+	SANDBOX_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -350,6 +351,7 @@ import {
 	sendableComments,
 	updateComment,
 } from "../reviews";
+import { sandboxManager } from "../sandbox";
 import { findWorkspaceUsages, searchWorkspaceSymbols } from "../search";
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
@@ -513,6 +515,7 @@ import {
 import { startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
 import { runObservation } from "./runAnalytics";
+import { sandboxTargetForWorkspace } from "./sandboxTarget";
 import { hostSearch, publishSearchText } from "./search";
 import { trailingSingleFlight } from "./sessionStateList";
 import {
@@ -2179,6 +2182,31 @@ const handlers: WsHandlers = {
 		await killMonitoredProcess(params.pid, params.signal);
 		return { ok: true } as const;
 	},
+	"sandbox.status": () => sandboxManager().status(),
+	"sandbox.settings.update": async (params) => {
+		sandboxManager().updateSettings(params);
+		return sandboxManager().status();
+	},
+	"sandbox.start": async (params) => {
+		const manager = sandboxManager();
+		if (params.environmentId) {
+			await manager.start(params.environmentId);
+		} else if (params.workspaceId) {
+			const target = sandboxTargetForWorkspace(params.workspaceId);
+			if (!target) throw new Error(`Unknown workspace: ${params.workspaceId}`);
+			const environment = await manager.ensureEnvironment(target);
+			if (!environment) throw new Error("This workspace is not sandboxed.");
+		} else {
+			throw new Error("sandbox.start needs an environmentId or workspaceId.");
+		}
+		return manager.status();
+	},
+	"sandbox.stop": (params) => sandboxManager().stop(params.environmentId),
+	"sandbox.remove": async (params) => {
+		await sandboxManager().remove(params.environmentId);
+		return { ok: true } as const;
+	},
+	"sandbox.usage": (params) => sandboxManager().usage(params.environmentId),
 	"git.control.branches": (params) => gitControlBranches(params.workspaceId),
 	"git.control.status": (params) => gitControlStatus(params.workspaceId),
 	"git.control.log": (params) => gitControlLog(params.workspaceId, params.limit),
@@ -2841,6 +2869,13 @@ export async function handleRequest(
 		ctx.protocolVersion < ACP_PROTOCOL_VERSION
 	) {
 		throw new Error("ACP chats require a newer host protocol.");
+	}
+	if (
+		method.startsWith("sandbox.") &&
+		ctx.protocolVersion !== undefined &&
+		ctx.protocolVersion < SANDBOX_PROTOCOL_VERSION
+	) {
+		throw new Error("Sandbox controls require a newer host protocol.");
 	}
 	if (
 		method === "acp.client.models" &&
