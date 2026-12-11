@@ -15,5 +15,9 @@ detected workspace or development process; it refuses the ThinkRail host and unk
 - Treat a single large allocation as a cache until repeated checkpoints keep growing. Report the
   delta, the percentage and the number of samples, not just "high memory".
 - Diagnose before killing anything: identify the process and explain the consequence. Prefer SIGTERM.
+- When a sandbox is enabled, `system_memory_status` also returns `sandboxes`: one cgroup reading per
+  running environment (memory/limit, CPU, PIDs, network and disk). The container's internal processes
+  are not listed yet, so attribute growth to the environment, not to a PID. Checkpoints include
+  `sandboxBytes` when one was running.
 - Sampling is on demand; it does not keep a background profiler running. On Windows, process sampling
   is unavailable and the snapshot says so.

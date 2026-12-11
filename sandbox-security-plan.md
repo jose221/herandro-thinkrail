@@ -45,9 +45,9 @@ El objetivo de este plan es añadir un **sandbox de seguridad opcional**, config
 
 ## 0.1 Estado de implementación (2026-12-11)
 
-Ya está en la rama `feat/workspace-sandbox`:
+Ya está en `main`:
 
-- Contratos y RPC `sandbox.*`, protocolo v151.
+- Contratos y RPC `sandbox.*`, protocolo v152 para las métricas.
 - Motor Docker con contenedor endurecido, `.git` RO, límites de recursos y ciclo de vida.
 - Proxy de egreso con allowlist (HTTP/HTTPS CONNECT), bloqueo de IPs privadas y allowlist por defecto para npm, GitHub, PyPI, Go, crates.io y Google OAuth.
 - Shell del agente y **tools de archivos con path guard** dentro del sandbox; instalaciones `npm` verificadas dentro del contenedor.
@@ -55,9 +55,11 @@ Ya está en la rama `feat/workspace-sandbox`:
 - **Ingress proxy** por entorno: el navegador del host abre `http://p<puerto>.localhost:<ingress>` y llega al servicio del contenedor.
 - **Allowlist editable** en Ajustes → Sandbox → Red; los cambios se aplican al reiniciar el entorno.
 - Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
+- Métricas cgroup por entorno en el Monitor de memoria: tarjetas, línea del gráfico y `sandboxBytes` en los checkpoints.
+- Skill `sandbox` incluida y skill `memory-monitor` actualizada.
 - Pruebas unitarias, suite completa y smokes reales de Docker.
 
-Pendiente antes de llamarlo completo: debugger DAP dentro, MCP/extensiones dentro, navegador/emulador aislados, broker de Git y métricas en el Monitor de memoria.
+Pendiente antes de llamarlo completo: debugger DAP dentro, MCP/extensiones dentro, navegador/emulador aislados y broker de Git.
 
 ---
 

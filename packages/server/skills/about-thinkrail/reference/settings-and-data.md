@@ -34,10 +34,11 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Environment** — choose an alternate `pi` config directory (`PI_CODING_AGENT_DIR`)
   and extra environment variables passed to the agent, terminals, and MCP servers (applies on next
   app restart; host-wide).
-- **Settings › Sandbox** — optional hardened container for a project's agent shell, builds and
-  tests: enable it, choose per-project or per-workspace isolation, see the Docker engine status and
-  start/stop environments. File tools and extensions still run on the host; package installs and
-  external services await the network proxy phase.
+- **Settings › Sandbox** — optional hardened container for a project's agent shell, file tools,
+  package installs, builds, tests and Run targets: enable it, choose per-project, shared-stack or
+  per-workspace isolation, see the Docker engine status, start/stop environments, and edit the egress
+  allowlist. MCP servers, extension server halves, LSP, browser/Android and DAP debugging stay on the
+  host; `.git` is read-only inside the sandbox.
 
 ### Interface
 - **Settings › Appearance** — themes, light/dark/system mode, and (desktop app only) interface zoom,
@@ -72,6 +73,9 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   - `environment.json` — **Settings › Environment** overrides (applied at boot).
   - `projects.json`, `workspaces.json`, `chats.json` — known projects, workspaces, and projectless
     chats.
+  - `sandbox.json` — sandbox settings, environments, network allowlists and project/workspace policies
+    (managed through **Settings › Sandbox** and the topbar Sandbox menu).
+  - `memory-checkpoints.json` — captured memory checkpoints for the Memory monitor.
   - `extensions.json` — installed ThinkRail extensions.
   - `themes/` — custom `*.theme.json` files (live on save).
   - `locales/` — custom `<lang>.json` translation overrides (live on save).

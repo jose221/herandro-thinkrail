@@ -1,0 +1,62 @@
+---
+name: sandbox
+description: Explain and troubleshoot ThinkRail's optional execution sandbox — what runs inside the container, what stays on the host, previews, allowlists, limits and the Git/debug exceptions.
+---
+
+# Sandbox
+
+ThinkRail can run a project's agent shell, file tools, package installs, builds, tests and Run targets
+inside an optional hardened container. It is off by default, starts lazily on first use, and a stopped
+sandbox consumes no CPU or RAM.
+
+## What runs inside
+
+- The agent's `bash` and file tools (`read`, `write`, `edit`, `grep`, `find`, `ls`) for a sandboxed
+  workspace.
+- `npm`, `bun`, `node`, `git` reads and other shell commands, with the worktree mounted read-write.
+- `Run` targets started from Run & Debug.
+- The project's dev server, reachable from the host through the per-environment ingress proxy.
+
+## What stays on the host
+
+- `pi` and model calls (API keys never enter the container).
+- MCP servers, extension server halves, LSP servers, the browser bridge and the Android emulator.
+- DAP/Inspector debugging. `Run` works; `debug.start` fails closed with a clear error.
+
+## Paths and Git
+
+- Only the workspace worktree (or the project's worktree root in per-project mode) is mounted.
+- `~/.ssh`, `~/.aws`, `~/.thinkrail`, the keychain and other projects are not mounted.
+- `.git` is read-only inside the sandbox. Agent `git commit`, `git push`, branch writes and hook
+  installs fail; use the host Git UI, or turn the sandbox off for that operation.
+- File tools reject paths outside the worktree, including symlinks that resolve outside it.
+
+## Network and previews
+
+- `Settings › Sandbox › Network` controls the policy. `Allowlist` forwards only the listed domains
+  through the egress proxy; `None` has no network; `Full` bridges directly and is not recommended.
+- Add registries, OAuth providers or a Keycloak domain to the allowlist. Restart the environment after
+  changing it because a running proxy keeps its old list.
+- Private, loopback, link-local and metadata addresses are refused. A Keycloak instance on the host or
+  LAN is not reachable from the sandbox; use a public/cloud URL.
+- The topbar Sandbox menu opens previews as `http://p<container-port>.localhost:<ingress-port>/`. The
+  ingress port is also shown in `Settings › Sandbox`.
+
+## Lifecycle and limits
+
+- One environment per project by default; `Per workspace` isolates one worktree, and `Shared stack`
+  keeps the project grouping for microservices.
+- The topbar starts, stops and reports the environment. A stopped environment keeps its volume and
+  image but no CPU/RAM.
+- CPU, memory, PID and disk limits are set per environment. `Settings › Sandbox` shows engine status,
+  state and the ingress port.
+- Fail-closed: if the sandbox is enabled and Docker or the image is unavailable, commands fail instead
+  of silently running on the host. Fix the engine; do not bypass the sandbox.
+
+## Diagnosing
+
+- `id -u` returns `1000`; `docker` and the host home are unavailable inside.
+- `Settings › Sandbox` shows the Docker engine, environments and allowlist.
+- The Memory monitor shows each running environment's cgroup memory, CPU, PIDs, network and disk.
+  Per-process attribution inside the container is not available yet.
+- If an install fails, check the allowlist first, then restart the environment so the proxy reloads.
