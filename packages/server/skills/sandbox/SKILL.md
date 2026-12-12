@@ -23,8 +23,9 @@ sandbox consumes no CPU or RAM.
 ## What stays on the host
 
 - `pi` and model calls (API keys never enter the container).
-- Built-in extension server halves, LSP servers, the browser bridge and the Android emulator. The
-  Terminal tab is inside, but terminal cwd links and busy-close use the host docker CLI process.
+- Built-in extension server halves, the browser bridge and the Android emulator. LSP servers for a
+  running environment start inside it through `docker exec`; a missing server falls back to the index.
+  The Terminal tab is inside, but terminal cwd links and busy-close use the host docker CLI process.
   Installed extensions' tools, commands, hooks, session services, workspace files, settings, UI
   calls, interactive/artifact hooks and child factories run in a worker sidecar. Renderer and
   provider registrations that pass host functions stay host-only no-ops.

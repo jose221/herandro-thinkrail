@@ -24,6 +24,11 @@ interface LspSpec {
 	candidates: readonly (readonly string[])[];
 }
 
+/** A running sandbox environment whose container runs the language server. */
+export interface LspSandboxContext {
+	container: string;
+}
+
 const LANGUAGE_SPECS: Record<string, LspSpec> = {
 	".rs": { serverKey: "rust", languageId: "rust", candidates: [["rust-analyzer"]] },
 	".ts": {
@@ -133,16 +138,33 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 	},
 };
 
-function resolveCommand(workspaceRoot: string, spec: LspSpec): string[] | null {
+function resolveCommand(
+	workspaceRoot: string,
+	spec: LspSpec,
+	sandbox: LspSandboxContext | undefined,
+): string[] | null {
 	for (const candidate of spec.candidates) {
 		const bin = candidate[0];
 		if (!bin) continue;
 		const local = join(workspaceRoot, "node_modules", ".bin", bin);
 		if (existsSync(local)) return [local, ...candidate.slice(1)];
+		if (sandbox) return [...candidate];
 		const resolved = Bun.which(bin);
 		if (resolved) return [resolved, ...candidate.slice(1)];
 	}
 	return null;
+}
+
+export function lspSpawnCommand(
+	cmd: string[],
+	rootUri: string,
+	sandbox: LspSandboxContext | undefined,
+): string[] {
+	const bin = cmd[0];
+	if (!bin) throw new Error("LSP command is empty");
+	if (!sandbox) return cmd;
+	const cwd = new URL(rootUri).pathname;
+	return ["docker", "exec", "-i", "-w", cwd, sandbox.container, bin, ...cmd.slice(1)];
 }
 
 interface PendingRpc {
@@ -161,13 +183,21 @@ class LspProcess {
 	private idleTimer: ReturnType<typeof setTimeout> | null = null;
 	private closed = false;
 	private readonly rootUri: string;
+	private readonly sandbox: LspSandboxContext | undefined;
 	private readonly onDispose: () => void;
 
-	constructor(cmd: string[], rootUri: string, onDispose: () => void) {
+	constructor(
+		cmd: string[],
+		rootUri: string,
+		sandbox: LspSandboxContext | undefined,
+		onDispose: () => void,
+	) {
 		this.rootUri = rootUri;
+		this.sandbox = sandbox;
 		this.onDispose = onDispose;
-		this.proc = Bun.spawn(cmd, {
-			cwd: new URL(rootUri).pathname,
+		const cwd = new URL(rootUri).pathname;
+		this.proc = Bun.spawn(lspSpawnCommand(cmd, rootUri, sandbox), {
+			cwd,
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "ignore",
@@ -273,7 +303,7 @@ class LspProcess {
 			await this.request(
 				"initialize",
 				{
-					processId: process.pid,
+					processId: this.sandbox ? null : process.pid,
 					rootUri: this.rootUri,
 					workspaceFolders: [{ uri: this.rootUri, name: "workspace" }],
 					capabilities: {
@@ -413,18 +443,22 @@ function evictOldest(): void {
 	processes.get(oldestKey)?.dispose();
 }
 
-function getOrStartLsp(workspaceRoot: string, spec: LspSpec): LspProcess | null {
-	const key = `${workspaceRoot}::${spec.serverKey}`;
+function getOrStartLsp(
+	workspaceRoot: string,
+	spec: LspSpec,
+	sandbox: LspSandboxContext | undefined,
+): LspProcess | null {
+	const key = `${workspaceRoot}::${spec.serverKey}::${sandbox?.container ?? "host"}`;
 	const existing = processes.get(key);
 	if (existing) {
 		touchProcess(key);
 		return existing;
 	}
-	const cmd = resolveCommand(workspaceRoot, spec);
+	const cmd = resolveCommand(workspaceRoot, spec, sandbox);
 	if (!cmd) return null;
 	evictOldest();
 	const rootUri = pathToFileURL(workspaceRoot).toString();
-	const proc = new LspProcess(cmd, rootUri, () => {
+	const proc = new LspProcess(cmd, rootUri, sandbox, () => {
 		if (processes.get(key) === proc) {
 			processes.delete(key);
 			startedAt.delete(key);
@@ -447,7 +481,7 @@ async function withDocument(
 ): Promise<unknown> {
 	const match = specForPath(input.path);
 	if (!match) return null;
-	const proc = getOrStartLsp(input.workspaceRoot, match.spec);
+	const proc = getOrStartLsp(input.workspaceRoot, match.spec, input.sandbox);
 	if (!proc) return null;
 	await proc.ensureReady();
 	const fileUri = pathToFileURL(join(input.workspaceRoot, input.path)).toString();
@@ -461,6 +495,7 @@ export interface NavigationInput {
 	text: string;
 	line: number;
 	column: number;
+	sandbox?: LspSandboxContext;
 }
 
 function lspPosition(input: NavigationInput) {
@@ -494,13 +529,14 @@ export async function completeEditorCode(input: {
 	line: number;
 	character: number;
 	triggerCharacter?: string;
+	sandbox?: LspSandboxContext;
 }): Promise<EditorCompletionItem[]> {
 	const ext = extname(input.path).toLowerCase();
 	const spec = LANGUAGE_SPECS[ext];
 	const languageId = spec?.languageId ?? "plaintext";
 
 	if (spec) {
-		const proc = getOrStartLsp(input.workspaceRoot, spec);
+		const proc = getOrStartLsp(input.workspaceRoot, spec, input.sandbox);
 		if (proc) {
 			try {
 				await proc.ensureReady();

@@ -54,8 +54,12 @@ export interface SandboxEngine {
 	start(name: string): Promise<void>;
 	stop(name: string): Promise<void>;
 	remove(name: string): Promise<void>;
+	/** Environment ids with leftover containers, networks or volumes that the store no longer knows. */
+	orphans(knownIds: readonly string[]): Promise<string[]>;
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
 	usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage>;
+	/** Bytes used by the environment's writable home volume. */
+	diskUsage(name: string): Promise<number>;
 	ingressPort(name: string): Promise<number | null>;
 	exec(
 		name: string,
@@ -514,6 +518,40 @@ export class DockerSandboxEngine implements SandboxEngine {
 		await command(["docker", "volume", "rm", `tr-sandbox-home-${environment}`], 30_000);
 	}
 
+	async orphans(knownIds: readonly string[]): Promise<string[]> {
+		const known = new Set(knownIds);
+		const ids = new Set<string>();
+		const containers = await command([
+			"docker",
+			"ps",
+			"-a",
+			"--filter",
+			"label=thinkrail.sandbox=1",
+			"--format",
+			'{{.Label "thinkrail.environment"}}',
+		]);
+		for (const id of containers.stdout.split("\n")) {
+			if (id) ids.add(id);
+		}
+		const networks = await command([
+			"docker",
+			"network",
+			"ls",
+			"--filter",
+			"label=thinkrail.sandbox=1",
+			"--format",
+			"{{.Name}}",
+		]);
+		for (const name of networks.stdout.split("\n")) {
+			if (name.startsWith("tr-sandbox-net-")) ids.add(name.slice("tr-sandbox-net-".length));
+		}
+		const volumes = await command(["docker", "volume", "ls", "--format", "{{.Name}}"]);
+		for (const name of volumes.stdout.split("\n")) {
+			if (name.startsWith("tr-sandbox-home-")) ids.add(name.slice("tr-sandbox-home-".length));
+		}
+		return [...ids].filter((id) => id.length > 0 && !known.has(id));
+	}
+
 	async inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }> {
 		const result = await command(["docker", "inspect", "--format", "{{json .State}}", name]);
 		if (!result.ok) return { running: false, state: "error", detail: result.stderr };
@@ -638,6 +676,16 @@ export class DockerSandboxEngine implements SandboxEngine {
 			runtimeOverheadBytes: 0,
 			processes: table.ok ? parseContainerProcesses(table.stdout, workspaceIds) : [],
 		};
+	}
+
+	async diskUsage(name: string): Promise<number> {
+		const result = await command(
+			["docker", "exec", "--user", "1000:1000", name, "du", "-sb", "/home/sandbox"],
+			10_000,
+		);
+		if (!result.ok) return 0;
+		const bytes = Number.parseInt(result.stdout.split(/\s+/, 1)[0] ?? "0", 10);
+		return Number.isFinite(bytes) ? bytes : 0;
 	}
 }
 

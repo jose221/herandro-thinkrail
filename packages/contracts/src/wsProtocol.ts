@@ -190,7 +190,13 @@ import type {
 	WireCustomMessage,
 	WireModel,
 } from "./piProtocol";
-import type { SandboxEnvironment, SandboxSettings, SandboxStatus, SandboxUsage } from "./sandbox";
+import type {
+	SandboxEnvironment,
+	SandboxMode,
+	SandboxSettings,
+	SandboxStatus,
+	SandboxUsage,
+} from "./sandbox";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
 
 export interface TerminalDataPush {
@@ -1355,11 +1361,17 @@ export interface WsMethodMap {
 	};
 	"project.skills": { params: { projectId: string }; result: SkillCatalogEntry[] };
 	"workspace.create": {
-		params: { projectId: string; name?: string; baseRef?: string };
+		params: { projectId: string; name?: string; baseRef?: string; sandbox?: SandboxMode };
 		result: Workspace;
 	};
 	"workspace.startCreate": {
-		params: { projectId: string; name?: string; baseRef?: string; kickoff?: WorkspaceKickoff };
+		params: {
+			projectId: string;
+			name?: string;
+			baseRef?: string;
+			kickoff?: WorkspaceKickoff;
+			sandbox?: SandboxMode;
+		};
 		result: WorkspaceCreation;
 	};
 	"workspace.listCreations": { params: Record<string, never>; result: WorkspaceCreation[] };

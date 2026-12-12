@@ -351,7 +351,7 @@ import {
 	sendableComments,
 	updateComment,
 } from "../reviews";
-import { sandboxManager } from "../sandbox";
+import { sandboxContainerName, sandboxManager } from "../sandbox";
 import { findWorkspaceUsages, searchWorkspaceSymbols } from "../search";
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
@@ -958,6 +958,11 @@ function invalidSurveyOnThrow<T>(build: () => T): T {
 	}
 }
 
+function lspSandboxFor(workspaceId: string): { container: string } | undefined {
+	const environment = sandboxManager().environmentForWorkspace(workspaceId);
+	return environment ? { container: sandboxContainerName(environment.id) } : undefined;
+}
+
 const handlers: WsHandlers = {
 	"project.open": (params) => observeSetupAction("project_open", () => openProject(params.path)),
 	"project.inspect": (params) => inspectProjectPath(params.path),
@@ -1023,14 +1028,20 @@ const handlers: WsHandlers = {
 		}
 		return updated;
 	},
-	"workspace.create": (p) =>
-		observeSetupAction("worktree_create", () => createWorkspace(p.projectId, p.name, p.baseRef)),
+	"workspace.create": async (p) => {
+		const workspace = await observeSetupAction("worktree_create", () =>
+			createWorkspace(p.projectId, p.name, p.baseRef),
+		);
+		if (p.sandbox) sandboxManager().setWorkspaceOverride(workspace.id, p.sandbox);
+		return workspace;
+	},
 	"workspace.startCreate": (p, ctx) => {
 		const creation = startWorkspaceCreation(p.projectId, {
 			...(p.name ? { name: p.name } : {}),
 			...(p.baseRef ? { baseRef: p.baseRef } : {}),
 			...(p.kickoff ? { kickoff: p.kickoff } : {}),
 		});
+		if (p.sandbox) sandboxManager().setWorkspaceOverride(creation.id, p.sandbox);
 		creationClients.set(creation.id, ctx.clientKey);
 		void observeSetupAction("worktree_create", () => awaitWorkspaceCreation(creation.id)).catch(
 			() => {},
@@ -1288,6 +1299,7 @@ const handlers: WsHandlers = {
 	"editor.complete": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return [];
+		const sandbox = lspSandboxFor(p.workspaceId);
 		return completeEditorCode({
 			workspaceRoot,
 			path: p.path,
@@ -1295,6 +1307,7 @@ const handlers: WsHandlers = {
 			line: p.line,
 			character: p.character,
 			...(p.triggerCharacter ? { triggerCharacter: p.triggerCharacter } : {}),
+			...(sandbox ? { sandbox } : {}),
 		});
 	},
 	"ide.symbols": (p, ctx) => {
@@ -1310,22 +1323,26 @@ const handlers: WsHandlers = {
 	"ide.definition": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return { locations: [], source: "index" as const };
-		return findEditorDefinition({ ...p, workspaceRoot });
+		const sandbox = lspSandboxFor(p.workspaceId);
+		return findEditorDefinition({ ...p, workspaceRoot, ...(sandbox ? { sandbox } : {}) });
 	},
 	"ide.references": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return { locations: [], source: "index" as const };
-		return findEditorReferences({ ...p, workspaceRoot });
+		const sandbox = lspSandboxFor(p.workspaceId);
+		return findEditorReferences({ ...p, workspaceRoot, ...(sandbox ? { sandbox } : {}) });
 	},
 	"ide.implementations": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return { locations: [], source: "index" as const };
-		return findEditorImplementations({ ...p, workspaceRoot });
+		const sandbox = lspSandboxFor(p.workspaceId);
+		return findEditorImplementations({ ...p, workspaceRoot, ...(sandbox ? { sandbox } : {}) });
 	},
 	"ide.hover": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return null;
-		return editorHover({ ...p, workspaceRoot });
+		const sandbox = lspSandboxFor(p.workspaceId);
+		return editorHover({ ...p, workspaceRoot, ...(sandbox ? { sandbox } : {}) });
 	},
 	"git.blame": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);

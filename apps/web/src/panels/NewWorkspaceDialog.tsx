@@ -13,6 +13,7 @@ import {
 	type ModelExtraParamValues,
 	PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
+	type SandboxMode,
 	type SlashCommandInfo,
 	type TemplateInfo,
 	type TemplateReadLocation,
@@ -41,6 +42,7 @@ import {
 } from "@thinkrail/ui/dialog";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
+import { Switch } from "@thinkrail/ui/switch";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -187,6 +189,9 @@ export function NewWorkspaceDialog({
 	const attachedImages = usePromptImages(undefined, supportsChatAttachments(protocolVersion));
 	const [creating, setCreating] = useState(false);
 	const [trusting, setTrusting] = useState(false);
+	const [sandboxAvailable, setSandboxAvailable] = useState(false);
+	const [sandboxDefault, setSandboxDefault] = useState<SandboxMode>("off");
+	const [runInSandbox, setRunInSandbox] = useState(false);
 	const [manageSkills, setManageSkills] = useState(false);
 	const promptRef = useRef<HTMLTextAreaElement>(null);
 	const hostDefaultAsked = useRef(false);
@@ -358,6 +363,28 @@ export function NewWorkspaceDialog({
 		attachedImages.reset,
 		attachedImages.restore,
 	]);
+
+	useEffect(() => {
+		if (!open) return;
+		let cancelled = false;
+		void getTransport()
+			.request("sandbox.status", {})
+			.then((status) => {
+				if (cancelled) return;
+				setSandboxAvailable(status.settings.enabled);
+				setSandboxDefault(status.settings.defaultMode);
+				setRunInSandbox(status.settings.defaultMode !== "off");
+			})
+			.catch(() => {
+				if (cancelled) return;
+				setSandboxAvailable(false);
+				setSandboxDefault("off");
+				setRunInSandbox(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open]);
 
 	useEffect(() => {
 		if (!open || chat) return;
@@ -537,6 +564,12 @@ export function NewWorkspaceDialog({
 	const create = async () => {
 		if (!submitEnabled) return;
 		setCreating(true);
+		const sandboxChoice: { sandbox?: SandboxMode } =
+			target === "worktree" && sandboxAvailable
+				? {
+						sandbox: runInSandbox ? (sandboxDefault === "off" ? "project" : sandboxDefault) : "off",
+					}
+				: {};
 		const paths = await uploadFiles();
 		if (paths === null) {
 			setCreating(false);
@@ -576,6 +609,7 @@ export function NewWorkspaceDialog({
 					projectId: selectedProjectId,
 					...(baseRef ? { baseRef } : {}),
 					kickoff,
+					...sandboxChoice,
 				});
 			const creation = await started().catch((err: unknown) => {
 				toast.error(errorText(err), t("panels.newWorkspace.createFailed"));
@@ -594,6 +628,7 @@ export function NewWorkspaceDialog({
 				getTransport().request("workspace.create", {
 					projectId: selectedProjectId,
 					...(baseRef ? { baseRef } : {}),
+					...sandboxChoice,
 				});
 			const created = await createWorktree().catch((err: unknown) => {
 				toast.error(errorText(err), t("panels.newWorkspace.createFailed"));
@@ -754,6 +789,28 @@ export function NewWorkspaceDialog({
 							/>
 						) : null}
 					</fieldset>
+
+					{target === "worktree" && sandboxAvailable ? (
+						<div
+							data-testid="ws-sandbox"
+							className="flex items-center gap-12 rounded-sm border border-control-border-default bg-control-bg px-12 py-8"
+						>
+							<span className="flex min-w-0 flex-1 flex-col gap-2">
+								<span className="tr-text-ui text-text-default">
+									{t("panels.newWorkspace.sandboxLabel")}
+								</span>
+								<span className="text-text-muted tr-text-metadata">
+									{t("panels.newWorkspace.sandboxDescription")}
+								</span>
+							</span>
+							<Switch
+								checked={runInSandbox}
+								label={t("panels.newWorkspace.sandboxLabel")}
+								testId="ws-sandbox-toggle"
+								onCheckedChange={setRunInSandbox}
+							/>
+						</div>
+					) : null}
 
 					<div className="flex flex-wrap items-center gap-8">
 						{chat ? null : (

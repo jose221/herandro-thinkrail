@@ -98,6 +98,10 @@ export class SandboxManager {
 		return this.store.updateSettings(patch);
 	}
 
+	setWorkspaceOverride(workspaceId: string, mode: SandboxMode): void {
+		this.store.setWorkspaceOverride(workspaceId, { mode });
+	}
+
 	modeFor(target: SandboxTarget): SandboxMode {
 		if (!this.store.enabled()) return "off";
 		const override = this.store.workspaceOverride(target.workspaceId)?.mode;
@@ -128,6 +132,17 @@ export class SandboxManager {
 		return this.requireEnvironment(environmentId);
 	}
 
+	/** A running environment that carries this workspace, without starting anything. */
+	environmentForWorkspace(workspaceId: string): SandboxEnvironment | undefined {
+		return this.store
+			.environments()
+			.find(
+				(environment) =>
+					(environment.state === "running" || environment.state === "idle") &&
+					environment.workspaceIds.includes(workspaceId),
+			);
+	}
+
 	async start(environmentId: string, target?: SandboxTarget): Promise<SandboxEnvironment> {
 		const environment = this.requireEnvironment(environmentId);
 		if (target) this.targets.set(environmentId, target);
@@ -154,6 +169,21 @@ export class SandboxManager {
 		const stopped: string[] = [];
 		for (const environment of this.store.environments()) {
 			if (environment.state !== "running" && environment.state !== "idle") continue;
+			const diskLimitBytes = environment.resources.diskMb * 1024 * 1024;
+			if (diskLimitBytes > 0) {
+				const diskBytes = await this.engine.diskUsage(containerName(environment.id)).catch(() => 0);
+				if (diskBytes > diskLimitBytes) {
+					try {
+						const stoppedEnvironment = await this.stop(environment.id);
+						this.store.upsertEnvironment({
+							...stoppedEnvironment,
+							lastError: `Sandbox disk limit exceeded (${Math.round(diskBytes / 1024 / 1024)} MB of ${environment.resources.diskMb} MB).`,
+						});
+						stopped.push(environment.id);
+					} catch {}
+					continue;
+				}
+			}
 			const project = this.store.projectPolicy(environment.projectIds[0] ?? "");
 			const idleMinutes = project?.idleTimeoutMinutes ?? settings.idleTimeoutMinutes;
 			const idleExpired =
@@ -173,6 +203,19 @@ export class SandboxManager {
 			}
 		}
 		return stopped;
+	}
+
+	/** Remove containers, networks and volumes whose environment the store no longer knows. */
+	async pruneOrphans(): Promise<string[]> {
+		if (!this.store.enabled()) return [];
+		const known = new Set(this.store.environments().map((entry) => entry.id));
+		const ids = (await this.engine.orphans([...known])).filter((id) => !known.has(id));
+		for (const id of ids) {
+			await this.gitBroker?.stop(id).catch(() => {});
+			this.targets.delete(id);
+			await this.engine.remove(containerName(id)).catch(() => {});
+		}
+		return ids;
 	}
 
 	async remove(environmentId: string): Promise<void> {

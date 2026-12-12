@@ -63,6 +63,10 @@ lazily on first use.
   path, and surfaces the child's stderr on failure. HTTP MCP servers keep pi's host transport and its
   OAuth/header handling; they are a host bridge, not isolated. `mcp.json` env values for a stdio server
   enter the container, so credentials need the same trust as the project.
+- **LSP follows the environment.** When a workspace's environment is running, the LSP manager starts
+  its server as `docker exec -i -w <workspaceRoot> <container> <server>`, initializes with
+  `processId: null`, resolves project-local binaries from the shared `node_modules/.bin`, and leaves a
+  bare binary to the container PATH. A missing server starts no process, so the index fallback answers.
 - **Git has a host broker for the agent shell and a sidecar for everything in the container.**
   `SandboxBashOperations` recognizes a simple `git …` command (no shell operators/substitutions),
   validates the cwd and an allowlist of subcommands, rejects host-only options, and runs it on the host
@@ -73,14 +77,21 @@ lazily on first use.
   The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. The sidecar
   has no host credentials, so a `git push` from a script needs credentials configured in the project or
   fails closed.
+- **Disk is a soft quota.** The writable home volume is measured with `du -sb /home/sandbox` on the
+  idle pass; an environment past `resources.diskMb` is stopped and keeps a visible
+  "disk limit exceeded" error. The container root is read-only and `/tmp` is a bounded tmpfs, so this
+  volume is the environment's real writable footprint.
 - **Usage is cgroup-first, with container processes.** `docker stats` supplies memory/CPU/PIDs/network/
   block; `docker exec ps` supplies per-process rows (PID, name, RSS, CPU, coarse kind) from `procps`,
   attributed to the environment's single workspace when it has one. `usages(workspaceId)` returns only
   environments that are running and in scope, skipping containers that disappeared; the host injects
   that provider into the system snapshot for the Memory monitor. `runtimeOverheadBytes` stays 0 until
   the VM/runtime split is measured.
-- **Persistence.** `~/.thinkrail/sandbox.json` holds settings, environments and project/workspace policies.
-  Runtime state is re-read from the engine on `status`; a corrupt file falls back to disabled defaults.
+- **Persistence and orphan pruning.** `~/.thinkrail/sandbox.json` holds settings, environments and
+  project/workspace policies. Runtime state is re-read from the engine on `status`; a corrupt file falls
+  back to disabled defaults. While the sandbox is enabled, host boot and the idle timer ask the engine
+  for labeled containers/networks and `tr-sandbox-home-*` volumes whose environment id is no longer in
+  the store, then remove them with the environment's sidecars.
 
 ## Follow-ups
 

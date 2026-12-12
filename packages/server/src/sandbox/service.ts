@@ -15,8 +15,10 @@ export function sandboxManager(): SandboxManager {
 			store: defaultSandboxStore(),
 			gitBroker: new SidecarGitBroker(dataDir()),
 		});
+		void manager.pruneOrphans().catch(() => undefined);
 		idleTimer = setInterval(() => {
 			void manager?.reap().catch(() => undefined);
+			void manager?.pruneOrphans().catch(() => undefined);
 		}, 60_000);
 		idleTimer.unref?.();
 	}

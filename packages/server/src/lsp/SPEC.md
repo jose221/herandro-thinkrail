@@ -27,12 +27,16 @@ still navigates instead of failing silently.
   positions ↔ one-based wire positions, `Location`/`LocationLink` → `IdeLocation`, hover markups →
   markdown), and the index fallback for every navigation call.
 - **Public surface (barrel):** `completeEditorCode`, `findEditorDefinition`, `findEditorReferences`,
-  `findEditorImplementations`, `editorHover`, `stopAllLspServers`, `NavigationInput`.
+  `findEditorImplementations`, `editorHover`, `stopAllLspServers`, `NavigationInput`, `LspSandboxContext`.
 - **Allowed deps:** `contracts`, `search` (the shared symbol index used as fallback), `git` (its file
   list), Node/Bun APIs.
 - **Forbidden:** AI/LLM calls, Pi session state, importing host or web modules, background indexing or
   any on-disk cache — navigation is strictly on demand, so an idle editor costs no process, no RAM and
   no bytes written.
+- **Sandbox:** a caller that knows the workspace runs in a container passes `LspSandboxContext`; the
+  server then starts as `docker exec -i -w <workspaceRoot> <container> <server>` and initializes with
+  `processId: null`. Command resolution still prefers the project's `node_modules/.bin`; a bare command
+  is left to the container PATH, and a missing server starts no process so the index fallback answers.
 
 ## Efficiency
 

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { completeEditorCode, stopAllLspServers } from "./index";
+import { lspSpawnCommand } from "./manager";
 
 const dirs: string[] = [];
 
@@ -18,6 +19,31 @@ afterEach(() => {
 		const dir = dirs.pop();
 		if (dir) rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+describe("lsp sandbox spawn", () => {
+	test("runs the server through docker exec in the workspace workdir", () => {
+		expect(
+			lspSpawnCommand(["node_modules/.bin/tsserver", "--stdio"], "file:///work/tree", {
+				container: "tr-sandbox-1",
+			}),
+		).toEqual([
+			"docker",
+			"exec",
+			"-i",
+			"-w",
+			"/work/tree",
+			"tr-sandbox-1",
+			"node_modules/.bin/tsserver",
+			"--stdio",
+		]);
+	});
+
+	test("keeps the host spawn unchanged without a sandbox", () => {
+		expect(lspSpawnCommand(["/bin/server"], "file:///work/tree", undefined)).toEqual([
+			"/bin/server",
+		]);
+	});
 });
 
 describe("lsp completion & workspace fallback", () => {

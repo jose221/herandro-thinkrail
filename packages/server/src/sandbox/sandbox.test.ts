@@ -27,6 +27,8 @@ class FakeEngine implements SandboxEngine {
 	stopped: string[] = [];
 	removed: string[] = [];
 	usageCalls: string[] = [];
+	orphanIds: string[] = [];
+	diskBytes = 0;
 	running = false;
 	failImage = false;
 	failUsage = false;
@@ -54,6 +56,9 @@ class FakeEngine implements SandboxEngine {
 		this.removed.push(name);
 		this.running = false;
 	}
+	async orphans() {
+		return this.orphanIds;
+	}
 	async inspect() {
 		return {
 			running: this.running,
@@ -73,6 +78,9 @@ class FakeEngine implements SandboxEngine {
 		this.execCalls.push({ command, cwd, ...(options.env ? { env: options.env } : {}) });
 		options.onData(Buffer.from(command));
 		return { exitCode: 0 };
+	}
+	async diskUsage() {
+		return this.diskBytes;
 	}
 	async usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
 		this.usageCalls.push(name);
@@ -175,6 +183,20 @@ test("stop and remove reach the engine and update the store", async () => {
 	expect(store.environments()).toHaveLength(0);
 });
 
+test("orphan pruning removes unknown environments and leaves known ones", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	engine.orphanIds = [environment.id, "gone"];
+	expect(await manager.pruneOrphans()).toEqual(["gone"]);
+	expect(engine.removed).toEqual(["tr-sandbox-gone"]);
+	engine.orphanIds = ["another"];
+	store.updateSettings({ enabled: false });
+	expect(await manager.pruneOrphans()).toEqual([]);
+	expect(engine.removed).toEqual(["tr-sandbox-gone"]);
+});
+
 test("a missing image becomes a visible error and does not fall back", async () => {
 	const { store, manager, engine, target } = fixture();
 	store.updateSettings({ enabled: true });
@@ -260,6 +282,17 @@ test("idle reaping stops an environment after its timeout", async () => {
 	expect(await manager.reap()).toEqual([environment.id]);
 	expect(engine.stopped).toEqual([`tr-sandbox-${environment.id}`]);
 	expect(store.environments()[0]?.state).toBe("stopped");
+});
+
+test("reaping stops an environment past its disk limit", async () => {
+	const { store, engine, manager, target } = fixture();
+	store.updateSettings({ enabled: true, idleTimeoutMinutes: 0, maxRuntimeMinutes: 0 });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	engine.diskBytes = (environment.resources.diskMb + 1) * 1024 * 1024;
+	expect(await manager.reap()).toEqual([environment.id]);
+	expect(store.environments()[0]?.state).toBe("stopped");
+	expect(store.environments()[0]?.lastError).toContain("disk limit");
 });
 
 test("touch keeps an environment alive and max runtime still stops it", async () => {

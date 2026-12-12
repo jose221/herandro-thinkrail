@@ -396,6 +396,11 @@ export function McpServerRowView({
 								<span className="sr-only">{` ${t("mcp.server.stdioSrOnly")}`}</span>
 							) : null}
 						</span>
+						{summary.transport !== "stdio" ? (
+							<span data-testid="mcp-server-bridge" className={CHIP_CLASS}>
+								{t("mcp.transport.hostBridge")}
+							</span>
+						) : null}
 						<span
 							data-testid="mcp-server-exposure"
 							data-exposure={summary.effectiveExposure}
