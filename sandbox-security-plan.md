@@ -57,12 +57,16 @@ Ya está en `main`:
 - Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
 - Métricas cgroup por entorno en el Monitor de memoria: tarjetas, línea del gráfico y `sandboxBytes` en los checkpoints.
 - **Atribución por proceso** dentro del contenedor (`docker exec ps`) en la tarjeta del sandbox.
-- **MCP stdio dentro del sandbox** mediante una fábrica de transportes de pi; HTTP MCP queda como bridge del host.
+- **MCP stdio dentro del sandbox** mediante una fábrica de transportes de pi; HTTP MCP queda como bridge del host y la UI lo marca.
+- **LSP dentro del sandbox** cuando el entorno está corriendo (`docker exec -i`), con fallback al índice si el servidor no existe en el contenedor.
+- **Mitades server de extensiones instaladas dentro** de un worker aislado: tools, comandos, hooks, sesiones, `workspaceFiles`, settings, UI, hooks interactivos/artefactos y factorías hijas.
+- **Limpieza de huérfanos** al arrancar y en el ciclo de inactividad; **cuota blanda de disco** medida sobre el volumen home y parada visible al excederla.
+- **Nuevo workspace en sandbox** desde el diálogo de creación, con el modo por defecto del proyecto.
 - **Broker de Git** en dos capas: el shell del agente valida y ejecuta en el host; un sidecar por entorno atiende a scripts/terminal dentro de la red interna, con la misma política, `.git` RW solo en el sidecar y sin credenciales del host.
 - Skill `sandbox` incluida y skill `memory-monitor` actualizada.
 - Pruebas unitarias, suite completa y smokes reales de Docker (engine, MCP y Git).
 
-Pendiente antes de llamarlo completo: LSP dentro, debugger DAP dentro, navegador/emulador aislados y credenciales de Git en el sidecar para pushes autenticados desde scripts.
+Pendiente antes de llamarlo completo: debugger DAP/Inspector dentro, navegador/emulador aislados (o bridges explícitos deshabilitados para workspaces no confiables), credenciales de Git en el sidecar para pushes autenticados desde scripts y validación real en Windows/Linux.
 
 ---
 
