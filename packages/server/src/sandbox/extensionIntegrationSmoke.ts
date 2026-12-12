@@ -44,7 +44,7 @@ try {
 		const pi = {
 			registerTool: (tool: Parameters<ExtensionAPI["registerTool"]>[0]) => tools.push(tool),
 		} as unknown as ExtensionAPI;
-		for (const factory of entry.extension.extensions) factory(pi);
+		for (const factory of entry.extension.extensions) await factory(pi);
 		for (const factory of entry.extension.sessionExtensions?.({
 			setting: () => true,
 			expectToolResponse: () => {},
@@ -57,7 +57,7 @@ try {
 				artifactsDir: "/tmp",
 			},
 		}) ?? []) {
-			factory(pi);
+			await factory(pi);
 		}
 		const tool = tools.find((candidate) => candidate.name === "color_palette");
 		assert(tool !== undefined, "the host exposes the worker tool");

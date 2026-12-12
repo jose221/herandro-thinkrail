@@ -45,7 +45,7 @@ try {
 			...(extension.extensions ?? []),
 			...(extension.sessionExtensions?.(session) ?? []),
 		];
-		for (const factory of factories) factory(pi);
+		for (const factory of factories) await factory(pi);
 		const tool = tools.find((candidate) => candidate.name === "color_palette");
 		assert(tool !== undefined, "the host registers the extension tool");
 		const result = await tool.execute(
