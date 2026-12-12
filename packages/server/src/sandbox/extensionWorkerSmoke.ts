@@ -13,8 +13,9 @@ function assert(condition: boolean, message: string): asserts condition {
 	console.log(`ok: ${message}`);
 }
 
-function startWorker(bundlePath: string) {
+function startWorker(bundlePath: string, env: Record<string, string> = {}) {
 	const proc = Bun.spawn(["bun", bundlePath], {
+		env: { ...process.env, ...env },
 		stdin: "pipe",
 		stdout: "pipe",
 		stderr: "pipe",
@@ -63,9 +64,9 @@ try {
 		outDir,
 	);
 	console.log(`bundle: ${bundlePath}`);
-	const worker = startWorker(bundlePath);
+	const worker = startWorker(bundlePath, { THINKRAIL_EXTENSION_SESSION: "1" });
 	try {
-		const described = (await worker.request("describe", {})) as {
+		const described = (await worker.request("session", {})) as {
 			ok: boolean;
 			result?: { tools?: Array<{ name: string }> };
 			error?: string;

@@ -29,12 +29,21 @@ export interface ExtensionBooleanSetting {
 export type ExtensionSetting = ExtensionBooleanSetting;
 
 export interface InteractiveTool {
-	describeResponse?: (args: unknown, response: unknown) => string | undefined;
+	describeResponse?: (
+		args: unknown,
+		response: unknown,
+	) => string | undefined | Promise<string | undefined>;
 }
 
 export interface ArtifactTool {
-	presented?: (args: unknown, details: unknown) => readonly string[];
-	picked?: (args: unknown, details: unknown) => readonly string[];
+	presented?: (
+		args: unknown,
+		details: unknown,
+	) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
+	picked?: (
+		args: unknown,
+		details: unknown,
+	) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
 }
 
 export interface ServerExtension {

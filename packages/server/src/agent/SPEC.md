@@ -795,7 +795,8 @@ projects ACP sessions into Pi state.
       through as the host's stopped error.
     - `agent` imports nothing from an extension: the pending marker and its guard are `contracts`', the
       pending and stopped texts are the host's own, and the late-response wording comes from the
-      descriptor's `describeResponse` (else a generic preface plus the response as JSON).
+      descriptor's `describeResponse` (awaited when it returns a Promise, else a generic preface plus
+      the response as JSON).
     - A same-name tool from a user package loses to ours through the loader's `preferRegistryTools` order
       ([[submodule-server-extensions]], registered in [[pi-compatibility]]). That keeps the structured
       card and its answer channel paired: an installed terminal questionnaire must not replace execution

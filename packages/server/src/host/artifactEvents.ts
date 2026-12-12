@@ -26,13 +26,13 @@ function textOf(message: unknown): string {
 		.join("\n");
 }
 
-function extract(
+async function extract(
 	toolName: string,
-	run: (() => readonly string[] | undefined) | undefined,
-): readonly string[] | undefined {
+	run: (() => readonly string[] | undefined | Promise<readonly string[] | undefined>) | undefined,
+): Promise<readonly string[] | undefined> {
 	if (!run) return undefined;
 	try {
-		return run();
+		return await run();
 	} catch (error) {
 		log.warn(`artifact paths of ${toolName} could not be read`, error);
 		return undefined;
@@ -43,7 +43,7 @@ const callKey = (sessionId: string, toolCallId: string) => `${sessionId}\u0000${
 
 export function createArtifactEventMapper(tools: () => ArtifactTools) {
 	const argsByCall = new Map<string, unknown>();
-	return (sessionId: string, event: PiEvent): ArtifactSessionEvent | null => {
+	return async (sessionId: string, event: PiEvent): Promise<ArtifactSessionEvent | null> => {
 		switch (event.type) {
 			case "agent_start":
 				return { type: event.type };
@@ -73,12 +73,15 @@ export function createArtifactEventMapper(tools: () => ArtifactTools) {
 				const tool = event.isError ? undefined : tools().get(event.toolName);
 				if (!tool) return end;
 				const details = isRecord(event.result) ? event.result.details : undefined;
-				const presented = extract(
+				const presented = await extract(
 					event.toolName,
 					tool.presented && (() => tool.presented?.(args, details)),
 				);
-				const picked = extract(event.toolName, tool.picked && (() => tool.picked?.(args, details)));
-				const published = extract(
+				const picked = await extract(
+					event.toolName,
+					tool.picked && (() => tool.picked?.(args, details)),
+				);
+				const published = await extract(
 					event.toolName,
 					tool.published && (() => tool.published?.(args, details)),
 				);

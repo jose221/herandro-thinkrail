@@ -41,7 +41,8 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
     `InteractiveTool.describeResponse?(args, response)` returns the model-facing text for a response
     delivered **after a host restart** (the only path where the tool's own `execute` is gone); `undefined`
     or no hook ⇒ the host writes a generic preface plus the response as JSON. Live responses never pass
-    through it: the tool formats its own result.
+    through it: the tool formats its own result. The hook may return a Promise, which the host awaits,
+    so a sandboxed extension can answer through its worker RPC.
   - web: `ToolRegistrationOptions.interactive: true` asks the host to fill `ToolRenderProps.interaction`
     for that renderer; `dock: true` (meaningful only with `interactive`) also asks the chat to render a
     call the host awaits in its interaction dock above the composer rather than in the transcript. Docking
@@ -53,8 +54,10 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
 - **Artifact tools.** `ServerExtension.artifactTools?: Record<toolName, ArtifactTool>` tells the host which
   files a successful call put in front of the person (`presented(args, details)`), which of them the
   person chose (`picked(args, details)`) and which the agent published as its deliverables
-  (`published(args, details)`, [[module-ext-outputs]]), as raw path strings the host resolves. The host feeds them to
-  its artifact index and never learns a tool's argument shape itself; a failed call counts for nothing.
+  (`published(args, details)`, [[module-ext-outputs]]). Each hook may return a Promise, which the host
+  awaits, so a sandboxed extension can answer through its worker RPC. Hooks return raw path strings
+  the host resolves; it feeds them to its artifact index and never learns a tool's argument shape
+  itself; a failed call counts for nothing.
 - `ToolRegistrationOptions.composerSuggestions` (`ComposerSuggestionsReader`, `(args, result) =>
   readonly string[]`) marks a tool whose call carries **next messages for the user**. The reader is pure:
   it pulls the strings out of a call's arguments and result, distinct and best first (the chat keys chips

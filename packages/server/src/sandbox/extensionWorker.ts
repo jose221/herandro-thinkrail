@@ -52,12 +52,28 @@ export const defineServerExtension = (extension) => extension;
 const WORKER_SOURCE = `
 const noop = () => {};
 const isSessionWorker = process.env.THINKRAIL_EXTENSION_SESSION === "1";
-let source = isSessionWorker ? "session" : "global";
+const isChildWorker = process.env.THINKRAIL_EXTENSION_CHILD === "1";
+let source = isSessionWorker ? "session" : isChildWorker ? "child" : "global";
 const tools = new Map();
 const commands = new Map();
 const events = new Map();
 const settings = descriptor.settings ?? {};
 const sessionSettings = (() => { try { return JSON.parse(process.env.THINKRAIL_EXTENSION_SETTINGS ?? "{}"); } catch { return {}; } })();
+const flags = new Map();
+const controllers = new Map();
+const cancelled = new Set();
+let sessionName;
+let thinkingLevel = "medium";
+const proxied = new Set([
+\t"sendMessage",
+\t"sendUserMessage",
+\t"appendEntry",
+\t"setModel",
+\t"setActiveTools",
+\t"registerMcpServer",
+\t"unregisterMcpServer",
+\t"unregisterProvider",
+]);
 let nextHostId = 0;
 const hostPending = new Map();
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
@@ -83,11 +99,14 @@ function sessionManagerProxy(callId) {
 	});
 }
 function callContext(callId, cwd) {
+	const controller = new AbortController();
+	controllers.set(callId, controller);
+	if (cancelled.delete(callId)) controller.abort();
 	const base = {
 		cwd: cwd ?? process.env.THINKRAIL_EXTENSION_CWD ?? "/",
 		hasUI: true,
 		ui: uiProxy(callId),
-		signal: undefined,
+		signal: controller.signal,
 		sessionManager: sessionManagerProxy(callId),
 	};
 	return new Proxy(base, {
@@ -101,7 +120,19 @@ function sessionServices() {
 	return {
 		setting: (key) => sessionSettings[key] ?? Boolean(settings[key]?.default),
 		expectToolResponse: (id) => hostRequest("session", { name: "expectToolResponse", args: [id] }),
-		awaitToolResponse: (id, signal) => hostRequest("session", { name: "awaitToolResponse", args: [id] }),
+		awaitToolResponse: (id, signal) => {
+			const request = hostRequest("session", { name: "awaitToolResponse", args: [id] });
+			if (!signal) return request;
+			return new Promise((resolve, reject) => {
+				const abort = () => reject(new Error("The tool call was cancelled"));
+				if (signal.aborted) {
+					abort();
+					return;
+				}
+				signal.addEventListener("abort", abort, { once: true });
+				request.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+			});
+		},
 		workspaceFiles: {
 			check: (path, cwd) => hostRequest("session", { name: "workspaceFiles.check", args: [path, cwd] }),
 			checkArtifacts: (paths, cwd) => hostRequest("session", { name: "workspaceFiles.checkArtifacts", args: [paths, cwd] }),
@@ -125,44 +156,35 @@ const api = new Proxy({}, {
 		if (key === "getActiveTools") return () => [...tools.keys()];
 		if (key === "getSettings") return () => Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, value?.default]));
 		if (key === "getCommands") return () => [...commands.keys()];
-		if (key === "getFlag") return () => undefined;
-		if (key === "getThinkingLevel") return () => "medium";
-		if (key === "setThinkingLevel") return noop;
-		if (key === "setActiveTools") return noop;
-		if (key === "setSessionName") return noop;
-		if (key === "setLabel") return noop;
-		if (key === "sendMessage") return noop;
-		if (key === "sendUserMessage") return noop;
-		if (key === "appendEntry") return noop;
+		if (key === "getFlag") return (name) => flags.get(name);
+		if (key === "getThinkingLevel") return () => thinkingLevel;
+		if (key === "setThinkingLevel") return (level) => {
+			thinkingLevel = level;
+			return hostRequest("api", { name: "setThinkingLevel", args: [level] });
+		};
+		if (key === "setSessionName") return (name) => {
+			sessionName = name;
+			return hostRequest("api", { name: "setSessionName", args: [name] });
+		};
+		if (key === "getSessionName") return () => sessionName;
+		if (key === "setLabel") return (...args) => hostRequest("api", { name: "setLabel", args });
+		if (proxied.has(key)) return (...args) => hostRequest("api", { name: String(key), args });
 		if (key === "registerShortcut") return noop;
-		if (key === "registerFlag") return noop;
+		if (key === "registerFlag") return (name, options) => {
+			flags.set(name, options?.default);
+			return noop;
+		};
 		if (key === "registerMessageRenderer") return noop;
 		if (key === "registerMarkdownTransformer") return noop;
 		if (key === "registerEntryRenderer") return noop;
 		if (key === "registerToolRenderer") return noop;
-		if (key === "registerMcpServer") return noop;
 		if (key === "registerProvider") return noop;
 		if (key === "exec") return (...args) => hostRequest("api", { name: "exec", args });
 		return (...args) => hostRequest("api", { name: String(key), args });
 	},
 });
-if (!isSessionWorker) {
+if (!isSessionWorker && !isChildWorker) {
 	for (const factory of descriptor.extensions ?? []) factory(api);
-	const probeSession = {
-		setting: () => true,
-		expectToolResponse: noop,
-		awaitToolResponse: async () => ({ kind: "abandoned" }),
-		workspaceFiles: {
-			check: async () => undefined,
-			checkArtifacts: async () => [],
-			ensureArtifactsDir: async () => undefined,
-			scratchDir: "",
-			artifactsDir: "",
-		},
-	};
-	source = "session";
-	for (const factory of descriptor.sessionExtensions?.(probeSession) ?? []) factory(api);
-	source = "global";
 }
 
 function toolSummary() {
@@ -197,13 +219,27 @@ function metadata() {
 		events: eventSummary(),
 		interactiveTools: Object.keys(descriptor.interactiveTools ?? {}),
 		artifactTools: Object.keys(descriptor.artifactTools ?? {}),
+		hasSessionExtensions: typeof descriptor.sessionExtensions === "function",
+		hasChildExtensions: (descriptor.childExtensions?.length ?? 0) > 0,
 	};
 }
 async function call(request) {
 	const tool = tools.get(request.name);
 	if (!tool) throw new Error("Unknown extension tool: " + request.name);
-	const result = await tool.execute("", request.params ?? {}, undefined, noop, callContext(request.callId, request.cwd));
-	return result ?? { content: [] };
+	const context = callContext(request.callId, request.cwd);
+	try {
+		const result = await tool.execute(
+			request.toolCallId ?? "",
+			request.params ?? {},
+			context.signal,
+			(partial) => hostRequest("update", { callId: request.callId, partial }),
+			context,
+		);
+		return result ?? { content: [] };
+	} finally {
+		controllers.delete(request.callId);
+		cancelled.delete(request.callId);
+	}
 }
 async function command(request) {
 	const entry = commands.get(request.name);
@@ -221,6 +257,10 @@ async function event(request) {
 async function session() {
 	const factories = descriptor.sessionExtensions?.(sessionServices()) ?? [];
 	for (const factory of factories) factory(api);
+	return metadata();
+}
+async function child() {
+	for (const factory of descriptor.childExtensions ?? []) factory(api);
 	return metadata();
 }
 async function interactive(request) {
@@ -243,11 +283,20 @@ function handle(line) {
 		else waiter.reject(new Error(request.error ?? "Extension host request failed"));
 		return;
 	}
+	if (request.method === "cancel") {
+		const callId = request.params?.callId;
+		const controller = controllers.get(callId);
+		if (controller) controller.abort();
+		else if (callId) cancelled.add(callId);
+		write({ id: request.id, ok: true, result: null });
+		return;
+	}
 	chain = chain.then(async () => {
 		try {
 			let result;
 			if (request.method === "describe") result = metadata();
 			else if (request.method === "session") result = await session();
+			else if (request.method === "child") result = await child();
 			else if (request.method === "call") result = await call(request.params ?? {});
 			else if (request.method === "command") result = await command(request.params ?? {});
 			else if (request.method === "event") result = await event(request.params ?? {});

@@ -84,8 +84,12 @@ lazily on first use.
 
 ## Follow-ups
 
-- Move the server halves of extensions into a container worker; they still run on the host. The
-  extension API's factories, commands, hooks, queries and host services need an RPC surface first.
+- Push setting changes into a running session worker; it snapshots `session.setting` at session
+  start, while the in-process service reads it live.
+- Forward host cancellation of `awaitToolResponse` to the worker; a tool's own signal and progress
+  updates already cross the RPC.
+- Keep renderer and provider registrations host-only: their functions cannot cross the worker RPC,
+  so `register*Renderer`, `registerShortcut`, `registerProvider` and virtual models are no-ops there.
 - Add Git credentials to the sidecar when a project needs authenticated pushes from scripts.
 - Add DAP/Inspector stdio support so debug mode can run inside the sandbox.
 - Make HTTP MCP servers an explicit host bridge in the UI; they still run on the host.

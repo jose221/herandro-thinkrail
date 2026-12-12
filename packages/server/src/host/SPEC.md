@@ -1092,7 +1092,8 @@ every `message_end` that `opensChatRound` (contracts) says opens a chat round as
 timestamp: queued and steered ones included),
 and `tool_execution_end` with the `presented` / `picked` / `published` paths that the enabled extensions'
 `artifactTools` declarations ([[submodule-server-extensions]]) read from the call's args and result
-`details` — only for a successful call, a throwing declaration logged and skipped; a call's args are
+`details` — only for a successful call, a throwing declaration logged and skipped, and a declaration
+that returns a Promise awaited (a sandboxed extension answers through its worker RPC); a call's args are
 held per session and call id, since providers may reuse ids across chats — so the host names no tool; an `agent_start` also
 `ensureWatch`es the workspace in watch's bounded **prewarm** tier, so a working agent nobody looks at is
 watched without promoting its watcher for the host's lifetime (on Linux each watched worktree costs one

@@ -121,12 +121,12 @@ export function describeToolResponse(
 	args: unknown,
 	response: unknown,
 	interactive: InteractiveTools,
-): string {
+): string | Promise<string> {
 	const described = interactive.get(toolName)?.describeResponse?.(args, response);
-	return (
-		described ??
-		`The user responded to the ${toolName} call that was waiting for them:\n${JSON.stringify(response, null, 2)}`
-	);
+	const fallback = `The user responded to the ${toolName} call that was waiting for them:\n${JSON.stringify(response, null, 2)}`;
+	if (described === undefined) return fallback;
+	if (typeof described === "string") return described;
+	return described.then((value) => value ?? fallback);
 }
 
 export function buildToolResponseMessage(

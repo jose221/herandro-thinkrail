@@ -1361,13 +1361,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				log.warn("settled review refresh failed", error),
 			);
 		}
-		const artifactEvent = artifactSessionEvent(payload.sessionId, payload.event);
-		if (artifactEvent) {
-			if (artifactEvent.type === "agent_start") void ensureWatch(workspaceId, { prewarm: true });
-			void observeArtifactSessionEvent(workspaceId, payload.sessionId, artifactEvent).catch(
-				(error) => log.warn("artifacts observation failed", error),
-			);
-		}
+		void artifactSessionEvent(payload.sessionId, payload.event)
+			.then((artifactEvent) => {
+				if (!artifactEvent) return;
+				if (artifactEvent.type === "agent_start") {
+					void ensureWatch(workspaceId, { prewarm: true });
+				}
+				return observeArtifactSessionEvent(workspaceId, payload.sessionId, artifactEvent);
+			})
+			.catch((error) => log.warn("artifacts observation failed", error));
 		if (payload.event.type === "tool_execution_start") {
 			taskObservation.toolStarted(workspaceId, payload.sessionId, payload.event);
 		}

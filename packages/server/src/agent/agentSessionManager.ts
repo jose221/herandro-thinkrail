@@ -2534,7 +2534,7 @@ export async function respondToTool(
 	if (!hasPendingToolResult(entry.session.messages, toolCallId)) {
 		throw new Error(`${RESPONDABILITY_ERRORS.not_awaiting}: ${toolCallId}`);
 	}
-	const content = describeToolResponse(verdict.toolName, verdict.args, response, interactive);
+	const content = await describeToolResponse(verdict.toolName, verdict.args, response, interactive);
 	const release = admitPreflight(entry);
 	try {
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {

@@ -2,7 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, sep } from "node:path";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { ExtensionSessionServices, ServerExtension } from "@thinkrail/extension-api/server";
+import type {
+	ArtifactTool,
+	ExtensionSessionServices,
+	InteractiveTool,
+	ServerExtension,
+} from "@thinkrail/extension-api/server";
 import { Type } from "typebox";
 import { buildExtensionWorker } from "./extensionWorker";
 
@@ -16,7 +21,7 @@ interface WorkerTool {
 	description: string;
 	parameters: unknown;
 	promptSnippet?: string;
-	source: "global" | "session";
+	source: "global" | "session" | "child";
 }
 
 interface WorkerCommand {
@@ -36,6 +41,8 @@ interface WorkerDescription {
 	events: string[];
 	interactiveTools?: string[];
 	artifactTools?: string[];
+	hasSessionExtensions?: boolean;
+	hasChildExtensions?: boolean;
 }
 
 interface WorkerClient {
@@ -45,6 +52,7 @@ interface WorkerClient {
 
 interface ClientCallbacks {
 	contexts: Map<string, unknown>;
+	updates: Map<string, (update: unknown) => void>;
 	api: { current: ExtensionAPI | null };
 	session?: ExtensionSessionServices;
 }
@@ -75,6 +83,7 @@ function startClient(
 	const gid = process.getgid?.() ?? 1000;
 	const callbacks: ClientCallbacks = {
 		contexts: new Map(),
+		updates: new Map(),
 		api: { current: null },
 		...(options.session ? { session: options.session } : {}),
 	};
@@ -167,6 +176,10 @@ function startClient(
 
 	async function handleRequest(method: string, params: unknown): Promise<unknown> {
 		const payload = (params ?? {}) as Record<string, unknown>;
+		if (method === "update") {
+			callbacks.updates.get(String(payload.callId ?? ""))?.(payload.partial);
+			return undefined;
+		}
 		if (method === "ctx") {
 			const callId = String(payload.callId ?? "");
 			const context = callbacks.contexts.get(callId) as ContextRecord | undefined;
@@ -233,6 +246,11 @@ function startClient(
 	};
 }
 
+function stopOnShutdown(pi: ExtensionAPI, stop: () => void): void {
+	const on = (pi as unknown as { on?: (event: string, handler: () => void) => unknown }).on;
+	on?.call(pi, "session_shutdown", stop);
+}
+
 function safePayload(value: unknown): unknown {
 	const seen = new WeakSet<object>();
 	return JSON.parse(
@@ -266,9 +284,16 @@ function proxyFactory(
 				execute: async (_toolCallId, params, _signal, _onUpdate, ctx) => {
 					const callId = randomUUID();
 					callbacks.contexts.set(callId, ctx);
+					if (_onUpdate) callbacks.updates.set(callId, _onUpdate as (update: unknown) => void);
+					const cancel = () => {
+						void client.request("cancel", { callId }).catch(() => {});
+					};
+					if (_signal?.aborted) cancel();
+					else _signal?.addEventListener("abort", cancel, { once: true });
 					try {
 						const response = (await client.request("call", {
 							callId,
+							toolCallId: _toolCallId,
 							cwd: ctx.cwd,
 							name: tool.name,
 							params,
@@ -276,6 +301,8 @@ function proxyFactory(
 						if (!response.ok) throw new Error(response.error ?? "Extension tool failed");
 						return response.result as Awaited<ReturnType<ToolExecute>>;
 					} finally {
+						_signal?.removeEventListener("abort", cancel);
+						callbacks.updates.delete(callId);
 						callbacks.contexts.delete(callId);
 					}
 				},
@@ -329,6 +356,59 @@ function proxyFactory(
 	};
 }
 
+function interactiveTools(
+	client: WorkerClient,
+	tools: readonly string[],
+): Record<string, InteractiveTool> | undefined {
+	if (tools.length === 0) return undefined;
+	return Object.fromEntries(
+		tools.map((tool) => [
+			tool,
+			{
+				describeResponse: async (args: unknown, response: unknown) => {
+					const result = (await client.request("interactive", {
+						tool,
+						kind: "describeResponse",
+						args: safePayload(args),
+						response: safePayload(response),
+					})) as { ok: boolean; result?: unknown; error?: string };
+					if (!result.ok) throw new Error(result.error ?? "Extension renderer failed");
+					return result.result as string | undefined;
+				},
+			},
+		]),
+	);
+}
+
+function artifactTools(
+	client: WorkerClient,
+	tools: readonly string[],
+): Record<string, ArtifactTool> | undefined {
+	if (tools.length === 0) return undefined;
+	const call =
+		(tool: string, kind: "presented" | "picked" | "published") =>
+		async (args: unknown, details: unknown) => {
+			const result = (await client.request("artifact", {
+				tool,
+				kind,
+				args: safePayload(args),
+				details: safePayload(details),
+			})) as { ok: boolean; result?: unknown; error?: string };
+			if (!result.ok) throw new Error(result.error ?? "Extension artifact hook failed");
+			return Array.isArray(result.result) ? (result.result as string[]) : undefined;
+		};
+	return Object.fromEntries(
+		tools.map((tool) => [
+			tool,
+			{
+				presented: call(tool, "presented"),
+				picked: call(tool, "picked"),
+				published: call(tool, "published"),
+			},
+		]),
+	);
+}
+
 /** One isolated worker sidecar per installed extension; tools are proxied to the host. */
 export class SandboxExtensionHost {
 	private readonly dataDir: string;
@@ -353,17 +433,40 @@ export class SandboxExtensionHost {
 		return bundlePath;
 	}
 
-	async load(entry: string, root: string): Promise<ServerExtension> {
+	private async startWorker(
+		entry: string,
+		root: string,
+		options: {
+			env: Record<string, string>;
+			worktree?: string;
+			session?: ExtensionSessionServices;
+		},
+	): Promise<{
+		client: WorkerClient;
+		callbacks: ClientCallbacks;
+		hash: string;
+	}> {
 		const bundlePath = await this.bundle(entry, root);
-		const hash = createHash("sha1").update(`${entry}:${Date.now()}`).digest("hex").slice(0, 20);
-		const name = `tr-sandbox-ext-${hash}`;
-		const { client, callbacks } = startClient(name, bundlePath, root, this.image, {
-			extraEnv: {
+		const hash = createHash("sha1")
+			.update(`${entry}:${Date.now()}:${randomUUID()}`)
+			.digest("hex")
+			.slice(0, 20);
+		const started = startClient(`tr-sandbox-ext-${hash}`, bundlePath, root, this.image, {
+			...(options.worktree ? { worktree: options.worktree } : {}),
+			...(options.session ? { session: options.session } : {}),
+			extraEnv: options.env,
+		});
+		this.workers.set(hash, started.client);
+		return { ...started, hash };
+	}
+
+	async load(entry: string, root: string): Promise<ServerExtension> {
+		const { client, callbacks, hash } = await this.startWorker(entry, root, {
+			env: {
 				THINKRAIL_EXTENSION_SCRATCH: "/tmp",
 				THINKRAIL_EXTENSION_ARTIFACTS: "/tmp",
 			},
 		});
-		this.workers.set(hash, client);
 		try {
 			const response = (await client.request("describe", {})) as {
 				ok: boolean;
@@ -375,40 +478,43 @@ export class SandboxExtensionHost {
 			}
 			const description = response.result;
 			const global = description.tools.filter((tool) => tool.source === "global");
-			const sessionTools = description.tools.filter((tool) => tool.source === "session");
 			const commands = description.commands ?? [];
 			const events = description.events ?? [];
 			const globalFactory = proxyFactory(client, callbacks, global, commands, events);
+			const interactive = interactiveTools(client, description.interactiveTools ?? []);
+			const artifacts = artifactTools(client, description.artifactTools ?? []);
 			return {
 				name: description.name,
 				...(description.title ? { title: description.title } : {}),
 				...(description.description ? { description: description.description } : {}),
 				...(description.settings ? { settings: description.settings } : {}),
 				...(description.skillPackages ? { skillPackages: description.skillPackages } : {}),
+				...(interactive ? { interactiveTools: interactive } : {}),
+				...(artifacts ? { artifactTools: artifacts } : {}),
 				extensions:
 					global.length > 0 || commands.length > 0 || events.length > 0 ? [globalFactory] : [],
-				...(sessionTools.length > 0
+				...(description.hasSessionExtensions
 					? {
 							sessionExtensions: (session) => [
 								async (pi) => {
-									if (!session.workspaceFiles.scratchDir) return;
-									const sessionBundle = await this.bundle(entry, root);
-									const sessionHash = createHash("sha1")
-										.update(`${entry}:${Date.now()}:${randomUUID()}`)
-										.digest("hex")
-										.slice(0, 20);
-									const sessionName = `tr-sandbox-ext-${sessionHash}`;
 									const worktree = worktreeOf(session.workspaceFiles.scratchDir);
-									const started = startClient(sessionName, sessionBundle, root, this.image, {
+									const started = await this.startWorker(entry, root, {
 										...(worktree ? { worktree } : {}),
 										session,
-										extraEnv: {
+										env: {
 											THINKRAIL_EXTENSION_SESSION: "1",
 											THINKRAIL_EXTENSION_SCRATCH: session.workspaceFiles.scratchDir,
 											THINKRAIL_EXTENSION_ARTIFACTS: session.workspaceFiles.artifactsDir,
+											THINKRAIL_EXTENSION_SETTINGS: JSON.stringify(
+												Object.fromEntries(
+													Object.keys(description.settings ?? {}).map((key) => [
+														key,
+														session.setting(key),
+													]),
+												),
+											),
 										},
 									});
-									this.workers.set(sessionHash, started.client);
 									try {
 										const sessionResponse = (await started.client.request("session", {})) as {
 											ok: boolean;
@@ -429,9 +535,51 @@ export class SandboxExtensionHost {
 											sessionDescription.commands ?? [],
 											sessionDescription.events ?? [],
 										)(pi);
+										stopOnShutdown(pi, () => {
+											started.client.stop();
+											this.workers.delete(started.hash);
+										});
 									} catch (error) {
 										started.client.stop();
-										this.workers.delete(sessionHash);
+										this.workers.delete(started.hash);
+										throw error;
+									}
+								},
+							],
+						}
+					: {}),
+				...(description.hasChildExtensions
+					? {
+							childExtensions: [
+								async (pi) => {
+									const started = await this.startWorker(entry, root, {
+										env: { THINKRAIL_EXTENSION_CHILD: "1" },
+									});
+									try {
+										const childResponse = (await started.client.request("child", {})) as {
+											ok: boolean;
+											result?: WorkerDescription;
+											error?: string;
+										};
+										if (!childResponse.ok || !childResponse.result) {
+											throw new Error(childResponse.error ?? "Extension child did not start");
+										}
+										const childDescription = childResponse.result;
+										const tools = childDescription.tools.filter((tool) => tool.source === "child");
+										proxyFactory(
+											started.client,
+											started.callbacks,
+											tools,
+											childDescription.commands ?? [],
+											childDescription.events ?? [],
+										)(pi);
+										stopOnShutdown(pi, () => {
+											started.client.stop();
+											this.workers.delete(started.hash);
+										});
+									} catch (error) {
+										started.client.stop();
+										this.workers.delete(started.hash);
 										throw error;
 									}
 								},
