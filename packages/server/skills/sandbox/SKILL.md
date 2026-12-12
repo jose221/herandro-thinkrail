@@ -13,6 +13,7 @@ sandbox consumes no CPU or RAM.
 
 - The agent's `bash` and file tools (`read`, `write`, `edit`, `grep`, `find`, `ls`) for a sandboxed
   workspace.
+- The workspace Terminal tab, as a PTY around `docker exec -it`, including resize.
 - `npm`, `bun`, `node`, `git` reads and other shell commands, with the worktree mounted read-write.
 - Stdio MCP servers configured in `mcp.json` (their command runs in the container; HTTP MCP servers
   remain a host bridge).
@@ -22,7 +23,8 @@ sandbox consumes no CPU or RAM.
 ## What stays on the host
 
 - `pi` and model calls (API keys never enter the container).
-- Extension server halves, LSP servers, the browser bridge and the Android emulator.
+- Extension server halves, LSP servers, the browser bridge and the Android emulator. The Terminal
+  tab is inside, but terminal cwd links and busy-close use the host docker CLI process.
 - HTTP MCP servers. Their headers/OAuth handling stays in pi on the host.
 - DAP/Inspector debugging. `Run` works; `debug.start` fails closed with a clear error.
 

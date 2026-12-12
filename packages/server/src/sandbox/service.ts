@@ -5,6 +5,7 @@ import { SandboxManager } from "./manager";
 import { defaultSandboxStore } from "./store";
 
 let manager: SandboxManager | null = null;
+let idleTimer: ReturnType<typeof setInterval> | null = null;
 
 /** The host's single sandbox manager; tests can replace it with a fake engine. */
 export function sandboxManager(): SandboxManager {
@@ -14,14 +15,22 @@ export function sandboxManager(): SandboxManager {
 			store: defaultSandboxStore(),
 			gitBroker: new SidecarGitBroker(dataDir()),
 		});
+		idleTimer = setInterval(() => {
+			void manager?.reap().catch(() => undefined);
+		}, 60_000);
+		idleTimer.unref?.();
 	}
 	return manager;
 }
 
 export function setSandboxManagerForTests(next: SandboxManager | null): void {
+	if (idleTimer) clearInterval(idleTimer);
+	idleTimer = null;
 	manager = next;
 }
 
 export function resetSandboxManager(): void {
+	if (idleTimer) clearInterval(idleTimer);
+	idleTimer = null;
 	manager = null;
 }

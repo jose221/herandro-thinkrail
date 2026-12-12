@@ -97,7 +97,7 @@ class FakeEngine implements SandboxEngine {
 	}
 }
 
-function fixture() {
+function fixture(now: () => number = () => 100) {
 	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
 	dirs.push(dir);
 	const store = new SandboxStore(join(dir, "sandbox.json"));
@@ -106,7 +106,7 @@ function fixture() {
 		engine,
 		store,
 		id: () => "env-1",
-		now: () => 100,
+		now,
 	});
 	const target: SandboxTarget = {
 		workspaceId: "ws-1",
@@ -241,6 +241,43 @@ test("container ps rows become attributed sandbox processes", () => {
 	});
 	expect(processes[1]).toMatchObject({ pid: 43, name: "bash", kind: "terminal" });
 	expect(processes[2]).toMatchObject({ pid: 1, name: "sleep", kind: "other" });
+});
+
+test("idle reaping stops an environment after its timeout", async () => {
+	let now = 100;
+	const { store, engine, manager, target } = fixture(() => now);
+	store.updateSettings({
+		enabled: true,
+		idleTimeoutMinutes: 15,
+		maxRuntimeMinutes: 0,
+		stopVmWhenIdle: true,
+	});
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	now += 14 * 60_000;
+	expect(await manager.reap()).toEqual([]);
+	now += 2 * 60_000;
+	expect(await manager.reap()).toEqual([environment.id]);
+	expect(engine.stopped).toEqual([`tr-sandbox-${environment.id}`]);
+	expect(store.environments()[0]?.state).toBe("stopped");
+});
+
+test("touch keeps an environment alive and max runtime still stops it", async () => {
+	let now = 100;
+	const { store, manager, target } = fixture(() => now);
+	store.updateSettings({
+		enabled: true,
+		idleTimeoutMinutes: 60,
+		maxRuntimeMinutes: 30,
+		stopVmWhenIdle: true,
+	});
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	now += 16 * 60_000;
+	manager.touch(environment.id);
+	expect(await manager.reap()).toEqual([]);
+	now += 15 * 60_000;
+	expect(await manager.reap()).toEqual([environment.id]);
 });
 
 test("usage snapshots only cover running environments in scope", async () => {

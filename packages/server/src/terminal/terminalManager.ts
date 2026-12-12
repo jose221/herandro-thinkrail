@@ -92,6 +92,17 @@ const completions = createTerminalCompletionQueue((clientKey, channel, data) =>
 const DEFAULT_PTY_SIZE = { cols: 80, rows: 24 } as const;
 const CWD_CACHE_MS = 1_000;
 
+export type TerminalPtySpawner = (size: { cols: number; rows: number }) => Promise<IPty> | IPty;
+
+let terminalSpawnResolver: ((workspaceId: string) => TerminalPtySpawner | null) | null = null;
+
+/** Host seam: return a PTY for a sandboxed workspace, or null for a local shell. */
+export function setTerminalSpawnResolver(
+	resolver: ((workspaceId: string) => TerminalPtySpawner | null) | null,
+): void {
+	terminalSpawnResolver = resolver;
+}
+
 const workingDirectories = createWorkingDirectoryCache({
 	ttlMs: CWD_CACHE_MS,
 	lookup: (pid) => processWorkingDirectories(pid, systemProcessTable()),
@@ -187,6 +198,21 @@ function spawnForTab(
 		});
 	}
 
+	return registerPty(workspaceId, tabKey, clientKey, size, revived, pty);
+}
+
+function registerPty(
+	workspaceId: string,
+	tabKey: string,
+	clientKey: string,
+	size: { cols?: number; rows?: number },
+	revived: string | undefined,
+	pty: IPty,
+): { id: string; entry: TerminalEntry } {
+	const grid = {
+		cols: size.cols ?? DEFAULT_PTY_SIZE.cols,
+		rows: size.rows ?? DEFAULT_PTY_SIZE.rows,
+	};
 	const id = randomUUID();
 	const recorder = createOutputRecorder({ maxChars: replayBudgetChars() });
 	if (revived !== undefined) recorder.restore(revived);
@@ -265,12 +291,19 @@ export interface AttachResult {
 	replay?: string;
 }
 
-export function attachTerminal(
+interface Attachment {
+	existing?: AttachResult;
+	index: string;
+	isNewTab: boolean;
+	revived: string | undefined;
+}
+
+function prepareAttachment(
 	workspaceId: string,
 	tabKey: string,
 	clientKey: string,
-	options: { title?: string; cols?: number; rows?: number } = {},
-): AttachResult {
+	options: { title?: string; cols?: number; rows?: number },
+): Attachment {
 	assertTerminalTabKey(tabKey);
 	if (options.title !== undefined) assertTerminalTitle(options.title);
 	if (options.cols !== undefined) assertTerminalGridDimension(options.cols);
@@ -281,11 +314,9 @@ export function attachTerminal(
 		assertTerminalCatalogCapacity(tabs);
 		tabs.push({ tabKey, title: options.title ?? `Terminal ${tabs.length + 1}` });
 	}
-
 	const index = tabIndex(workspaceId, tabKey);
 	const existingId = ptyByTab.get(index);
 	const existing = existingId === undefined ? undefined : terminals.get(existingId);
-
 	if (existing && existingId) {
 		if (existing.attachedClient && existing.attachedClient !== clientKey) {
 			const push: TerminalDetachedPush = { workspaceId, tabKey };
@@ -306,15 +337,65 @@ export function attachTerminal(
 		}
 		const replay = existing.recorder.snapshot();
 		existing.output.reset();
-		return { id: existingId, created: false, ...(replay ? { replay } : {}) };
+		return {
+			existing: { id: existingId, created: false, ...(replay ? { replay } : {}) },
+			index,
+			isNewTab,
+			revived: undefined,
+		};
 	}
+	return { index, isNewTab, revived: pendingReplay.get(index) };
+}
 
-	const revived = pendingReplay.get(index);
-	const { id, entry } = spawnForTab(workspaceId, tabKey, clientKey, options, revived);
-	pendingReplay.delete(index);
-	if (isNewTab) membershipChanged(workspaceId);
-	const replay = entry.recorder.snapshot();
-	return { id, created: true, ...(replay ? { replay } : {}) };
+function completeAttachment(
+	workspaceId: string,
+	attachment: Attachment,
+	registered: { id: string; entry: TerminalEntry },
+): AttachResult {
+	pendingReplay.delete(attachment.index);
+	if (attachment.isNewTab) membershipChanged(workspaceId);
+	const replay = registered.entry.recorder.snapshot();
+	return { id: registered.id, created: true, ...(replay ? { replay } : {}) };
+}
+
+export function attachTerminal(
+	workspaceId: string,
+	tabKey: string,
+	clientKey: string,
+	options: { title?: string; cols?: number; rows?: number } = {},
+): AttachResult {
+	const attachment = prepareAttachment(workspaceId, tabKey, clientKey, options);
+	if (attachment.existing) return attachment.existing;
+	return completeAttachment(
+		workspaceId,
+		attachment,
+		spawnForTab(workspaceId, tabKey, clientKey, options, attachment.revived),
+	);
+}
+
+export function terminalUsesSandbox(workspaceId: string): boolean {
+	return Boolean(terminalSpawnResolver?.(workspaceId));
+}
+
+export async function attachTerminalInSandbox(
+	workspaceId: string,
+	tabKey: string,
+	clientKey: string,
+	options: { title?: string; cols?: number; rows?: number } = {},
+): Promise<AttachResult> {
+	const attachment = prepareAttachment(workspaceId, tabKey, clientKey, options);
+	if (attachment.existing) return attachment.existing;
+	const spawner = terminalSpawnResolver?.(workspaceId);
+	if (!spawner) throw new Error("This workspace has no sandbox terminal");
+	const pty = await spawner({
+		cols: options.cols ?? DEFAULT_PTY_SIZE.cols,
+		rows: options.rows ?? DEFAULT_PTY_SIZE.rows,
+	});
+	return completeAttachment(
+		workspaceId,
+		attachment,
+		registerPty(workspaceId, tabKey, clientKey, options, attachment.revived, pty),
+	);
 }
 
 export function terminalCwds(
@@ -469,4 +550,5 @@ export function resetTerminalState(): void {
 	ptyByTab.clear();
 	tabsByWorkspace.clear();
 	pendingReplay.clear();
+	terminalSpawnResolver = null;
 }

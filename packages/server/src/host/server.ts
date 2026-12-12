@@ -187,6 +187,7 @@ import {
 	sandboxManager,
 	sandboxMcpTransport,
 	sandboxRunSpawn,
+	sandboxTerminalPty,
 } from "../sandbox";
 import { getConfig, setSettingsPublisher } from "../settings";
 import {
@@ -206,6 +207,7 @@ import {
 	resumeClientTerminals,
 	reviveTerminalSessions,
 	setTerminalPublisher,
+	setTerminalSpawnResolver,
 	setTerminalTabsPublisher,
 } from "../terminal";
 import { watchUserThemes } from "../themes";
@@ -464,6 +466,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		const mode = sandbox.modeFor(target);
 		if (mode === "off") return null;
 		return sandboxRunSpawn(sandbox, target);
+	});
+	setTerminalSpawnResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target || sandbox.modeFor(target) === "off") return null;
+		return (size) => sandboxTerminalPty(sandbox, target, size);
 	});
 	const {
 		port = 24242,
@@ -1564,6 +1571,7 @@ function restoreSeamDefaults(): void {
 	setSessionBashResolver(null);
 	setSessionToolsResolver(null);
 	setRunSpawnResolver(null);
+	setTerminalSpawnResolver(null);
 	setSandboxUsageProvider(null);
 	resetSandboxManager();
 	setTerminalPublisher(() => "unavailable");

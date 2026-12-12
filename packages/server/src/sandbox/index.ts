@@ -27,3 +27,4 @@ export {
 	SandboxStore,
 	type SandboxStoreFile,
 } from "./store";
+export { sandboxTerminalPty } from "./terminal";

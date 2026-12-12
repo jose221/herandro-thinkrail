@@ -373,11 +373,13 @@ import {
 } from "../templates";
 import {
 	attachTerminal,
+	attachTerminalInSandbox,
 	closeTerminalTab,
 	closeWorkspaceTerminals,
 	listTerminals,
 	reserveTerminal,
 	resizeTerminal,
+	terminalUsesSandbox,
 	writeTerminal,
 } from "../terminal";
 import { readUserThemes, themesDir } from "../themes";
@@ -1588,7 +1590,9 @@ const handlers: WsHandlers = {
 		return { tab: reserveTerminal(p.workspaceId, p.tabKey, p.title) };
 	},
 	"terminal.attach": (p, ctx) => {
-		return attachTerminal(p.workspaceId, p.tabKey, ctx.clientKey, p);
+		return terminalUsesSandbox(p.workspaceId)
+			? attachTerminalInSandbox(p.workspaceId, p.tabKey, ctx.clientKey, p)
+			: attachTerminal(p.workspaceId, p.tabKey, ctx.clientKey, p);
 	},
 	"terminal.list": (params) => ({
 		tabs: listTerminals(params.workspaceId),

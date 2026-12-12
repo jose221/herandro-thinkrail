@@ -46,6 +46,10 @@ lazily on first use.
   direct bridge and is not recommended.
 - **Ingress is a separate proxy.** Each environment gets a `thinkrail-sandbox-ingress` container with one random loopback host port. The browser names the service by container port in the Host header (`p5173.localhost:<port>` or `5173.sandbox.localhost:<port>`), or by the `/p/<port>/` path fallback; the proxy forwards HTTP and WebSocket upgrades to the app container on the environment network. The app itself is only on the internal network, so it cannot bypass ingress or egress.
 - **Run targets use the same sandbox.** `RunProcessSpawn` is injected into the debug module; `mode: "run"` targets execute through `docker exec`, and debug mode fails closed when a sandbox is active because DAP/Inspector needs bidirectional stdio that the engine does not expose yet.
+- **Terminal uses a PTY around docker exec.** The terminal module's host seam returns a sandbox spawner;
+  a workspace terminal is a local `bun-pty` around `docker exec -it ... bash -l`, so I/O and resize
+  follow the local PTY and Docker forwards the size to the container TTY. The terminal's cwd-link and
+  busy-close checks inspect the docker CLI process, not container children.
 - **The allowlist defaults to registries and common providers.** `DEFAULT_SANDBOX_ALLOW` covers npm,
   Yarn, GitHub, PyPI, Go, crates.io and Google OAuth. **Settings › Sandbox › Network** edits the list;
   a running environment must restart before its proxy reads the new one. Package installs work through

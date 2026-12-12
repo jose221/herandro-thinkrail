@@ -23,8 +23,9 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
 - **Public surface (barrel):** `reserveTerminal`, `attachTerminal`, `listTerminals`, `writeTerminal`,
   `resizeTerminal`, `closeTerminalTab`, `resumeClientTerminals`, `closeWorkspaceTerminals`,
   `persistTerminalSessions`, `reviveTerminalSessions`, `closeAllTerminals`, `clearTerminalClient`,
-  `resetTerminalState` (test seam), `setTerminalPublisher`,
-  `setTerminalTabsPublisher`; an accepted `writeTerminal` returns its owning workspace id (a displaced
+  `resetTerminalState` (test seam), `setTerminalPublisher`, `setTerminalTabsPublisher`,
+  `setTerminalSpawnResolver`, `terminalUsesSandbox`, `attachTerminalInSandbox`; an accepted
+  `writeTerminal` returns its owning workspace id (a displaced
   caller returns `null`), so the host can attribute accepted input to a workspace, and its optional
   `admit(workspaceId)` runs before the PTY sees a byte, so the host can refuse the write by throwing (the
   settled-removal fence); focus-report-only and
@@ -35,6 +36,7 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   and `resizeTerminal` use, so another client learns nothing about the terminal's directories; the
   `TerminalDeliveryResult` type shared with the host publisher adapter.
 - **Allowed deps:** `persistence`, `contracts` (`WS_CHANNELS`, `TerminalWindowsShell`), `bun-pty`,
+  a host-provided PTY spawner (the seam; no sandbox import),
   `Bun.which`, `Bun.spawnSync` (`id -un`), `Bun.spawn` (`ps`, `lsof` — argv only, never a shell command line),
   Node `fs` and `fs/promises` (`/proc`), `process.env`.
 - **Forbidden:** `host`; sibling features. No WebSocket type crosses this boundary — clients are opaque keys.
@@ -112,6 +114,13 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   device's stale record and can report another user (#427). Bun's `os.userInfo().username` is not a substitute — it reads `$USER`
   and falls back to `unknown` instead of resolving the uid. When `id` fails, the inherited values are kept
   rather than replaced by a guess.
+- **A sandboxed terminal is a local PTY around `docker exec -it`.** The host seam
+  `setTerminalSpawnResolver(workspaceId)` returns an async spawner for a sandboxed workspace, or null for a
+  local shell; the host supplies it from the sandbox manager. The spawner starts the environment lazily,
+  then runs `docker exec -it --workdir <worktree> --user 1000:1000 <container> bash -l`; the local PTY
+  carries input/output and resize, and Docker's TTY forwards the size to the container. `terminalCwds`
+  and busy-close still inspect the local docker CLI process, so container-child attribution is weaker
+  than for a host PTY.
 - **A shell is keyed by `(workspaceId, tabKey)`**, never by a socket, a client, or a component. `tabKey` is
   durable and client-supplied; PTY ids are per-run and **never persisted** (attaching to an id that outlived
   its process is Theia's `Couldn't attach - can't find terminal with id`).

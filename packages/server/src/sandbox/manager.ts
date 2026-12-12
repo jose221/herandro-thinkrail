@@ -142,6 +142,39 @@ export class SandboxManager {
 		return stopped;
 	}
 
+	/** Mark use without starting anything; idle reaping reads this timestamp. */
+	touch(environmentId: string): void {
+		const environment = this.requireEnvironment(environmentId);
+		this.store.upsertEnvironment({ ...environment, lastUsedAt: this.now() });
+	}
+
+	/** Stop environments past their idle timeout or max runtime; safe to call on a timer. */
+	async reap(): Promise<string[]> {
+		const settings = this.store.settings();
+		const stopped: string[] = [];
+		for (const environment of this.store.environments()) {
+			if (environment.state !== "running" && environment.state !== "idle") continue;
+			const project = this.store.projectPolicy(environment.projectIds[0] ?? "");
+			const idleMinutes = project?.idleTimeoutMinutes ?? settings.idleTimeoutMinutes;
+			const idleExpired =
+				settings.stopVmWhenIdle &&
+				idleMinutes > 0 &&
+				this.now() - environment.lastUsedAt >= idleMinutes * 60_000;
+			const runtimeExpired =
+				settings.maxRuntimeMinutes > 0 &&
+				this.now() - environment.createdAt >= settings.maxRuntimeMinutes * 60_000;
+			if (!idleExpired && !runtimeExpired) continue;
+			try {
+				await this.stop(environment.id);
+				stopped.push(environment.id);
+			} catch {
+				// A container already gone is still no longer running; the next
+				// status reconcile reports it as stopped.
+			}
+		}
+		return stopped;
+	}
+
 	async remove(environmentId: string): Promise<void> {
 		const environment = this.requireEnvironment(environmentId);
 		await this.gitBroker?.stop(environmentId).catch(() => {});
@@ -158,6 +191,7 @@ export class SandboxManager {
 	): Promise<{ exitCode: number | null }> {
 		const environment = this.requireEnvironment(environmentId);
 		const running = await this.startEnvironment(environment);
+		this.touch(running.id);
 		return this.engine.exec(containerName(running.id), command, cwd, options);
 	}
 

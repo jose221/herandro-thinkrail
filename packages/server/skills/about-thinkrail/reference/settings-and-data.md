@@ -34,10 +34,10 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Environment** — choose an alternate `pi` config directory (`PI_CODING_AGENT_DIR`)
   and extra environment variables passed to the agent, terminals, and MCP servers (applies on next
   app restart; host-wide).
-- **Settings › Sandbox** — optional hardened container for a project's agent shell, file tools,
-  package installs, builds, tests and Run targets: enable it, choose per-project, shared-stack or
-  per-workspace isolation, see the Docker engine status, start/stop environments, and edit the egress
-  allowlist. Stdio MCP servers run inside; HTTP MCP servers, extension server halves, LSP,
+- **Settings › Sandbox** — optional hardened container for a project's agent shell, terminal, file
+  tools, package installs, builds, tests and Run targets: enable it, choose per-project, shared-stack
+  or per-workspace isolation, see the Docker engine status, start/stop environments, and edit the
+  egress allowlist. Stdio MCP servers run inside; HTTP MCP servers, extension server halves, LSP,
   browser/Android and DAP debugging stay on the host. `.git` is read-only inside the agent container,
   while git commands go through a host broker (agent shell) or a per-environment sidecar (scripts).
 

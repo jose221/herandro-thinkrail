@@ -86,6 +86,7 @@ class SandboxStdioTransport implements McpTransport {
 	private readonly config: StdioConfig;
 	private readonly server: string;
 	private readonly cwd: string;
+	private environmentId: string | undefined;
 	private inner: StdioTransport | undefined;
 	private started = false;
 	private closed = false;
@@ -132,6 +133,8 @@ class SandboxStdioTransport implements McpTransport {
 		this.started = true;
 		const environment = await this.manager.ensureEnvironment(this.target);
 		if (!environment) throw new Error("This workspace is not sandboxed.");
+		this.environmentId = environment.id;
+		this.manager.touch(environment.id);
 		const env = resolveEnv(this.config.env, this.server);
 		const command = [this.config.command, ...(this.config.args ?? [])].map(shellQuote).join(" ");
 		const dockerEnv: Record<string, string> = {
@@ -190,6 +193,7 @@ class SandboxStdioTransport implements McpTransport {
 
 	async send(message: JsonRpcMessage, _options?: McpTransportSendOptions): Promise<void> {
 		if (!this.inner) throw new McpConnectionClosedError();
+		if (this.environmentId) this.manager.touch(this.environmentId);
 		await this.inner.send(message);
 	}
 

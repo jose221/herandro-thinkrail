@@ -62,7 +62,7 @@ Ya está en `main`:
 - Skill `sandbox` incluida y skill `memory-monitor` actualizada.
 - Pruebas unitarias, suite completa y smokes reales de Docker (engine, MCP y Git).
 
-Pendiente antes de llamarlo completo: mitades server de extensiones dentro (worker RPC), debugger DAP dentro, navegador/emulador aislados y credenciales de Git en el sidecar para pushes autenticados desde scripts.
+Pendiente antes de llamarlo completo: mitades server de extensiones dentro (worker RPC), LSP dentro, debugger DAP dentro, navegador/emulador aislados y credenciales de Git en el sidecar para pushes autenticados desde scripts.
 
 ---
 
