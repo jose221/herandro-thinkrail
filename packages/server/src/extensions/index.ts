@@ -39,6 +39,7 @@ export {
 	type InstalledExtensionRecord,
 	InstalledExtensions,
 	installedExtensions,
+	loadServerDescriptor,
 	resolveExtensionAsset,
 	type StagedExtension,
 	withForcedJitiTransform,

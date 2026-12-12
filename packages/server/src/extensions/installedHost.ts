@@ -21,6 +21,11 @@ export interface InstalledExtensionsHostOptions {
 	installer?: ExtensionInstaller;
 	hostExtensionNames?: readonly string[];
 	hostToolFactories?: readonly ExtensionFactory[];
+	loadServer?: (
+		entry: string,
+		root: string,
+		hostDir: string,
+	) => Promise<import("@thinkrail/extension-api/server").ServerExtension>;
 }
 
 export function startInstalledExtensions(options: InstalledExtensionsHostOptions): () => void {
@@ -32,6 +37,7 @@ export function startInstalledExtensions(options: InstalledExtensionsHostOptions
 		onChange: options.onChange,
 		toolNames: (extension) => extensionToolNames(extension),
 		installer: options.installer ?? piExtensionInstaller(options.npmCommand),
+		...(options.loadServer ? { loadServer: options.loadServer } : {}),
 	});
 	setInstalledExtensions(runtime);
 	const stopWatching = runtime.watch();

@@ -150,6 +150,7 @@ import { closeAllDebugSessions, setDebugPublisher, setRunSpawnResolver } from ".
 import {
 	artifactTools,
 	installedExtensions,
+	loadServerDescriptor,
 	setArtifactFileCheck,
 	startInstalledExtensions,
 } from "../extensions";
@@ -183,6 +184,7 @@ import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "
 import {
 	resetSandboxManager,
 	SandboxBashOperations,
+	SandboxExtensionHost,
 	sandboxFileOperations,
 	sandboxManager,
 	sandboxMcpTransport,
@@ -1187,11 +1189,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	for (const workspace of listAllWorkspaceRecords()) primeProjectPiSettings(workspace.worktreePath);
 	setPiPackagesPublisher(() => publishScoped(WS_CHANNELS.packagesChanged, {}));
 	const stopUserMcpWatch = watchUserMcpConfig({ onSettingsChanged: handlePiSettingsFileChanged });
+	const extensionHost = new SandboxExtensionHost({ dataDir: dataDir() });
 	const stopInstalledExtensions = startInstalledExtensions({
 		dataDir: dataDir(),
 		npmCommand: piNpmCommand,
 		hostExtensionNames: HOST_BUILTIN_EXTENSION_NAMES,
 		hostToolFactories: HOST_INLINE_FACTORIES,
+		loadServer: (entry, root, hostDir) =>
+			sandbox.settings().enabled
+				? extensionHost.load(entry, root)
+				: loadServerDescriptor(entry, hostDir),
 		onChange: () => {
 			refreshInstalledExtensions();
 			publishScoped(WS_CHANNELS.extensionsChanged, {});
@@ -1495,6 +1502,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		stopAllWatches();
 		stopUserMcpWatch();
 		stopInstalledExtensions();
+		extensionHost.stopAll();
 		stopLocalesWatch();
 		stopThemesWatch();
 		stopFontsWatch();

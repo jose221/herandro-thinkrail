@@ -72,6 +72,8 @@ export interface InstalledExtensionsOptions {
 		extension: ServerExtension,
 	) => Promise<{ tools: readonly string[]; shadowed: readonly string[] }>;
 	loadTimeoutMs?: number;
+	/** Host seam: load a server descriptor in a sandbox worker instead of this process. */
+	loadServer?: (entry: string, root: string, hostDir: string) => Promise<ServerExtension>;
 }
 
 export type ExtensionStatusState = InstalledExtensionState | "installing";
@@ -410,9 +412,11 @@ export class InstalledExtensions {
 			return { source, sourceKind: extensionSourceKind(source), ...base, state: "loaded" };
 		const entry = join(root, manifest.server);
 		try {
-			const extension = await loadServerDescriptor(entry, this.#hostDir, {
-				...(this.#options.loadTimeoutMs ? { timeoutMs: this.#options.loadTimeoutMs } : {}),
-			});
+			const extension = this.#options.loadServer
+				? await this.#options.loadServer(entry, root, this.#hostDir)
+				: await loadServerDescriptor(entry, this.#hostDir, {
+						...(this.#options.loadTimeoutMs ? { timeoutMs: this.#options.loadTimeoutMs } : {}),
+					});
 			if (extension.name !== manifest.name) {
 				throw new Error(
 					`the server descriptor's name "${extension.name}" must be the package name "${manifest.name}"`,
