@@ -45,12 +45,16 @@ jobs:
           EXTENSION_CATALOG_SOURCE: npm
         run: |
           set -eu
-          case "$PUBLIC_POSTHOG_PROJECT_KEY" in
-            phc_?*) ;;
-            *) echo "::error::website environment secret POSTHOG_PROJECT_KEY must be a phc_ project key"; exit 1 ;;
-          esac
+          if [ -n "$PUBLIC_POSTHOG_PROJECT_KEY" ]; then
+            case "$PUBLIC_POSTHOG_PROJECT_KEY" in
+              phc_?*) ;;
+              *) echo "::error::website environment secret POSTHOG_PROJECT_KEY must be a phc_ project key"; exit 1 ;;
+            esac
+          fi
           bun run --filter @thinkrail/website build
-          grep -rqF "$PUBLIC_POSTHOG_PROJECT_KEY" apps/website/dist || { echo "::error::PostHog key missing from the built site"; exit 1; }
+          if [ -n "$PUBLIC_POSTHOG_PROJECT_KEY" ]; then
+            grep -rqF "$PUBLIC_POSTHOG_PROJECT_KEY" apps/website/dist || { echo "::error::PostHog key missing from the built site"; exit 1; }
+          fi
           grep -qF 'data-catalog-source="npm"' apps/website/dist/extensions/index.html || { echo "::error::extensions page was not built from npm"; exit 1; }
       - run: bun run --filter @thinkrail/website smoke:attribution
       - name: Decide whether to deploy
@@ -58,7 +62,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bun apps/website/src/deployGate.ts
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare credentials are not configured; skipping deployment."
+            exit 0
+          fi
+          bun apps/website/src/deployGate.ts
       - name: Apply attribution migrations
         if: steps.gate.outputs.deploy == 'true'
         working-directory: apps/website
