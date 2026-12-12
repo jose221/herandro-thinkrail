@@ -70,7 +70,7 @@ Al crear el workspace, el entorno arranca de forma perezosa en el primer uso. No
 
 ## Seguridad y límites
 
-El sandbox reduce el impacto de dependencias y scripts no confiables, pero no es una frontera multi-tenant ni protege contra un kernel o hipervisor comprometido. El contenedor corre sin capabilities, con `no-new-privileges`, root de solo lectura, `/tmp` acotado y límites de CPU/RAM/PIDs. El home real, `~/.thinkrail`, `~/.ssh`, `~/.aws`, el keychain y otros proyectos no se montan.
+El sandbox reduce el impacto de dependencias y scripts no confiables, pero no es una frontera multi-tenant ni protege contra un kernel o hipervisor comprometido. El contenedor corre sin capabilities, con `no-new-privileges`, root de solo lectura, `/tmp` acotado y límites de CPU/RAM/PIDs. Usa tu uid/gid de host (o `1000:1000` si no se puede determinar) para que los worktrees montados sigan siendo escribibles en Linux. El home real, `~/.thinkrail`, `~/.ssh`, `~/.aws`, el keychain y otros proyectos no se montan.
 
 Para un repositorio realmente no confiable, usa el modo `workspace`, revisa la allowlist y evita el navegador/emulador del host.
 

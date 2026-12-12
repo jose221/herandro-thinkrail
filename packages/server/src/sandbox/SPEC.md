@@ -38,7 +38,10 @@ lazily on first use.
 - **Mounts are explicit.** The worktree/root is RW at the same absolute host path; the project `.git` is RO
   at the same path; a named volume backs `/home/sandbox`. The real home, `~/.thinkrail`, the Docker socket
   and the host `/var/run` are never mounted.
-- **Hardening is not optional.** `--user 1000:1000`, `--cap-drop=ALL`, `no-new-privileges`, read-only root,
+- **Hardening is not optional.** New containers run as the host uid/gid (`1000:1000` when the host is
+  root or has no uid), and a root init container chowns the home volume before the app mounts it, so
+  bind-mounted worktrees stay writable on Linux. Existing containers keep the user they were created
+  with and `docker exec`/terminal/MCP inspect it rather than assuming 1000. `--cap-drop=ALL`, `no-new-privileges`, read-only root,
   `tmpfs` `/tmp` and PID/memory/CPU limits. In `allowlist` mode the app joins a per-environment Docker
   network and reaches the internet only through `thinkrail-sandbox-proxy`; the proxy validates HTTP
   hosts and HTTPS CONNECT targets against the environment allowlist and resolves destinations before

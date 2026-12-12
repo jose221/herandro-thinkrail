@@ -35,6 +35,7 @@ class FakeEngine implements SandboxEngine {
 	running = false;
 	failImage = false;
 	failUsage = false;
+	runAs = "1000:1000";
 
 	async status() {
 		return { kind: this.kind, available: true, version: "test" };
@@ -67,6 +68,9 @@ class FakeEngine implements SandboxEngine {
 			running: this.running,
 			state: this.running ? ("running" as const) : ("stopped" as const),
 		};
+	}
+	async user() {
+		return this.runAs;
 	}
 	async ingressPort(): Promise<number | null> {
 		return 49152;
@@ -249,6 +253,15 @@ test("status reports engine availability and environment state", async () => {
 	const status = await manager.status();
 	expect(status.engine).toEqual({ kind: "docker", available: true, version: "test" });
 	expect(status.environments.find((entry) => entry.id === environment.id)?.state).toBe("running");
+});
+
+test("the container user is read from the engine for old environments", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	engine.runAs = "1000:1000";
+	expect(await manager.user(environment.id)).toBe("1000:1000");
 });
 
 test("usage is delegated to the engine", async () => {

@@ -12,6 +12,7 @@ import type {
 import { DEFAULT_SANDBOX_ALLOW } from "@thinkrail/contracts";
 import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
 import type { SandboxGitBroker } from "./gitBroker";
+import { sandboxUser } from "./identity";
 import type { SandboxStore } from "./store";
 
 export type SandboxWorkspaceKind = "default" | "managed" | "external" | "chat";
@@ -114,6 +115,11 @@ export class SandboxManager {
 		const project = this.store.projectPolicy(target.projectId)?.mode;
 		if (project) return project;
 		return this.store.settings().defaultMode;
+	}
+
+	/** The user this environment's container runs as (old environments may predate host-uid mapping). */
+	async user(environmentId: string): Promise<string> {
+		return (await this.engine.user?.(containerName(environmentId))) ?? sandboxUser();
 	}
 
 	async denials(environmentId: string, limit = 100): Promise<SandboxDenials> {

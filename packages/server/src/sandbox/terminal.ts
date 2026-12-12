@@ -32,6 +32,7 @@ export async function sandboxTerminalPty(
 	const environment = await manager.ensureEnvironment(target);
 	if (!environment) throw new Error("This workspace is not sandboxed.");
 	manager.touch(environment.id);
+	const user = await manager.user(environment.id);
 	return spawn(
 		"docker",
 		[
@@ -40,11 +41,13 @@ export async function sandboxTerminalPty(
 			"--workdir",
 			target.worktreePath,
 			"--user",
-			"1000:1000",
+			user,
 			"-e",
 			"HOME=/home/sandbox",
 			"-e",
 			"TERM=xterm-256color",
+			"-e",
+			"PS1=sandbox@\\h:\\w\\$ ",
 			sandboxContainerName(environment.id),
 			"bash",
 			"-l",

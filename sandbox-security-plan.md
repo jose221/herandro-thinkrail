@@ -64,6 +64,7 @@ Ya está en `main`:
 - **Solicitudes bloqueadas visibles**: Settings → Sandbox → Entornos muestra las líneas `DENY` recientes del proxy de egreso, sin abrir una terminal.
 - **Settings en caliente**: los workers de extensiones reciben los cambios de settings mientras la sesión sigue viva; la cancelación de `awaitToolResponse` también cruza el RPC.
 - **Proxy compatible con curl**: además de `HTTP_PROXY`/`HTTPS_PROXY`, el contenedor recibe las variables en minúscula que curl sí respeta.
+- **UID/GID del host**: los entornos nuevos corren con el uid/gid del host (o `1000:1000` si no se puede determinar) y el volumen home se inicializa antes de montarlo; los entornos antiguos conservan su usuario y `exec`, terminal y MCP lo leen del contenedor.
 - **Mitades server de extensiones instaladas dentro** de un worker aislado: tools, comandos, hooks, sesiones, `workspaceFiles`, settings, UI, hooks interactivos/artefactos y factorías hijas.
 - **Limpieza de huérfanos** al arrancar y en el ciclo de inactividad; **cuota blanda de disco** medida sobre el volumen home y parada visible al excederla.
 - **Nuevo workspace en sandbox** desde el diálogo de creación, con el modo por defecto del proyecto.

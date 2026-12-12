@@ -17,6 +17,8 @@ const image = "thinkrail/sandbox-base:1";
 const ingressImage = "thinkrail-sandbox-ingress:2";
 const name = "tr-sandbox-engine-smoke";
 const homeVolume = "tr-sandbox-engine-smoke-home";
+const ingressName = "tr-sandbox-ingress-smoke";
+const networkName = "tr-test-net";
 
 function sh(args: string[], cwd = project) {
 	const result = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -70,10 +72,10 @@ try {
 		workspaceId: "ws-smoke",
 		environmentId: "env-smoke",
 		networkMode: "none",
-		networkName: "tr-test-net",
+		networkName,
 		proxyName: "tr-test-proxy",
 		proxyImage: "thinkrail-sandbox-proxy:1",
-		ingressProxyName: "tr-sandbox-ingress-smoke",
+		ingressProxyName: ingressName,
 		ingressImage,
 		allowlist: [],
 	});
@@ -97,13 +99,16 @@ try {
 			"test ! -e /Users/joseangelalvaradogonzalez/.thinkrail",
 			"test ! -e /var/run/docker.sock",
 			"cat inside.txt",
+			"echo worktree-ok > write-check.txt",
+			"cat write-check.txt",
 			"git status --short",
 			"! touch /workspace-denied",
 			"! touch .git/denied",
 			"echo worktree-ok",
 		].join("\n"),
 	]).out;
-	assert(inside.includes("1000"), "container runs as the sandbox uid");
+	const uid = process.getuid?.() ?? 1000;
+	assert(inside.split("\n")[0] === String(uid), "container runs as the host uid");
 	assert(inside.includes("worktree-ok"), "worktree is writable and .git is read-only");
 
 	const chunks: Buffer[] = [];
@@ -112,7 +117,10 @@ try {
 		timeout: 10_000,
 	});
 	const execOutput = Buffer.concat(chunks).toString("utf8");
-	assert(exec.exitCode === 0 && execOutput.includes("1000"), "engine exec runs as the sandbox uid");
+	assert(
+		exec.exitCode === 0 && execOutput.split("\n")[0] === String(uid),
+		"engine exec runs as the host uid",
+	);
 	assert(execOutput.includes(worktree), "engine exec lands in the worktree cwd");
 
 	const usage = await engine.usage(name, "env-smoke", ["ws-smoke"]);
@@ -131,6 +139,8 @@ try {
 	console.log("\nALL ENGINE SMOKE CHECKS PASSED");
 } finally {
 	raw(["docker", "rm", "-f", name], false);
+	raw(["docker", "rm", "-f", ingressName], false);
+	raw(["docker", "network", "rm", networkName], false);
 	raw(["docker", "volume", "rm", "-f", homeVolume], false);
 	rmSync(project, { recursive: true, force: true });
 }

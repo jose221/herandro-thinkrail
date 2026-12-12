@@ -8,6 +8,7 @@ import type {
 	SandboxState,
 	SandboxUsage,
 } from "@thinkrail/contracts";
+import { type SandboxIdentity, sandboxIdentity, sandboxUser } from "./identity";
 import { SANDBOX_IMAGE_DEFINITIONS } from "./images";
 
 export interface SandboxContainerSpec {
@@ -71,6 +72,8 @@ export interface SandboxEngine {
 	/** Environment ids with leftover containers, networks or volumes that the store no longer knows. */
 	orphans(knownIds: readonly string[]): Promise<string[]>;
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
+	/** The user the container was created with, e.g. `1000:1000`. */
+	user?(name: string): Promise<string | null>;
 	usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage>;
 	/** Bytes used by the environment's writable home volume. */
 	diskUsage(name: string): Promise<number>;
@@ -217,6 +220,20 @@ export function parseContainerProcesses(
 
 export class DockerSandboxEngine implements SandboxEngine {
 	readonly kind = "docker" as const;
+	private readonly users = new Map<string, string>();
+
+	private async userFor(name: string): Promise<string> {
+		const cached = this.users.get(name);
+		if (cached) return cached;
+		const result = await command(["docker", "inspect", name, "--format", "{{.Config.User}}"]);
+		const user = result.ok && result.stdout ? result.stdout : sandboxUser();
+		this.users.set(name, user);
+		return user;
+	}
+
+	async user(name: string): Promise<string | null> {
+		return this.userFor(name);
+	}
 
 	async status(): Promise<SandboxEngineStatus> {
 		const result = await command(["docker", "version", "--format", "{{.Server.Version}}"]);
@@ -302,6 +319,8 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"no_proxy=localhost,127.0.0.1",
 			);
 		}
+		const identity = sandboxIdentity();
+		await this.prepareHome(spec, identity);
 		const ingressPort = await this.ensureIngress(spec);
 		const args = [
 			"docker",
@@ -317,7 +336,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 			`thinkrail.workspace=${spec.workspaceId}`,
 			"--init",
 			"--user",
-			"1000:1000",
+			sandboxUser(identity),
 			"--cap-drop=ALL",
 			"--security-opt",
 			"no-new-privileges",
@@ -350,7 +369,50 @@ export class DockerSandboxEngine implements SandboxEngine {
 		];
 		const result = await command(args, 60_000);
 		if (!result.ok) throw new Error(result.stderr || "Could not create the sandbox container.");
+		this.users.set(spec.name, sandboxUser(identity));
 		return ingressPort === null ? {} : { ingressPort };
+	}
+
+	private async prepareHome(spec: SandboxContainerSpec, identity: SandboxIdentity): Promise<void> {
+		if (identity.uid === 1000 && identity.gid === 1000) return;
+		const init = `${spec.name}-init`;
+		await command(["docker", "rm", "-f", init], 30_000);
+		const started = await command(
+			[
+				"docker",
+				"run",
+				"-d",
+				"--name",
+				init,
+				"--user",
+				"0:0",
+				"--entrypoint",
+				"sleep",
+				"--mount",
+				`type=volume,src=${spec.homeVolume},dst=/home/sandbox`,
+				spec.image,
+				"infinity",
+			],
+			60_000,
+		);
+		if (!started.ok) throw new Error(started.stderr || "Could not prepare the sandbox home.");
+		try {
+			// The first mount copies the image's /home/sandbox into the volume; let that finish before chowning.
+			const chown = await command(
+				[
+					"docker",
+					"exec",
+					init,
+					"sh",
+					"-lc",
+					`sleep 1; chown -R ${sandboxUser(identity)} /home/sandbox; touch /home/sandbox/.thinkrail-sandbox-home; sync`,
+				],
+				120_000,
+			);
+			if (!chown.ok) throw new Error(chown.stderr || "Could not prepare the sandbox home.");
+		} finally {
+			await command(["docker", "rm", "-f", init], 30_000);
+		}
 	}
 
 	private async ensureGitBroker(spec: SandboxContainerSpec): Promise<void> {
@@ -555,6 +617,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 
 	async remove(name: string): Promise<void> {
 		const environment = name.replace(/^tr-sandbox-/, "");
+		this.users.delete(name);
 		const broker = `tr-sandbox-git-${environment}`;
 		const proxy = `tr-sandbox-proxy-${environment}`;
 		const ingress = `tr-sandbox-ingress-${environment}`;
@@ -633,7 +696,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"--workdir",
 				cwd,
 				"--user",
-				"1000:1000",
+				await this.userFor(name),
 				...env,
 				name,
 				"bash",
@@ -674,7 +737,18 @@ export class DockerSandboxEngine implements SandboxEngine {
 			`${key}=${value}`,
 		]);
 		const proc = Bun.spawn(
-			["docker", "exec", "-i", "--workdir", cwd, "--user", "1000:1000", ...env, name, ...command],
+			[
+				"docker",
+				"exec",
+				"-i",
+				"--workdir",
+				cwd,
+				"--user",
+				await this.userFor(name),
+				...env,
+				name,
+				...command,
+			],
 			{ stdin: "pipe", stdout: "pipe", stderr: "pipe" },
 		);
 		options.signal?.addEventListener("abort", () => proc.kill(), { once: true });
@@ -724,7 +798,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 					"docker",
 					"exec",
 					"--user",
-					"1000:1000",
+					await this.userFor(name),
 					name,
 					"ps",
 					"-eo",
@@ -760,7 +834,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 
 	async diskUsage(name: string): Promise<number> {
 		const result = await command(
-			["docker", "exec", "--user", "1000:1000", name, "du", "-sb", "/home/sandbox"],
+			["docker", "exec", "--user", await this.userFor(name), name, "du", "-sb", "/home/sandbox"],
 			10_000,
 		);
 		if (!result.ok) return 0;

@@ -135,6 +135,7 @@ class SandboxStdioTransport implements McpTransport {
 		if (!environment) throw new Error("This workspace is not sandboxed.");
 		this.environmentId = environment.id;
 		this.manager.touch(environment.id);
+		const user = await this.manager.user(environment.id);
 		const env = resolveEnv(this.config.env, this.server);
 		const command = [this.config.command, ...(this.config.args ?? [])].map(shellQuote).join(" ");
 		const dockerEnv: Record<string, string> = {
@@ -159,7 +160,7 @@ class SandboxStdioTransport implements McpTransport {
 				"--workdir",
 				this.cwd,
 				"--user",
-				"1000:1000",
+				user,
 				...Object.entries(env).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
 				sandboxContainerName(environment.id),
 				"bash",
