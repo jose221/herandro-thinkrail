@@ -1,0 +1,59 @@
+name: Sandbox smoke
+
+# Real Docker coverage for the optional sandbox. Unit tests use a fake engine;
+# this workflow builds the embedded images and exercises containers, proxies,
+# Git, debug ingress and extension workers on a Linux host.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/server/src/sandbox/**"
+      - "packages/server/src/debug/**"
+      - "packages/extension-api/**"
+      - "sandbox/**"
+      - ".github/workflows/sandbox-smoke.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "packages/server/src/sandbox/**"
+      - "packages/server/src/debug/**"
+      - "packages/extension-api/**"
+      - "sandbox/**"
+      - ".github/workflows/sandbox-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Docker smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Docker
+        run: docker version
+      - name: Engine and image provisioning
+        run: bun run sandbox/engine-smoke.ts
+      - name: Egress allowlist
+        run: bun run sandbox/network-smoke.ts
+      - name: Ingress
+        run: bun run sandbox/ingress-smoke.ts
+      - name: Run, Debug and Inspector
+        run: bun run sandbox/run-debug-smoke.ts
+      - name: Git brokers
+        run: bun run packages/server/src/sandbox/gitSmoke.ts
+      - name: Extension workers
+        run: |
+          bun run packages/server/src/sandbox/extensionHostSmoke.ts
+          bun run packages/server/src/sandbox/extensionIntegrationSmoke.ts
+          bun run packages/server/src/sandbox/extensionRpcSmoke.ts

@@ -15,7 +15,7 @@ La primera vez que uses un entorno, ThinkRail construye automáticamente estas i
 
 - `thinkrail/sandbox-base:1` — el contenedor del proyecto.
 - `thinkrail-sandbox-proxy:1` — el proxy de egreso con allowlist.
-- `thinkrail-sandbox-ingress:1` — el proxy de entrada para dev servers y el inspector.
+- `thinkrail-sandbox-ingress:2` — el proxy de entrada para dev servers y el inspector.
 
 La primera construcción necesita red para descargar la imagen base de Bun y los paquetes del sistema; después queda en caché. No hay que clonar el repositorio ni ejecutar `docker build` a mano.
 
@@ -79,6 +79,7 @@ Para un repositorio realmente no confiable, usa el modo `workspace`, revisa la a
 - **“Docker is not running”**: abre Docker Desktop y vuelve a intentar.
 - **La primera construcción tarda**: es normal; descarga la imagen base y paquetes. Las siguientes veces usa caché.
 - **No hay salida a un host**: agrégalo a la allowlist y reinicia el entorno.
+- **Quieres saber qué intentó salir**: en Settings → Sandbox → Entornos, usa **Ver solicitudes bloqueadas** para leer las líneas `DENY` del proxy de egreso.
 - **Un dev server no abre**: usa el puerto que muestra el topbar (`p<puerto>.localhost:<ingress>`) o la ruta `/p/<puerto>/`.
 - **El debug falla cerrado**: el tipo de proyecto usa DBGp/TCP; configura un `adapterCommand` DAP stdio o desactiva el sandbox para ese debug.
 - **Disco lleno**: el entorno se detiene al pasar la cuota; limpia el workspace o sube `diskMb` y vuelve a arrancar.

@@ -86,6 +86,12 @@ export interface SandboxStatus {
 	environments: SandboxEnvironment[];
 }
 
+/** Egress requests the environment's allowlist proxy refused, newest last. */
+export interface SandboxDenials {
+	environmentId: string;
+	lines: string[];
+}
+
 export interface SandboxUsage {
 	environmentId: string;
 	/** Environment name for display; the manager fills it in. */

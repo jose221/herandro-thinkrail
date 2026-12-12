@@ -108,8 +108,9 @@ export default defineServerExtension({
 	);
 	const notified: string[] = [];
 	const ensured: string[] = [];
+	let enabled = true;
 	const session: ExtensionSessionServices = {
-		setting: (key) => key === "enabled",
+		setting: (key) => key === "enabled" && enabled,
 		expectToolResponse: () => {},
 		awaitToolResponse: async () => ({ kind: "abandoned" }),
 		workspaceFiles: {
@@ -145,6 +146,14 @@ export default defineServerExtension({
 		);
 		assert(ensured[0] === worktree, "the worker receives the session cwd");
 		assert(notified[0] === "probe hello", "ctx.ui reaches the host");
+
+		enabled = false;
+		await host.updateSettings();
+		const updated = await tool.execute("call-1b", { text: "again" }, undefined, () => {}, context);
+		assert(
+			updated.content.some((block) => block.type === "text" && block.text === "false"),
+			"live setting changes reach a running session worker",
+		);
 
 		const progressTool = tools.find((candidate) => candidate.name === "rpc_progress");
 		assert(progressTool !== undefined, "the progress tool is registered");

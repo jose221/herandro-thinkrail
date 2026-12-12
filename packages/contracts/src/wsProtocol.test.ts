@@ -1092,12 +1092,13 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(DEBUG_PROTOCOL_VERSION).toBe(147);
 	expect(IDE_NAVIGATION_PROTOCOL_VERSION).toBe(149);
 	expect(GIT_CHECKS_PROTOCOL_VERSION).toBe(150);
-	expect(SANDBOX_PROTOCOL_VERSION).toBe(151);
+	expect(SANDBOX_PROTOCOL_VERSION).toBe(153);
 	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
-	expect(PROTOCOL_VERSION).toBe(152);
+	expect(PROTOCOL_VERSION).toBe(153);
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");
 	expect(WS_METHODS.sandboxStart).toBe("sandbox.start");
 	expect(WS_METHODS.sandboxStop).toBe("sandbox.stop");
+	expect(WS_METHODS.sandboxDenials).toBe("sandbox.denials");
 	expect(WS_METHODS.fsWriteFile).toBe("fs.writeFile");
 	expect(WS_METHODS.fsCreateFile).toBe("fs.createFile");
 	expect(WS_METHODS.fsCreateDir).toBe("fs.createDir");

@@ -54,7 +54,8 @@ lazily on first use.
   Yarn, GitHub, PyPI, Go, crates.io and Google OAuth. **Settings › Sandbox › Network** edits the list;
   a running environment must restart before its proxy reads the new one. Package installs work through
   the proxy; `Keycloak` services in the same environment should be reached directly and excluded from
-  `HTTP_PROXY` (the current `NO_PROXY` is `localhost,127.0.0.1`).
+  `HTTP_PROXY`/`http_proxy` (the current `NO_PROXY` is `localhost,127.0.0.1`); curl only honors the
+  lowercase form, so both are set.
 - **Fail-closed.** A missing image, missing engine or rejected mount is an error on the environment and is
   surfaced to the caller; there is no silent unsandboxed fallback.
 - **MCP stdio runs inside, HTTP stays a bridge.** `sandboxMcpTransport` wraps pi's transport factory:
@@ -96,13 +97,7 @@ lazily on first use.
 
 ## Follow-ups
 
-- Push setting changes into a running session worker; it snapshots `session.setting` at session
-  start, while the in-process service reads it live.
-- Forward host cancellation of `awaitToolResponse` to the worker; a tool's own signal and progress
-  updates already cross the RPC.
 - Keep renderer and provider registrations host-only: their functions cannot cross the worker RPC,
   so `register*Renderer`, `registerShortcut`, `registerProvider` and virtual models are no-ops there.
 - Add a TCP bridge for PHP DBGp and TCP DAP adapters; stdio DAP and the V8 Inspector already run inside.
-- Make HTTP MCP servers an explicit host bridge in the UI; they still run on the host.
-- Surface denied proxy requests in Settings.
-- Add the New Workspace "run in sandbox" choice; Settings and the topbar are done.
+- Forward SSH credentials to the sidecar; HTTPS pushes already use the host's stored credentials.

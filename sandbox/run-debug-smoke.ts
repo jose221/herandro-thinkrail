@@ -100,7 +100,8 @@ try {
 			name: "HTTP",
 			type: "shell",
 			request: "launch",
-			command: "python3 -m http.server 3000 --bind 0.0.0.0",
+			command:
+				'bun -e \'Bun.serve({ port: 3000, hostname: "0.0.0.0", fetch: () => new Response("run debug ingress") })\'',
 		},
 		{
 			id: "inspector",
@@ -131,6 +132,17 @@ try {
 	assert(
 		response.ok && body.includes("run debug ingress"),
 		"host reaches the debug target through ingress",
+	);
+	await manager.exec(
+		"run-env",
+		"curl -sS --max-time 5 http://blocked.example >/dev/null || true",
+		worktree,
+		{ onData: () => {} },
+	);
+	const denials = await manager.denials("run-env");
+	assert(
+		denials.lines.some((line) => line.includes("blocked.example")),
+		"the proxy denial log reaches the host",
 	);
 	await stopDebugSession("w1", session.sessionId);
 	const inspector = await startDebugSession("w1", { configId: "inspector" });

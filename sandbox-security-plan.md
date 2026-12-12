@@ -61,6 +61,9 @@ Ya está en `main`:
 - **LSP dentro del sandbox** cuando el entorno está corriendo (`docker exec -i`), con fallback al índice si el servidor no existe en el contenedor.
 - **Imágenes autoconstruidas** en el primer uso (base, proxy egress e ingress), sin clonar el repo ni ejecutar `docker build`.
 - **Credenciales HTTPS para scripts**: el sidecar Git recibe del host las credenciales ya configuradas para los remotos, en un archivo de solo lectura que el contenedor del agente no ve; SSH no se reenvía.
+- **Solicitudes bloqueadas visibles**: Settings → Sandbox → Entornos muestra las líneas `DENY` recientes del proxy de egreso, sin abrir una terminal.
+- **Settings en caliente**: los workers de extensiones reciben los cambios de settings mientras la sesión sigue viva; la cancelación de `awaitToolResponse` también cruza el RPC.
+- **Proxy compatible con curl**: además de `HTTP_PROXY`/`HTTPS_PROXY`, el contenedor recibe las variables en minúscula que curl sí respeta.
 - **Mitades server de extensiones instaladas dentro** de un worker aislado: tools, comandos, hooks, sesiones, `workspaceFiles`, settings, UI, hooks interactivos/artefactos y factorías hijas.
 - **Limpieza de huérfanos** al arrancar y en el ciclo de inactividad; **cuota blanda de disco** medida sobre el volumen home y parada visible al excederla.
 - **Nuevo workspace en sandbox** desde el diálogo de creación, con el modo por defecto del proyecto.

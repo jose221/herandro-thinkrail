@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import type {
+	SandboxDenials,
 	SandboxEnvironment,
 	SandboxMode,
 	SandboxSettings,
@@ -49,6 +50,10 @@ function containerName(environmentId: string): string {
 
 export function sandboxContainerName(environmentId: string): string {
 	return containerName(environmentId);
+}
+
+function proxyName(environmentId: string): string {
+	return `tr-sandbox-proxy-${environmentId}`;
 }
 
 function mergeMode(target: SandboxTarget, mode: SandboxMode): boolean {
@@ -109,6 +114,20 @@ export class SandboxManager {
 		const project = this.store.projectPolicy(target.projectId)?.mode;
 		if (project) return project;
 		return this.store.settings().defaultMode;
+	}
+
+	async denials(environmentId: string, limit = 100): Promise<SandboxDenials> {
+		const environment = this.store
+			.environments()
+			.find((candidate) => candidate.id === environmentId);
+		if (!environment) throw new Error(`Unknown sandbox environment: ${environmentId}`);
+		const state = await this.engine.inspect(containerName(environmentId)).catch(() => null);
+		if (!state?.running || !this.engine.logs) return { environmentId, lines: [] };
+		const lines = await this.engine.logs(proxyName(environmentId), 500);
+		return {
+			environmentId,
+			lines: lines.filter((line) => line.startsWith("DENY ")).slice(-Math.max(1, limit)),
+		};
 	}
 
 	async ensureEnvironment(target: SandboxTarget): Promise<SandboxEnvironment | null> {

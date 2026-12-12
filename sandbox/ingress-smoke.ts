@@ -56,7 +56,7 @@ try {
 		mountPath: worktree,
 		projectPath: project,
 		gitDir: join(project, ".git"),
-		homeVolume: "tr-sandbox-ingress-smoke-home",
+		homeVolume: "tr-sandbox-home-ingress-smoke",
 		resources: { ...DEFAULT_SANDBOX_RESOURCES, cpus: 1, memoryMb: 256, pids: 128 },
 		workspaceId: "ws-ingress",
 		environmentId: "ingress-smoke",

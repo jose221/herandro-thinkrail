@@ -58,7 +58,7 @@ const tools = new Map();
 const commands = new Map();
 const events = new Map();
 const settings = descriptor.settings ?? {};
-const sessionSettings = (() => { try { return JSON.parse(process.env.THINKRAIL_EXTENSION_SETTINGS ?? "{}"); } catch { return {}; } })();
+let sessionSettings = (() => { try { return JSON.parse(process.env.THINKRAIL_EXTENSION_SETTINGS ?? "{}"); } catch { return {}; } })();
 const flags = new Map();
 const controllers = new Map();
 const cancelled = new Set();
@@ -124,7 +124,10 @@ function sessionServices() {
 			const request = hostRequest("session", { name: "awaitToolResponse", args: [id] });
 			if (!signal) return request;
 			return new Promise((resolve, reject) => {
-				const abort = () => reject(new Error("The tool call was cancelled"));
+				const abort = () => {
+					void hostRequest("session", { name: "cancelToolResponse", args: [id] });
+					reject(new Error("The tool call was cancelled"));
+				};
 				if (signal.aborted) {
 					abort();
 					return;
@@ -281,6 +284,12 @@ function handle(line) {
 		hostPending.delete(request.id);
 		if (request.ok) waiter.resolve(request.result);
 		else waiter.reject(new Error(request.error ?? "Extension host request failed"));
+		return;
+	}
+	if (request.method === "settings") {
+		const next = request.params?.settings;
+		if (next && typeof next === "object") sessionSettings = next;
+		write({ id: request.id, ok: true, result: null });
 		return;
 	}
 	if (request.method === "cancel") {

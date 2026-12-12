@@ -2240,6 +2240,7 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"sandbox.usage": (params) => sandboxManager().usage(params.environmentId),
+	"sandbox.denials": (params) => sandboxManager().denials(params.environmentId, params.limit),
 	"git.control.branches": (params) => gitControlBranches(params.workspaceId),
 	"git.control.status": (params) => gitControlStatus(params.workspaceId),
 	"git.control.log": (params) => gitControlLog(params.workspaceId, params.limit),

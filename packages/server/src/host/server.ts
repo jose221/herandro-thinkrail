@@ -1305,6 +1305,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		) {
 			refreshExtensionTools();
 		}
+		if (appliedUpdate.extensionSettings !== undefined) {
+			void extensionHost.updateSettings();
+		}
 		if (
 			appliedUpdate.disabledPackages !== undefined ||
 			appliedUpdate.disabledExtensions !== undefined

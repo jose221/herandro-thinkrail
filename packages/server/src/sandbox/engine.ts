@@ -74,6 +74,8 @@ export interface SandboxEngine {
 	usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage>;
 	/** Bytes used by the environment's writable home volume. */
 	diskUsage(name: string): Promise<number>;
+	/** Recent log lines from a labeled container. */
+	logs?(name: string, tail: number): Promise<string[]>;
 	ingressPort(name: string): Promise<number | null>;
 	exec(
 		name: string,
@@ -289,9 +291,15 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"--env",
 				`HTTP_PROXY=http://${spec.proxyName}:8080`,
 				"--env",
+				`http_proxy=http://${spec.proxyName}:8080`,
+				"--env",
 				`HTTPS_PROXY=http://${spec.proxyName}:8080`,
 				"--env",
+				`https_proxy=http://${spec.proxyName}:8080`,
+				"--env",
 				"NO_PROXY=localhost,127.0.0.1",
+				"--env",
+				"no_proxy=localhost,127.0.0.1",
 			);
 		}
 		const ingressPort = await this.ensureIngress(spec);
@@ -678,6 +686,12 @@ export class DockerSandboxEngine implements SandboxEngine {
 			exited: proc.exited,
 			kill: () => proc.kill(),
 		};
+	}
+
+	async logs(name: string, tail: number): Promise<string[]> {
+		const result = await command(["docker", "logs", "--tail", String(tail), name], 30_000);
+		if (!result.ok) return [];
+		return `${result.stdout}\n${result.stderr}`.split("\n").filter((line) => line.length > 0);
 	}
 
 	async ingressPort(name: string): Promise<number | null> {

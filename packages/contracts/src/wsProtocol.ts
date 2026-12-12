@@ -191,6 +191,7 @@ import type {
 	WireModel,
 } from "./piProtocol";
 import type {
+	SandboxDenials,
 	SandboxEnvironment,
 	SandboxMode,
 	SandboxSettings,
@@ -244,9 +245,9 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 152;
+export const PROTOCOL_VERSION = 153;
 export const SANDBOX_METRICS_PROTOCOL_VERSION = 152;
-export const SANDBOX_PROTOCOL_VERSION = 151;
+export const SANDBOX_PROTOCOL_VERSION = 153;
 export const GIT_CHECKS_PROTOCOL_VERSION = 150;
 export const IDE_NAVIGATION_PROTOCOL_VERSION = 149;
 export const TOOL_SYNC_PROTOCOL_VERSION = 148;
@@ -880,6 +881,7 @@ export const WS_METHODS = {
 	sandboxStop: "sandbox.stop",
 	sandboxRemove: "sandbox.remove",
 	sandboxUsage: "sandbox.usage",
+	sandboxDenials: "sandbox.denials",
 	gitControlBranches: "git.control.branches",
 	gitControlStatus: "git.control.status",
 	gitControlLog: "git.control.log",
@@ -2419,6 +2421,10 @@ export interface WsMethodMap {
 	"sandbox.stop": { params: { environmentId: string }; result: SandboxEnvironment };
 	"sandbox.remove": { params: { environmentId: string }; result: Ack };
 	"sandbox.usage": { params: { environmentId: string }; result: SandboxUsage };
+	"sandbox.denials": {
+		params: { environmentId: string; limit?: number };
+		result: SandboxDenials;
+	};
 	"git.control.branches": {
 		params: { workspaceId: string };
 		result: GitControlBranches;

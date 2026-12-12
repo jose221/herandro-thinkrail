@@ -53,7 +53,7 @@ try {
 		mountPath: worktree,
 		projectPath: project,
 		gitDir: join(project, ".git"),
-		homeVolume: "tr-sandbox-network-smoke-home",
+		homeVolume: "tr-sandbox-home-network-smoke",
 		resources: { ...DEFAULT_SANDBOX_RESOURCES, cpus: 1, memoryMb: 256, pids: 128 },
 		workspaceId: "ws-network",
 		environmentId: "network-smoke",

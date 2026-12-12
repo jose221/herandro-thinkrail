@@ -1,4 +1,4 @@
-import { RiAddLine, RiCloseLine, RiPlayLine, RiStopLine } from "@remixicon/react";
+import { RiAddLine, RiCloseLine, RiFileListLine, RiPlayLine, RiStopLine } from "@remixicon/react";
 import {
 	SANDBOX_PROTOCOL_VERSION,
 	type SandboxEnvironment,
@@ -50,6 +50,8 @@ export function SandboxSettings() {
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
+	const [denialsBusy, setDenialsBusy] = useState<string | null>(null);
+	const [denials, setDenials] = useState<Record<string, string[]>>({});
 	const [domain, setDomain] = useState("");
 
 	const load = useCallback(() => {
@@ -142,6 +144,19 @@ export function SandboxSettings() {
 				},
 			)
 			.finally(() => setBusy(null));
+	};
+
+	const loadDenials = (environment: SandboxEnvironment) => {
+		setDenialsBusy(environment.id);
+		getTransport()
+			.request("sandbox.denials", { environmentId: environment.id, limit: 100 })
+			.then(
+				(result) => setDenials((current) => ({ ...current, [environment.id]: result.lines })),
+				(error: unknown) => {
+					toast.error(errorText(error), t("settings.sandbox.denials.failed"));
+				},
+			)
+			.finally(() => setDenialsBusy(null));
 	};
 
 	const modeOptions: SettingsChoiceOption<SandboxMode>[] = MODES.map((mode) => ({
@@ -340,32 +355,74 @@ export function SandboxSettings() {
 									}
 									testId={`sandbox-environment-${environment.id}`}
 									control={
-										environment.state === "running" ? (
-											<IconButton
-												variant="ghost"
-												size="s"
-												icon={RiStopLine}
-												label={t("settings.sandbox.stop")}
-												tooltip={t("settings.sandbox.stop")}
-												disabled={busy === environment.id}
-												onClick={() => run(environment, "stop")}
-											/>
-										) : (
-											<IconButton
-												variant="ghost"
-												size="s"
-												icon={RiPlayLine}
-												label={t("settings.sandbox.start")}
-												tooltip={t("settings.sandbox.start")}
-												disabled={busy === environment.id}
-												onClick={() => run(environment, "start")}
-											/>
-										)
+										<span className="flex items-center gap-4">
+											{environment.state === "running" || environment.state === "idle" ? (
+												<IconButton
+													variant="ghost"
+													size="s"
+													icon={RiFileListLine}
+													label={t("settings.sandbox.denials.action")}
+													tooltip={t("settings.sandbox.denials.action")}
+													disabled={denialsBusy === environment.id}
+													onClick={() => loadDenials(environment)}
+												/>
+											) : null}
+											{environment.state === "running" ? (
+												<IconButton
+													variant="ghost"
+													size="s"
+													icon={RiStopLine}
+													label={t("settings.sandbox.stop")}
+													tooltip={t("settings.sandbox.stop")}
+													disabled={busy === environment.id}
+													onClick={() => run(environment, "stop")}
+												/>
+											) : (
+												<IconButton
+													variant="ghost"
+													size="s"
+													icon={RiPlayLine}
+													label={t("settings.sandbox.start")}
+													tooltip={t("settings.sandbox.start")}
+													disabled={busy === environment.id}
+													onClick={() => run(environment, "start")}
+												/>
+											)}
+										</span>
 									}
 								/>
 							))
 						)}
 					</SettingsGroup>
+
+					{status.environments.map((environment) => {
+						const lines = denials[environment.id];
+						if (!lines) return null;
+						return (
+							<SettingsNotice
+								key={`denials-${environment.id}`}
+								variant={lines.length > 0 ? "warning" : "neutral"}
+								rowId={`sandbox-denials-${environment.id}`}
+								testId={`sandbox-denials-${environment.id}`}
+							>
+								<span className="flex flex-col gap-2">
+									<span>{t("settings.sandbox.denials.title", { name: environment.name })}</span>
+									{lines.length === 0 ? (
+										<span>{t("settings.sandbox.denials.empty")}</span>
+									) : (
+										lines.map((line, index) => (
+											<code
+												key={`${index}-${line}`}
+												className="break-all tr-text-metadata text-text-muted"
+											>
+												{line}
+											</code>
+										))
+									)}
+								</span>
+							</SettingsNotice>
+						);
+					})}
 				</>
 			) : null}
 		</SettingsPage>

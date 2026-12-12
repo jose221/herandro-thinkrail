@@ -132,6 +132,7 @@ function startClient(
 	let sequence = 0;
 	let buffer = "";
 	const waiters = new Map<number, (message: unknown) => void>();
+	const awaitCancels = new Map<string, AbortController>();
 	const reader = proc.stdout.getReader();
 	void (async () => {
 		const decoder = new TextDecoder();
@@ -205,8 +206,20 @@ function startClient(
 				session.expectToolResponse(String(args[0]));
 				return undefined;
 			}
-			if (name === "awaitToolResponse")
-				return session.awaitToolResponse(String(args[0]), undefined);
+			if (name === "cancelToolResponse") {
+				awaitCancels.get(String(args[0]))?.abort();
+				return undefined;
+			}
+			if (name === "awaitToolResponse") {
+				const toolCallId = String(args[0]);
+				const controller = new AbortController();
+				awaitCancels.set(toolCallId, controller);
+				try {
+					return await session.awaitToolResponse(toolCallId, controller.signal);
+				} finally {
+					if (awaitCancels.get(toolCallId) === controller) awaitCancels.delete(toolCallId);
+				}
+			}
 			if (name === "workspaceFiles.check")
 				return session.workspaceFiles.check(String(args[0]), String(args[1]));
 			if (name === "workspaceFiles.checkArtifacts")
@@ -414,6 +427,10 @@ export class SandboxExtensionHost {
 	private readonly dataDir: string;
 	private readonly image: string;
 	private readonly workers = new Map<string, WorkerClient>();
+	private readonly sessions = new Map<
+		string,
+		{ client: WorkerClient; session: ExtensionSessionServices; keys: string[] }
+	>();
 	private readonly bundles = new Map<string, string>();
 
 	constructor(options: { dataDir: string; image?: string }) {
@@ -440,6 +457,7 @@ export class SandboxExtensionHost {
 			env: Record<string, string>;
 			worktree?: string;
 			session?: ExtensionSessionServices;
+			settingsKeys?: string[];
 		},
 	): Promise<{
 		client: WorkerClient;
@@ -457,6 +475,13 @@ export class SandboxExtensionHost {
 			extraEnv: options.env,
 		});
 		this.workers.set(hash, started.client);
+		if (options.session) {
+			this.sessions.set(hash, {
+				client: started.client,
+				session: options.session,
+				keys: options.settingsKeys ?? [],
+			});
+		}
 		return { ...started, hash };
 	}
 
@@ -501,6 +526,7 @@ export class SandboxExtensionHost {
 									const started = await this.startWorker(entry, root, {
 										...(worktree ? { worktree } : {}),
 										session,
+										settingsKeys: Object.keys(description.settings ?? {}),
 										env: {
 											THINKRAIL_EXTENSION_SESSION: "1",
 											THINKRAIL_EXTENSION_SCRATCH: session.workspaceFiles.scratchDir,
@@ -536,12 +562,10 @@ export class SandboxExtensionHost {
 											sessionDescription.events ?? [],
 										)(pi);
 										stopOnShutdown(pi, () => {
-											started.client.stop();
-											this.workers.delete(started.hash);
+											this.forget(started.hash);
 										});
 									} catch (error) {
-										started.client.stop();
-										this.workers.delete(started.hash);
+										this.forget(started.hash);
 										throw error;
 									}
 								},
@@ -574,12 +598,10 @@ export class SandboxExtensionHost {
 											childDescription.events ?? [],
 										)(pi);
 										stopOnShutdown(pi, () => {
-											started.client.stop();
-											this.workers.delete(started.hash);
+											this.forget(started.hash);
 										});
 									} catch (error) {
-										started.client.stop();
-										this.workers.delete(started.hash);
+										this.forget(started.hash);
 										throw error;
 									}
 								},
@@ -588,14 +610,31 @@ export class SandboxExtensionHost {
 					: {}),
 			};
 		} catch (error) {
-			client.stop();
-			this.workers.delete(hash);
+			this.forget(hash);
 			throw error;
 		}
 	}
 
+	/** Refresh the settings snapshot of every running session worker. */
+	async updateSettings(): Promise<void> {
+		await Promise.allSettled(
+			[...this.sessions.values()].map(async (entry) => {
+				if (entry.keys.length === 0) return;
+				const settings = Object.fromEntries(
+					entry.keys.map((key) => [key, entry.session.setting(key)]),
+				);
+				await entry.client.request("settings", { settings });
+			}),
+		);
+	}
+
+	private forget(hash: string): void {
+		this.workers.get(hash)?.stop();
+		this.workers.delete(hash);
+		this.sessions.delete(hash);
+	}
+
 	stopAll(): void {
-		for (const worker of this.workers.values()) worker.stop();
-		this.workers.clear();
+		for (const hash of [...this.workers.keys()]) this.forget(hash);
 	}
 }

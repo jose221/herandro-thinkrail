@@ -28,6 +28,8 @@ class FakeEngine implements SandboxEngine {
 	stopped: string[] = [];
 	removed: string[] = [];
 	usageCalls: string[] = [];
+	logCalls: string[] = [];
+	logLines: string[] = [];
 	orphanIds: string[] = [];
 	diskBytes = 0;
 	running = false;
@@ -82,6 +84,10 @@ class FakeEngine implements SandboxEngine {
 	}
 	async diskUsage() {
 		return this.diskBytes;
+	}
+	async logs(name: string) {
+		this.logCalls.push(name);
+		return this.logLines;
 	}
 	async spawn() {
 		const empty = () =>
@@ -254,6 +260,25 @@ test("usage is delegated to the engine", async () => {
 	expect(usage.environmentId).toBe(environment.id);
 	expect(usage.name).toBe("Project");
 	expect(usage.cgroup.memoryBytes).toBe(1024);
+});
+
+test("denials returns only proxy DENY lines from a running environment", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) throw new Error("expected an environment");
+	engine.logLines = [
+		"sandbox proxy listening on :8080; 4 allowlist entries",
+		"DENY CONNECT evil.example:443",
+		"DENY GET tracker.example",
+	];
+	expect(await manager.denials(environment.id, 1)).toEqual({
+		environmentId: environment.id,
+		lines: ["DENY GET tracker.example"],
+	});
+	expect(engine.logCalls).toEqual(["tr-sandbox-proxy-env-1"]);
+	await manager.stop(environment.id);
+	expect((await manager.denials(environment.id)).lines).toEqual([]);
 });
 
 test("container ps rows become attributed sandbox processes", () => {
