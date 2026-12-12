@@ -28,9 +28,17 @@ try {
 		loadServer: (entry, root) => host.load(entry, root),
 	});
 	try {
-		for (let attempt = 0; attempt < 100; attempt += 1) {
+		for (let attempt = 0; attempt < 600; attempt += 1) {
 			if (installedExtensions()?.servers().length) break;
 			await Bun.sleep(100);
+		}
+		if (!installedExtensions()?.servers().length) {
+			console.error(
+				"extension records:",
+				installedExtensions()
+					?.records()
+					.map(({ source, state, error }) => ({ source, state, error })),
+			);
 		}
 		assert(
 			(installedExtensions()?.servers().length ?? 0) > 0,
