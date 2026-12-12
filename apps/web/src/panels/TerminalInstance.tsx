@@ -117,9 +117,15 @@ interface Props {
 	tabKey: string;
 	workspaceId: string;
 	initialCommand?: string;
+	sandbox?: boolean;
 }
 
-export default function TerminalInstance({ tabKey, workspaceId, initialCommand }: Props) {
+export default function TerminalInstance({
+	tabKey,
+	workspaceId,
+	initialCommand,
+	sandbox = false,
+}: Props) {
 	const t = useT();
 	const rootRef = useRef<HTMLDivElement>(null);
 	const hostRef = useRef<HTMLDivElement>(null);
@@ -173,7 +179,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		let removalNoticed = false;
 		const sendTerminalWrite = (id: string, data: string): void => {
 			void getTransport()
-				.request("terminal.write", { id, data })
+				.request(sandbox ? "sandbox.terminal.write" : "terminal.write", { id, data })
 				.then(
 					() => {
 						removalNoticed = false;
@@ -212,15 +218,17 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			hover: (_event, url) => showLinkHint(term.element, true, url),
 			leave: () => showLinkHint(term.element, false),
 		};
-		const linkProvider = term.registerLinkProvider(
-			createTerminalLinkProvider({
-				buffer: () => term.buffer.active,
-				resolve: (candidates) => resolveTerminalPaths(serverIdRef.current, candidates),
-				open: (target) => openTerminalLink(workspaceId, target),
-				isActivation: opensLink,
-				showHint: (visible) => showLinkHint(term.element, visible),
-			}),
-		);
+		const linkProvider = sandbox
+			? undefined
+			: term.registerLinkProvider(
+					createTerminalLinkProvider({
+						buffer: () => term.buffer.active,
+						resolve: (candidates) => resolveTerminalPaths(serverIdRef.current, candidates),
+						open: (target) => openTerminalLink(workspaceId, target),
+						isActivation: opensLink,
+						showHint: (visible) => showLinkHint(term.element, visible),
+					}),
+				);
 		// WebKit feeds the macOS Korean IME to xterm as insertText + insertReplacementText (upstream #5704) — see panels/SPEC.md.
 		const imeBridge = createTerminalImeBridge((data) => term.input(data, true));
 		const onImeInput = (event: Event): void => {
@@ -269,7 +277,11 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const sizeSync = createPtySizeSync(({ cols, rows }) => {
 			const id = serverIdRef.current;
 			if (!id) return Promise.reject(new Error("terminal is no longer live"));
-			return getTransport().request("terminal.resize", { id, cols, rows });
+			return getTransport().request(sandbox ? "sandbox.terminal.resize" : "terminal.resize", {
+				id,
+				cols,
+				rows,
+			});
 		});
 		const applyFit = (): void => {
 			if (host.clientWidth === 0 || host.clientHeight === 0) return;
@@ -297,11 +309,14 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			if (ev.truncated) writeTruncation();
 			writeOutput(ev.data);
 		};
-		const unsubscribe = getTransport().subscribe(WS_CHANNELS.terminalData, (payload) => {
-			const ev = payload as TerminalDataPush;
-			if (prebind.acceptData(ev)) return;
-			if (ev.id === serverIdRef.current) writeFrame(ev);
-		});
+		const unsubscribe = getTransport().subscribe(
+			sandbox ? WS_CHANNELS.sandboxTerminalData : WS_CHANNELS.terminalData,
+			(payload) => {
+				const ev = payload as TerminalDataPush;
+				if (prebind.acceptData(ev)) return;
+				if (ev.id === serverIdRef.current) writeFrame(ev);
+			},
+		);
 		const onData = term.onData((data) => {
 			const id = serverIdRef.current;
 			if (id) sendTerminalWrite(id, data);
@@ -319,23 +334,25 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			term.write(`\r\n${exitLine}\r\n`);
 			setExited(true);
 		};
-		const unsubscribeExit = getTransport().subscribe(WS_CHANNELS.terminalExit, (payload) => {
-			const ev = payload as TerminalExitPush;
-			if (prebind.acceptExit(ev)) return;
-			handleExit(ev);
-		});
-		const unsubscribeDetached = getTransport().subscribe(
-			WS_CHANNELS.terminalDetached,
+		const unsubscribeExit = getTransport().subscribe(
+			sandbox ? WS_CHANNELS.sandboxTerminalExit : WS_CHANNELS.terminalExit,
 			(payload) => {
-				const ev = payload as TerminalDetachedPush;
-				if (ev.workspaceId !== workspaceId || ev.tabKey !== tabKey) return;
-				serverIdRef.current = null;
-				attachGeneration += 1;
-				setReady(false);
-				setRetrying(false);
-				setDetached(true);
+				const ev = payload as TerminalExitPush;
+				if (prebind.acceptExit(ev)) return;
+				handleExit(ev);
 			},
 		);
+		const unsubscribeDetached = sandbox
+			? () => {}
+			: getTransport().subscribe(WS_CHANNELS.terminalDetached, (payload) => {
+					const ev = payload as TerminalDetachedPush;
+					if (ev.workspaceId !== workspaceId || ev.tabKey !== tabKey) return;
+					serverIdRef.current = null;
+					attachGeneration += 1;
+					setReady(false);
+					setRetrying(false);
+					setDetached(true);
+				});
 
 		let disposed = false;
 
@@ -350,7 +367,10 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			const attemptPrebind = createTerminalPrebindBuffer();
 			prebind = attemptPrebind;
 			void getTransport()
-				.request("terminal.attach", { workspaceId, tabKey, ...spawnedAt })
+				.request(
+					sandbox ? "sandbox.terminal.open" : "terminal.attach",
+					sandbox ? { workspaceId, ...spawnedAt } : { workspaceId, tabKey, ...spawnedAt },
+				)
 				.then(({ id, created, replay }) => {
 					if (disposed) return;
 					if (attachGeneration !== startedAt || prebind !== attemptPrebind) {
@@ -385,7 +405,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 						setRetrying(false);
 						if (buffered.exit) handleExit(buffered.exit);
 						applyFit();
-						if (created && serverIdRef.current === id && initialCommandRef.current) {
+						if (!sandbox && created && serverIdRef.current === id && initialCommandRef.current) {
 							sendTerminalWrite(id, `${initialCommandRef.current}\r`);
 							initialCommandRef.current = undefined;
 							useAppStore.getState().consumeTerminalInitialCommand(workspaceId, tabKey);
@@ -465,7 +485,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			onViewportScroll.dispose();
 			onBufferWrite.dispose();
 			onTerminalResize.dispose();
-			linkProvider.dispose();
+			linkProvider?.dispose();
 			unsubscribe();
 			unsubscribeExit();
 			unsubscribeDetached();
@@ -477,7 +497,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			serverIdRef.current = null;
 			term.dispose();
 		};
-	}, [tabKey, workspaceId]);
+	}, [sandbox, tabKey, workspaceId]);
 
 	useEffect(() => {
 		const frame = requestAnimationFrame(() => {

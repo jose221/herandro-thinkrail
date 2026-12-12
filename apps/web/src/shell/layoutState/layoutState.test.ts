@@ -237,6 +237,7 @@ describe("frontend-local layout state", () => {
 			toolTab("artifacts"),
 			toolTab("emulator"),
 			toolTab("browser"),
+			toolTab("sandboxTerminal"),
 			toolTab("git"),
 			toolTab("plan"),
 			toolTab("context"),

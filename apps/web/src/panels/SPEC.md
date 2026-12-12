@@ -34,6 +34,11 @@ The workspace tool panels share the same rules and protocol v107; media capture 
 are additive v108 features; real-time Chrome CDP screencast & DevTools (`BrowserDevTools`) and
 composite capture annotation (`CaptureAnnotator`) are additive v129 features.
 
+- **`SandboxTerminalPane`** is a separate workbench tool, not the normal terminal. It polls
+  `sandbox.terminal.status` for the active workspace, shows **Start sandbox** only when the
+  workspace is sandboxed but no environment is running, and mounts `TerminalInstance` with
+  `sandbox` for an isolated PTY (`sandbox.terminal.open/write/resize`, `sandbox.terminal.data/exit`).
+  Switching workspaces remounts the pane and follows that workspace's environment.
 - **`BrowserPane`** renders either the live host Chrome/Chromium CDP screencast (`browser.stream.start`,
   forwarding pointer, wheel, keyboard, and IME events while streaming `browser.frame`, `browser.console`,
   `browser.network`, and `browser.dialog`) or falls back to the iframe when Chrome/Chromium is unavailable,

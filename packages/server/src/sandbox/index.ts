@@ -30,3 +30,13 @@ export {
 	type SandboxStoreFile,
 } from "./store";
 export { sandboxTerminalPty } from "./terminal";
+export {
+	closeAllSandboxTerminals,
+	closeSandboxTerminal,
+	closeWorkspaceSandboxTerminal,
+	openSandboxTerminal,
+	resizeSandboxTerminal,
+	sandboxTerminalStatus,
+	setSandboxTerminalPublisher,
+	writeSandboxTerminal,
+} from "./terminalSession";

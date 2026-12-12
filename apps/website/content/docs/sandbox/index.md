@@ -60,6 +60,16 @@ Al crear el workspace, el entorno arranca de forma perezosa en el primer uso. No
 - El navegador integrado y el emulador Android: son puentes explícitos al host, no están aislados. No los uses con código que no confías.
 - Los adaptadores DAP que abren un puerto TCP corren dentro y el host los alcanza por un puente loopback; PHP DBGp (Xdebug llama de vuelta al IDE) sigue fallando cerrado.
 
+## Terminal del sandbox
+
+El botón **Terminal del sandbox** del topbar (y el del riel derecho) abre una terminal propia, separada de la terminal normal:
+
+- Muestra el entorno del workspace activo y cambia con él.
+- Si no hay un sandbox corriendo, muestra **No hay un sandbox corriendo para este workspace** y un botón **Iniciar sandbox**; no arranca nada solo.
+- Si el sandbox está apagado para ese workspace, muestra el aviso y el acceso a Settings → Sandbox.
+- Los comandos se ejecutan **solo dentro del contenedor**; no tocan la terminal del host.
+- El shell corre como tu uid/gid y usa el prompt `sandbox@…`.
+
 ## Ciclo de vida y recursos
 
 - **Lazy start:** el entorno arranca con el primer uso.

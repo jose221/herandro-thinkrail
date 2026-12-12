@@ -66,6 +66,7 @@ import { RequestsPane } from "../panels/RequestsPane";
 import { useFileManagerReveal } from "../panels/RevealMenuItems";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
+import { SandboxTerminalPane } from "../panels/SandboxTerminalPane";
 import { SpecsPanel } from "../panels/SpecsPanel";
 import { TerminalWorkbenchBody, useTerminalClose } from "../panels/TerminalWorkbench";
 import { useWorkspaceArtifacts } from "../panels/useWorkspaceArtifacts";
@@ -909,6 +910,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			),
 			emulator: <AndroidEmulatorPane key={workspaceId} workspaceId={workspaceId} />,
 			browser: <BrowserPane key={workspaceId} workspaceId={workspaceId} />,
+			sandboxTerminal: <SandboxTerminalPane key={workspaceId} workspaceId={workspaceId} />,
 			requests: <RequestsPane key={workspaceId} workspaceId={workspaceId} />,
 			memory: <MemoryPane key={workspaceId} workspaceId={workspaceId} />,
 			git: <GitPane key={workspaceId} workspaceId={workspaceId} />,

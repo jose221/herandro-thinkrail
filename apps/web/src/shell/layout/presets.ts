@@ -81,7 +81,7 @@ export const BUILTIN_LAYOUT_PRESETS: readonly LayoutPreset[] = [
 		right: side(true, 0.28, [
 			{
 				id: "balanced-right-top",
-				tools: ["specs", "files", "artifacts", "emulator", "browser", "git"],
+				tools: ["specs", "files", "artifacts", "emulator", "browser", "sandboxTerminal", "git"],
 				weight: 1.25,
 			},
 			{
@@ -124,7 +124,16 @@ export const BUILTIN_LAYOUT_PRESETS: readonly LayoutPreset[] = [
 			{ id: "review-right-main", tools: ["review"], weight: 1.4 },
 			{
 				id: "review-right-reference",
-				tools: ["specs", "files", "artifacts", "emulator", "browser", "git", "debug"],
+				tools: [
+					"specs",
+					"files",
+					"artifacts",
+					"emulator",
+					"browser",
+					"sandboxTerminal",
+					"git",
+					"debug",
+				],
 			},
 		]),
 		bottom: bottom(true, [{ id: "review-bottom", tools: [] }]),

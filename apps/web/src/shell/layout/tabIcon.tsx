@@ -29,12 +29,15 @@ import {
 	RiSendPlaneLine,
 	RiShapesFill,
 	RiShapesLine,
+	RiShieldCheckLine,
 	RiSmartphoneFill,
 	RiSmartphoneLine,
 	RiTaskFill,
 	RiTaskLine,
 	RiTerminalBoxFill,
 	RiTerminalBoxLine,
+	RiTerminalWindowFill,
+	RiTerminalWindowLine,
 } from "@remixicon/react";
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import type { ReactNode } from "react";
@@ -97,6 +100,17 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 						<RiDonutChartFill className={cls} />
 					) : (
 						<RiDonutChartLine className={cls} />
+					);
+				case "sandboxTerminal":
+					return (
+						<span className="relative inline-flex">
+							{active ? (
+								<RiTerminalWindowFill className={cls} />
+							) : (
+								<RiTerminalWindowLine className={cls} />
+							)}
+							<RiShieldCheckLine className="absolute -right-2 -bottom-2 size-8 text-feedback-success" />
+						</span>
 					);
 				default:
 					return active ? <RiLayout2Fill className={cls} /> : <RiLayout2Line className={cls} />;

@@ -28,8 +28,16 @@ export async function sandboxTerminalPty(
 	manager: SandboxManager,
 	target: SandboxTarget,
 	size: { cols: number; rows: number },
+	options: { start?: boolean; cleanProfile?: boolean } = {},
 ) {
-	const environment = await manager.ensureEnvironment(target);
+	const existing =
+		options.start === false ? manager.environmentForWorkspace(target.workspaceId) : null;
+	const running =
+		existing && (existing.state === "running" || existing.state === "idle") ? existing : null;
+	if (options.start === false && !running) {
+		throw new Error("No sandbox is running for this workspace.");
+	}
+	const environment = options.start === false ? running : await manager.ensureEnvironment(target);
 	if (!environment) throw new Error("This workspace is not sandboxed.");
 	manager.touch(environment.id);
 	const user = await manager.user(environment.id);
@@ -50,7 +58,7 @@ export async function sandboxTerminalPty(
 			"PS1=sandbox@\\h:\\w\\$ ",
 			sandboxContainerName(environment.id),
 			"bash",
-			"-l",
+			...(options.cleanProfile ? ["--noprofile", "--norc"] : ["-l"]),
 		],
 		{
 			name: "xterm-256color",

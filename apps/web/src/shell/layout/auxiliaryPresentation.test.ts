@@ -132,6 +132,7 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 				"git",
 				"debug",
 				"context",
+				"sandboxTerminal",
 			],
 		],
 	]);
@@ -152,6 +153,7 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 			"memory",
 			"plan",
 			"requests",
+			"sandboxTerminal",
 			"specs",
 		],
 	);

@@ -1837,7 +1837,8 @@ export type LayoutToolId =
 	| "git"
 	| "debug"
 	| "artifacts"
-	| "context";
+	| "context"
+	| "sandboxTerminal";
 
 export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"projects",
@@ -1853,6 +1854,7 @@ export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"debug",
 	"artifacts",
 	"context",
+	"sandboxTerminal",
 ];
 
 export type AndroidEmulatorState = "stopped" | "starting" | "running" | "stopping";

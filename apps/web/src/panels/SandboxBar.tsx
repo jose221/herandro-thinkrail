@@ -1,10 +1,12 @@
-import { RiArrowDownSLine, RiShieldCheckLine } from "@remixicon/react";
+import { RiArrowDownSLine, RiShieldCheckLine, RiTerminalWindowLine } from "@remixicon/react";
 import {
 	SANDBOX_PROTOCOL_VERSION,
+	SANDBOX_TERMINAL_PROTOCOL_VERSION,
 	type SandboxEnvironment,
 	type SandboxStatus,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
+import { IconButton } from "@thinkrail/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -32,6 +34,8 @@ export function SandboxBar({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const supported = supportsSandbox(protocolVersion);
+	const terminalSupported =
+		protocolVersion !== null && protocolVersion >= SANDBOX_TERMINAL_PROTOCOL_VERSION;
 	const [status, setStatus] = useState<SandboxStatus | null>(null);
 	const [busy, setBusy] = useState(false);
 
@@ -177,6 +181,17 @@ export function SandboxBar({ workspaceId }: { workspaceId: string }) {
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{terminalSupported ? (
+				<IconButton
+					variant="ghost"
+					size="s"
+					icon={RiTerminalWindowLine}
+					label={t("shell.sandbox.terminal")}
+					tooltip={t("shell.sandbox.terminal")}
+					data-testid="topbar-sandbox-terminal"
+					onClick={() => useAppStore.getState().requestToolView(workspaceId, "sandboxTerminal")}
+				/>
+			) : null}
 		</div>
 	);
 }

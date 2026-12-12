@@ -86,6 +86,10 @@ lazily on first use.
   idle pass; an environment past `resources.diskMb` is stopped and keeps a visible
   "disk limit exceeded" error. The container root is read-only and `/tmp` is a bounded tmpfs, so this
   volume is the environment's real writable footprint.
+- **Sandbox terminal is its own module.** `terminalSession.ts` owns one PTY per workspace with
+  `sandbox.terminal.*` methods and `sandbox.terminal.data/exit` pushes. It never auto-starts an
+  environment: opening requires a running environment, and the UI offers Start explicitly. The
+  normal terminal keeps its own session manager, methods, channels and tab persistence.
 - **Usage is cgroup-first, with container processes.** `docker stats` supplies memory/CPU/PIDs/network/
   block; `docker exec ps` supplies per-process rows (PID, name, RSS, CPU, coarse kind) from `procps`,
   attributed to the environment's single workspace when it has one. `usages(workspaceId)` returns only

@@ -33,6 +33,7 @@ import {
 	MCP_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	SANDBOX_TERMINAL_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -192,6 +193,7 @@ import {
 } from "../projects";
 import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "../reviews";
 import {
+	closeAllSandboxTerminals,
 	resetSandboxManager,
 	SandboxBashOperations,
 	SandboxExtensionHost,
@@ -203,6 +205,7 @@ import {
 	sandboxMcpTransport,
 	sandboxRunSpawn,
 	sandboxTerminalPty,
+	setSandboxTerminalPublisher,
 } from "../sandbox";
 import { getConfig, setSettingsPublisher } from "../settings";
 import {
@@ -679,6 +682,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.subscribe(WS_CHANNELS.debugEvent);
 				ws.subscribe(WS_CHANNELS.projectUpdated);
 				ws.subscribe(WS_CHANNELS.terminalTabs);
+				if (ws.data.protocolVersion >= SANDBOX_TERMINAL_PROTOCOL_VERSION) {
+					ws.subscribe(WS_CHANNELS.sandboxTerminalData);
+					ws.subscribe(WS_CHANNELS.sandboxTerminalExit);
+				}
 				ws.subscribe(WS_CHANNELS.workspaceCreated);
 				ws.subscribe(WS_CHANNELS.workspaceUpdated);
 				ws.subscribe(WS_CHANNELS.workspaceRemoved);
@@ -1035,6 +1042,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		clearHostUpdateTimer();
 	};
 
+	setSandboxTerminalPublisher((channel, data, workspaceId) => {
+		publishScoped(channel, data, { workspaceId });
+	});
 	setTerminalPublisher((clientKey, channel, data) => {
 		if (terminalBackpressured.has(clientKey)) return "unavailable";
 		const ws = sockets.get(clientKey);
@@ -1633,6 +1643,8 @@ function restoreSeamDefaults(): void {
 	setTerminalSpawnResolver(null);
 	setSandboxUsageProvider(null);
 	resetSandboxManager();
+	setSandboxTerminalPublisher(null);
+	closeAllSandboxTerminals();
 	setTerminalPublisher(() => "unavailable");
 	setFeedbackPublisher(null);
 	setGithubStarPublisher(null);

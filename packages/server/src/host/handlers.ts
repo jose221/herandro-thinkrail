@@ -351,7 +351,15 @@ import {
 	sendableComments,
 	updateComment,
 } from "../reviews";
-import { sandboxContainerName, sandboxManager } from "../sandbox";
+import {
+	closeSandboxTerminal,
+	openSandboxTerminal,
+	resizeSandboxTerminal,
+	sandboxContainerName,
+	sandboxManager,
+	sandboxTerminalStatus,
+	writeSandboxTerminal,
+} from "../sandbox";
 import { findWorkspaceUsages, searchWorkspaceSymbols } from "../search";
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
@@ -2241,6 +2249,33 @@ const handlers: WsHandlers = {
 	},
 	"sandbox.usage": (params) => sandboxManager().usage(params.environmentId),
 	"sandbox.denials": (params) => sandboxManager().denials(params.environmentId, params.limit),
+	"sandbox.terminal.status": (params) => {
+		getWorkspace(params.workspaceId);
+		const target = sandboxTargetForWorkspace(params.workspaceId);
+		if (!target) return { workspaceId: params.workspaceId, state: "disabled" as const };
+		return sandboxTerminalStatus(sandboxManager(), target);
+	},
+	"sandbox.terminal.open": (params) => {
+		getWorkspace(params.workspaceId);
+		const target = sandboxTargetForWorkspace(params.workspaceId);
+		if (!target) throw new Error(`Unknown workspace: ${params.workspaceId}`);
+		return openSandboxTerminal(sandboxManager(), target, {
+			cols: params.cols ?? 80,
+			rows: params.rows ?? 24,
+		});
+	},
+	"sandbox.terminal.write": (params) => {
+		writeSandboxTerminal(params.id, params.data);
+		return { ok: true } as const;
+	},
+	"sandbox.terminal.resize": (params) => {
+		resizeSandboxTerminal(params.id, params.cols, params.rows);
+		return { ok: true } as const;
+	},
+	"sandbox.terminal.close": (params) => {
+		closeSandboxTerminal(params.id);
+		return { ok: true } as const;
+	},
 	"git.control.branches": (params) => gitControlBranches(params.workspaceId),
 	"git.control.status": (params) => gitControlStatus(params.workspaceId),
 	"git.control.log": (params) => gitControlLog(params.workspaceId, params.limit),

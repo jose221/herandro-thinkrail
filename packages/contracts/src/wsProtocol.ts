@@ -228,6 +228,23 @@ export interface TerminalTabsPush {
 	tabs: TerminalTabInfo[];
 }
 
+export type SandboxTerminalState = "disabled" | "starting" | "running" | "not-running";
+
+export interface SandboxTerminalStatus {
+	workspaceId: string;
+	state: SandboxTerminalState;
+	environmentId?: string;
+	environmentName?: string;
+	lastError?: string;
+}
+
+export interface SandboxTerminalOpenResult {
+	id: string;
+	created: boolean;
+	replay?: string;
+	environmentName?: string;
+}
+
 export type AuthoringLocation =
 	| { workspaceId: string; projectId?: never }
 	| { projectId: string; workspaceId?: never }
@@ -245,9 +262,10 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 153;
+export const PROTOCOL_VERSION = 154;
 export const SANDBOX_METRICS_PROTOCOL_VERSION = 152;
 export const SANDBOX_PROTOCOL_VERSION = 153;
+export const SANDBOX_TERMINAL_PROTOCOL_VERSION = 154;
 export const GIT_CHECKS_PROTOCOL_VERSION = 150;
 export const IDE_NAVIGATION_PROTOCOL_VERSION = 149;
 export const TOOL_SYNC_PROTOCOL_VERSION = 148;
@@ -658,6 +676,11 @@ export const WS_METHODS = {
 	terminalResize: "terminal.resize",
 	terminalClose: "terminal.close",
 	terminalResolvePaths: "terminal.resolvePaths",
+	sandboxTerminalStatus: "sandbox.terminal.status",
+	sandboxTerminalOpen: "sandbox.terminal.open",
+	sandboxTerminalWrite: "sandbox.terminal.write",
+	sandboxTerminalResize: "sandbox.terminal.resize",
+	sandboxTerminalClose: "sandbox.terminal.close",
 	dialogSelectDirectory: "dialog.selectDirectory",
 	skillList: "skill.list",
 	skillsState: "skills.state",
@@ -962,6 +985,8 @@ export const WS_CHANNELS = {
 	terminalExit: "terminal.exit",
 	terminalDetached: "terminal.detached",
 	terminalTabs: "terminal.tabs",
+	sandboxTerminalData: "sandbox.terminal.data",
+	sandboxTerminalExit: "sandbox.terminal.exit",
 	workspaceCreated: "workspace.created",
 	workspaceUpdated: "workspace.updated",
 	workspaceRemoved: "workspace.removed",
@@ -1727,6 +1752,17 @@ export interface WsMethodMap {
 		params: { id: string; candidates: string[] };
 		result: { targets: TerminalPathTarget[] };
 	};
+	"sandbox.terminal.status": {
+		params: { workspaceId: string };
+		result: SandboxTerminalStatus;
+	};
+	"sandbox.terminal.open": {
+		params: { workspaceId: string; cols?: number; rows?: number };
+		result: SandboxTerminalOpenResult;
+	};
+	"sandbox.terminal.write": { params: { id: string; data: string }; result: Ack };
+	"sandbox.terminal.resize": { params: { id: string; cols: number; rows: number }; result: Ack };
+	"sandbox.terminal.close": { params: { id: string }; result: Ack };
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
 	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
 	"skills.state": { params: { workspaceId: string }; result: SkillCatalogEntry[] };

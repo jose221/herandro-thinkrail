@@ -9,6 +9,14 @@ import { DockerSandboxEngine } from "./engine";
 import { SandboxManager, type SandboxTarget } from "./manager";
 import { SandboxStore } from "./store";
 import { sandboxTerminalPty } from "./terminal";
+import {
+	closeSandboxTerminal,
+	openSandboxTerminal,
+	resizeSandboxTerminal,
+	sandboxTerminalStatus,
+	setSandboxTerminalPublisher,
+	writeSandboxTerminal,
+} from "./terminalSession";
 
 const repo = new URL("../../../../", import.meta.url).pathname;
 const tempRoot = join(repo, "sandbox", ".tmp");
@@ -94,6 +102,60 @@ try {
 	assert(output.includes("30 100"), "terminal resize reaches the container TTY");
 
 	pty.kill();
+
+	let status = sandboxTerminalStatus(manager, target);
+	assert(status.state === "running", "the sandbox terminal status is running");
+	let sandboxOutput = "";
+	let activeId = "";
+	let wake: (() => void) | null = null;
+	setSandboxTerminalPublisher((channel, data) => {
+		if (channel !== "sandbox.terminal.data") return;
+		const push = data as { id?: string; data?: string };
+		if (push.id !== activeId || typeof push.data !== "string") return;
+		sandboxOutput += push.data;
+		wake?.();
+	});
+	const opened = await openSandboxTerminal(manager, target, { cols: 80, rows: 24 });
+	activeId = opened.id;
+	assert(opened.created, "the sandbox terminal session is created");
+	const sandboxMarker = "THINKRAIL_SANDBOX_TERMINAL_OK";
+	const dataDone = new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(
+			() => reject(new Error(`sandbox terminal timed out: ${sandboxOutput}`)),
+			20_000,
+		);
+		wake = () => {
+			if (!sandboxOutput.includes(sandboxMarker)) return;
+			clearTimeout(timer);
+			resolve();
+		};
+	});
+	writeSandboxTerminal(opened.id, `printf '%s\\n' ${sandboxMarker}\n`);
+	await dataDone;
+	assert(
+		sandboxOutput.includes(sandboxMarker),
+		"sandbox terminal commands run inside the environment",
+	);
+
+	sandboxOutput = "";
+	const resizedOpen = new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(
+			() => reject(new Error(`sandbox resize timed out: ${sandboxOutput}`)),
+			20_000,
+		);
+		wake = () => {
+			if (!sandboxOutput.includes("30 100")) return;
+			clearTimeout(timer);
+			resolve();
+		};
+	});
+	resizeSandboxTerminal(opened.id, 100, 30);
+	writeSandboxTerminal(opened.id, "stty size\n");
+	await resizedOpen;
+	closeSandboxTerminal(opened.id);
+	await manager.stop(environment.id);
+	status = sandboxTerminalStatus(manager, target);
+	assert(status.state === "not-running", "stopping the sandbox reports no running terminal");
 	console.log("\nALL TERMINAL SANDBOX CHECKS PASSED");
 } finally {
 	if (manager && environmentId) await manager.remove(environmentId).catch(() => {});

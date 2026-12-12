@@ -49,6 +49,7 @@ import {
 	RiSmartphoneLine,
 	RiSparkling2Line,
 	RiTerminalBoxLine,
+	RiTerminalWindowLine,
 	RiZoomInLine,
 	RiZoomOutLine,
 } from "@remixicon/react";
@@ -86,6 +87,7 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	git: "workbench.tool.git",
 	debug: "workbench.tool.debug",
 	context: "workbench.tool.context",
+	sandboxTerminal: "workbench.tool.sandboxTerminal",
 };
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
@@ -101,6 +103,7 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	git: RiGitBranchLine,
 	debug: RiBugLine,
 	context: RiDonutChartLine,
+	sandboxTerminal: RiTerminalWindowLine,
 };
 
 export interface PaletteCatalogDeps {
