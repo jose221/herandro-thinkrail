@@ -23,8 +23,13 @@ export interface SandboxGitBroker {
 
 const BUILDER = `#!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+
+const UID = process.getuid?.() ?? 1000;
+const GID = process.getgid?.() ?? 1000;
+writeFileSync("/tmp/passwd", "sandbox:x:" + UID + ":" + GID + ":Sandbox:/home/sandbox:/bin/sh\\n");
+writeFileSync("/tmp/group", "sandbox:x:" + GID + ":\\n");
 
 const ROOT = process.env.THINKRAIL_GIT_ROOT ?? "/";
 const TOKEN = process.env.THINKRAIL_GIT_TOKEN ?? "";
@@ -157,7 +162,7 @@ socket.on("error", (error) => {
 `;
 
 const SSH_WRAPPER = `#!/bin/sh
-exec ssh -o "ProxyCommand=bun /tmp/git-bin/ssh-proxy.ts %h %p" -o StrictHostKeyChecking=accept-new "$@"
+exec ssh -o "ProxyCommand=bun /tmp/git-bin/ssh-proxy.ts %h %p" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/ssh-known_hosts "$@"
 `;
 
 const WRAPPER = `#!/usr/bin/env bun

@@ -115,13 +115,11 @@ try {
 			sidecar,
 			"sh",
 			"-lc",
-			"ssh -o 'ProxyCommand=bun /tmp/git-bin/ssh-proxy.ts %h %p' -o PreferredAuthentications=none -o StrictHostKeyChecking=no -o BatchMode=yes -T git@github.com",
+			"ssh -o 'ProxyCommand=bun /tmp/git-bin/ssh-proxy.ts %h %p' -o PreferredAuthentications=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/tmp/ssh-known_hosts -o BatchMode=yes -T git@github.com",
 		]);
 		const sshOutput = `${ssh.stdout.toString()}${ssh.stderr.toString()}`;
 		assert(
-			ssh.exitCode !== 0 &&
-				!sshOutput.includes("Could not resolve hostname") &&
-				!sshOutput.includes("Connection refused"),
+			ssh.exitCode !== 0 && sshOutput.includes("Permission denied"),
 			"SSH reaches github.com through the egress proxy",
 		);
 	}

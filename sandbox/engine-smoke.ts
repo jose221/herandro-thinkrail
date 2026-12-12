@@ -13,7 +13,7 @@ const tempRoot = join(repo, "sandbox", ".tmp");
 mkdirSync(tempRoot, { recursive: true });
 const project = mkdtempSync(join(tempRoot, "project-"));
 const worktree = join(project, "worktree");
-const image = "thinkrail/sandbox-base:2";
+const image = "thinkrail/sandbox-base:3";
 const ingressImage = "thinkrail-sandbox-ingress:2";
 const name = "tr-sandbox-engine-smoke";
 const homeVolume = "tr-sandbox-engine-smoke-home";

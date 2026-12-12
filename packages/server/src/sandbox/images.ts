@@ -6,9 +6,9 @@ export interface SandboxImageDefinition {
 }
 
 export const SANDBOX_IMAGE_DEFINITIONS: Record<string, SandboxImageDefinition> = {
-	"thinkrail/sandbox-base:2": {
+	"thinkrail/sandbox-base:3": {
 		dockerfile:
-			"FROM oven/bun:1.4.4-debian\n\nRUN apt-get update \\\n\t&& apt-get install -y --no-install-recommends ca-certificates curl git nodejs npm procps openssh-client \\\n\t&& rm -rf /var/lib/apt/lists/* \\\n\t&& mkdir -p /home/sandbox \\\n\t&& chown 1000:1000 /home/sandbox\n\nUSER 1000:1000\nWORKDIR /workspace\nENV HOME=/home/sandbox\n",
+			"FROM oven/bun:1.4.4-debian\n\nRUN apt-get update \\\n\t&& apt-get install -y --no-install-recommends ca-certificates curl git nodejs npm procps openssh-client libnss-wrapper \\\n\t&& rm -rf /var/lib/apt/lists/* \\\n\t&& mkdir -p /home/sandbox \\\n\t&& chown 1000:1000 /home/sandbox \\\n\t&& ln -s /usr/lib/$(uname -m)-linux-gnu/libnss_wrapper.so /usr/lib/libnss_wrapper.so\n\nUSER 1000:1000\nWORKDIR /workspace\nENV HOME=/home/sandbox\n",
 		files: {},
 	},
 	"thinkrail-sandbox-proxy:1": {

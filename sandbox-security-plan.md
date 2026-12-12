@@ -1628,7 +1628,7 @@ Esto da al usuario lo que pide: **ver arriba qué proyecto corre, en qué puerto
       "mode": "project",
       "projectIds": ["proj_evolution"],
       "workspaceIds": ["ws_1", "ws_2"],
-      "image": "thinkrail/sandbox-base:2",
+      "image": "thinkrail/sandbox-base:3",
       "state": "running",
       "resources": { "cpus": 4, "memoryMb": 6144, "pids": 2048, "diskMb": 20480 },
       "network": { "mode": "allowlist", "allow": ["registry.npmjs.org"], "allowHost": false, "allowLan": false },
@@ -1653,7 +1653,7 @@ colima start --cpu 4 --memory 8 --disk 40
 podman info
 
 # Construir imagen base
-podman build -t thinkrail/sandbox-base:2 -f sandbox/Dockerfile .
+podman build -t thinkrail/sandbox-base:3 -f sandbox/Dockerfile .
 
 # Arrancar entorno (ejemplo simplificado)
 podman run -d --name tr-env_01 \
@@ -1667,7 +1667,7 @@ podman run -d --name tr-env_01 \
   --network=tr-net-env_01 \
   -v /Users/me/project:/Users/me/project:rw \
   -v /Users/me/project/.git:/Users/me/project/.git:ro \
-  thinkrail/sandbox-base:2
+  thinkrail/sandbox-base:3
 
 # Estado
 podman ps --filter name=tr-env_

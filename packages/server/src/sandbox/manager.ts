@@ -32,7 +32,7 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 	return target.worktreePath;
 }
 
-const DEFAULT_IMAGE = "thinkrail/sandbox-base:2";
+const DEFAULT_IMAGE = "thinkrail/sandbox-base:3";
 const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:1";
 const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
 const DEFAULT_TCP_IMAGE = "thinkrail-sandbox-tcp:1";

@@ -508,6 +508,12 @@ export class DockerSandboxEngine implements SandboxEngine {
 				`THINKRAIL_GIT_AUTHOR_NAME=${spec.gitBrokerAuthorName ?? "ThinkRail Sandbox"}`,
 				"--env",
 				`THINKRAIL_GIT_AUTHOR_EMAIL=${spec.gitBrokerAuthorEmail ?? "sandbox@thinkrail.local"}`,
+				"--env",
+				"NSS_WRAPPER_PASSWD=/tmp/passwd",
+				"--env",
+				"NSS_WRAPPER_GROUP=/tmp/group",
+				"--env",
+				"LD_PRELOAD=/usr/lib/libnss_wrapper.so",
 				...(spec.networkMode === "allowlist"
 					? [
 							"--env",
@@ -518,6 +524,8 @@ export class DockerSandboxEngine implements SandboxEngine {
 							`HTTPS_PROXY=http://${spec.proxyName}:8080`,
 							"--env",
 							`https_proxy=http://${spec.proxyName}:8080`,
+							"--env",
+							`THINKRAIL_EGRESS_PROXY=http://${spec.proxyName}:8080`,
 							"--env",
 							"NO_PROXY=git-broker,localhost,127.0.0.1",
 							"--env",

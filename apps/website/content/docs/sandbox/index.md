@@ -13,7 +13,7 @@ Sí. La app incluye la interfaz, el ciclo de vida, el motor Docker, el proxy de 
 
 La primera vez que uses un entorno, ThinkRail construye automáticamente estas imágenes locales:
 
-- `thinkrail/sandbox-base:2` — el contenedor del proyecto.
+- `thinkrail/sandbox-base:3` — el contenedor del proyecto.
 - `thinkrail-sandbox-proxy:1` — el proxy de egreso con allowlist.
 - `thinkrail-sandbox-ingress:2` — el proxy de entrada para dev servers y el inspector.
 - `thinkrail-sandbox-tcp:1` — el puente loopback para adaptadores DAP que escuchan en TCP.
