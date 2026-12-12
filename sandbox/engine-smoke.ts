@@ -14,6 +14,7 @@ mkdirSync(tempRoot, { recursive: true });
 const project = mkdtempSync(join(tempRoot, "project-"));
 const worktree = join(project, "worktree");
 const image = "thinkrail/sandbox-base:1";
+const ingressImage = "thinkrail-sandbox-ingress:2";
 const name = "tr-sandbox-engine-smoke";
 const homeVolume = "tr-sandbox-engine-smoke-home";
 
@@ -53,6 +54,7 @@ try {
 	const status = await engine.status();
 	assert(status.available, "docker engine is available");
 	await engine.ensureImage(image);
+	await engine.ensureImage(ingressImage);
 	raw(["docker", "rm", "-f", name], false);
 	raw(["docker", "volume", "rm", "-f", homeVolume], false);
 
@@ -72,7 +74,7 @@ try {
 		proxyName: "tr-test-proxy",
 		proxyImage: "thinkrail-sandbox-proxy:1",
 		ingressProxyName: "tr-sandbox-ingress-smoke",
-		ingressImage: "thinkrail-sandbox-ingress:2",
+		ingressImage,
 		allowlist: [],
 	});
 
