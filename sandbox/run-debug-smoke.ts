@@ -9,12 +9,18 @@ import {
 	closeAllDebugSessions,
 	runWorkspaceTarget,
 	saveDebugConfigs,
+	setDebugSandboxResolver,
 	setRunSpawnResolver,
+	startDebugSession,
 	stopDebugSession,
 } from "../packages/server/src/debug";
 import { DockerSandboxEngine } from "../packages/server/src/sandbox/engine";
 import { SandboxManager, type SandboxTarget } from "../packages/server/src/sandbox/manager";
-import { sandboxRunSpawn } from "../packages/server/src/sandbox/run";
+import {
+	sandboxEnv,
+	sandboxInspectorUrl,
+	sandboxRunSpawn,
+} from "../packages/server/src/sandbox/run";
 import { SandboxStore } from "../packages/server/src/sandbox/store";
 
 const repo = new URL("..", import.meta.url).pathname;
@@ -74,6 +80,20 @@ try {
 	setRunSpawnResolver((workspaceId) =>
 		workspaceId === "w1" ? sandboxRunSpawn(manager, target) : null,
 	);
+	const started = await manager.ensureEnvironment(target);
+	if (!started?.ingressPort) throw new Error("missing ingress port");
+	const ingressPort = started.ingressPort;
+	setDebugSandboxResolver((workspaceId) =>
+		workspaceId === "w1"
+			? {
+					container: `tr-sandbox-run-env`,
+					ingressPort,
+					spawn: (cmd, options) =>
+						manager.spawn("run-env", cmd, options.cwd, { env: sandboxEnv(options.env) }),
+					inspectorUrl: (url) => sandboxInspectorUrl(url, ingressPort),
+				}
+			: null,
+	);
 	saveDebugConfigs("w1", [
 		{
 			id: "http",
@@ -82,7 +102,19 @@ try {
 			request: "launch",
 			command: "python3 -m http.server 3000 --bind 0.0.0.0",
 		},
+		{
+			id: "inspector",
+			name: "Inspector",
+			type: "node",
+			request: "launch",
+			program: "debug.js",
+			stopOnEntry: false,
+		},
 	]);
+	writeFileSync(
+		join(worktree, "debug.js"),
+		'let total = 0;\nfor (let i = 1; i <= 4; i += 1) total += i;\nconsole.log("inspected", total);\n',
+	);
 	const session = await runWorkspaceTarget("w1", { configId: "http" });
 	assert(
 		session.status === "starting" || session.status === "running",
@@ -101,9 +133,18 @@ try {
 		"host reaches the debug target through ingress",
 	);
 	await stopDebugSession("w1", session.sessionId);
+	const inspector = await startDebugSession("w1", { configId: "inspector" });
+	assert(
+		inspector.status === "running" ||
+			inspector.status === "paused" ||
+			inspector.status === "starting",
+		"V8 Inspector starts inside the sandbox and connects through ingress",
+	);
+	await stopDebugSession("w1", inspector.sessionId);
 	await manager.remove("run-env");
 	console.log("\nALL RUN/DEBUG SMOKE CHECKS PASSED");
 } finally {
+	setDebugSandboxResolver(null);
 	setRunSpawnResolver(null);
 	await closeAllDebugSessions();
 	await new DockerSandboxEngine().remove("tr-sandbox-run-env").catch(() => {});

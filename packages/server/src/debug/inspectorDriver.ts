@@ -8,7 +8,13 @@ import type {
 	DebugVariable,
 } from "@thinkrail/contracts";
 import { workspaceRelativePath } from "../fs";
-import type { DebugDriver, DebugDriverCallbacks, DebugEvaluateResult } from "./types";
+import type {
+	DebugDriver,
+	DebugDriverCallbacks,
+	DebugEvaluateResult,
+	DebugProcess,
+	DebugSandboxContext,
+} from "./types";
 
 interface CdpMessage {
 	id?: number;
@@ -71,7 +77,7 @@ function stripFileScheme(url: string): string {
 }
 
 export class InspectorDebugDriver implements DebugDriver {
-	private proc: ReturnType<typeof Bun.spawn> | null = null;
+	private proc: DebugProcess | null = null;
 	private ws: WebSocket | null = null;
 	private nextId = 1;
 	private readonly pending = new Map<
@@ -89,11 +95,18 @@ export class InspectorDebugDriver implements DebugDriver {
 	private readonly worktreeRoot: string;
 	private readonly config: DebugConfiguration;
 	private readonly callbacks: DebugDriverCallbacks;
+	private readonly sandbox: DebugSandboxContext | undefined;
 
-	constructor(worktreeRoot: string, config: DebugConfiguration, callbacks: DebugDriverCallbacks) {
+	constructor(
+		worktreeRoot: string,
+		config: DebugConfiguration,
+		callbacks: DebugDriverCallbacks,
+		sandbox?: DebugSandboxContext,
+	) {
 		this.worktreeRoot = worktreeRoot;
 		this.config = config;
 		this.callbacks = callbacks;
+		this.sandbox = sandbox;
 	}
 
 	private send(
@@ -201,15 +214,16 @@ export class InspectorDebugDriver implements DebugDriver {
 			throw new Error("Debug configuration requires a 'program' file path.");
 		}
 		const preferBun = this.config.type === "bun" || this.config.type === "typescript";
-		const bunBin = Bun.which("bun", { PATH: process.env.PATH ?? "" });
-		const nodeBin = Bun.which("node", { PATH: process.env.PATH ?? "" });
+		const bunBin = this.sandbox ? "bun" : Bun.which("bun", { PATH: process.env.PATH ?? "" });
+		const nodeBin = this.sandbox ? "node" : Bun.which("node", { PATH: process.env.PATH ?? "" });
+		const inspect = this.sandbox ? "--inspect-brk=0.0.0.0:9229" : "--inspect-brk=127.0.0.1:0";
 		const args = this.config.args ?? [];
 		if (preferBun && bunBin) {
 			return {
 				cmd:
 					this.config.autoReason === "test"
-						? [bunBin, "--inspect-brk=127.0.0.1:0", "test", program, ...args]
-						: [bunBin, "--inspect-brk=127.0.0.1:0", program, ...args],
+						? [bunBin, inspect, "test", program, ...args]
+						: [bunBin, inspect, program, ...args],
 				cwd,
 				isBun: true,
 			};
@@ -218,16 +232,17 @@ export class InspectorDebugDriver implements DebugDriver {
 			throw new Error("Neither node nor bun was found on PATH.");
 		}
 		return {
-			cmd: [nodeBin, "--inspect-brk=127.0.0.1:0", program, ...args],
+			cmd: [nodeBin, inspect, program, ...args],
 			cwd,
 			isBun: false,
 		};
 	}
 
 	async start(breakpoints: readonly DebugBreakpoint[]): Promise<void> {
+		const attachUrl = `ws://${this.config.host ?? "127.0.0.1"}:${this.config.port ?? 9229}`;
 		const wsUrl =
 			this.config.request === "attach"
-				? `ws://${this.config.host ?? "127.0.0.1"}:${this.config.port ?? 9229}`
+				? (this.sandbox?.inspectorUrl(attachUrl) ?? attachUrl)
 				: await this.spawnAndDiscoverWsUrl();
 
 		await new Promise<void>((resolveWs, rejectWs) => {
@@ -282,17 +297,32 @@ export class InspectorDebugDriver implements DebugDriver {
 
 	private async spawnAndDiscoverWsUrl(): Promise<string> {
 		const { cmd, cwd } = this.buildSpawnCommand();
-		const proc = Bun.spawn(cmd, {
-			cwd,
-			stdout: "pipe",
-			stderr: "pipe",
-			env: { ...process.env, ...(this.config.env ?? {}) },
-		});
+		let proc: DebugProcess;
+		if (this.sandbox) {
+			proc = await this.sandbox.spawn(cmd, {
+				cwd,
+				env: { ...process.env, ...(this.config.env ?? {}) },
+			});
+		} else {
+			const local = Bun.spawn(cmd, {
+				cwd,
+				stdin: "pipe",
+				stdout: "pipe",
+				stderr: "pipe",
+				env: { ...process.env, ...(this.config.env ?? {}) },
+			});
+			proc = {
+				write: (data) => local.stdin.write(data),
+				end: () => local.stdin.end(),
+				stdout: local.stdout as ReadableStream<Uint8Array>,
+				stderr: local.stderr as ReadableStream<Uint8Array>,
+				exited: local.exited,
+				kill: () => local.kill(),
+			};
+		}
 		this.proc = proc;
 
-		if (proc.stdout && typeof proc.stdout !== "number") {
-			void this.pumpStream(proc.stdout, "stdout");
-		}
+		void this.pumpStream(proc.stdout, "stdout");
 
 		const wsUrl = await new Promise<string>((resolveUrl, rejectUrl) => {
 			let settled = false;
@@ -304,7 +334,7 @@ export class InspectorDebugDriver implements DebugDriver {
 				}
 			}, 10_000);
 
-			if (proc.stderr && typeof proc.stderr !== "number") {
+			{
 				const reader = proc.stderr.getReader();
 				const decoder = new TextDecoder();
 				void (async () => {
@@ -316,11 +346,13 @@ export class InspectorDebugDriver implements DebugDriver {
 							if (text) {
 								stderrAcc += text;
 								if (!settled) {
-									const match = /ws:\/\/127\.0\.0\.1:\d+\/[^\s\r\n]+/.exec(stderrAcc);
+									const match = /ws:\/\/(?:127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+\/[^\s\r\n]+/.exec(
+										stderrAcc,
+									);
 									if (match?.[0]) {
 										settled = true;
 										clearTimeout(timer);
-										resolveUrl(match[0]);
+										resolveUrl(this.sandbox?.inspectorUrl(match[0]) ?? match[0]);
 										continue;
 									}
 								}

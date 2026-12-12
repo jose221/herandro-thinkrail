@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DebugEvent } from "@thinkrail/contracts";
+import { DapDebugDriver } from "./dapClient";
 import {
 	AUTO_CONFIG_ID,
 	closeAllDebugSessions,
@@ -74,6 +75,77 @@ describe("DAP framing", () => {
 		expect(parsed[0]?.event).toBe("initialized");
 		expect(parsed[1]?.success).toBe(true);
 	});
+});
+
+test("a sandboxed DAP adapter runs through the environment spawn", async () => {
+	const requests: Array<{ command?: string }> = [];
+	let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+	const stdout = new ReadableStream<Uint8Array>({
+		start(next) {
+			controller = next;
+		},
+	});
+	const stderr = new ReadableStream<Uint8Array>({
+		start(next) {
+			next.close();
+		},
+	});
+	const spawned: string[][] = [];
+	let seq = 0;
+	const spawn = async (cmd: string[]) => {
+		spawned.push(cmd);
+		return {
+			write(data: Uint8Array | string) {
+				const text = typeof data === "string" ? data : new TextDecoder().decode(data);
+				const body = text.slice(text.indexOf("\r\n\r\n") + 4);
+				const request = JSON.parse(body) as { seq: number; type: string; command?: string };
+				requests.push(request);
+				if (request.type !== "request") return;
+				controller?.enqueue(
+					encodeDapMessage({
+						seq: ++seq,
+						type: "response",
+						request_seq: request.seq,
+						success: true,
+						command: request.command,
+						body: {},
+					}),
+				);
+			},
+			end() {},
+			stdout,
+			stderr,
+			exited: new Promise<number>(() => {}),
+			kill() {},
+		};
+	};
+	const callbacks = {
+		onRunning() {},
+		onPaused() {},
+		onOutput() {},
+		onBreakpointsUpdated() {},
+		onTerminated() {},
+	};
+	const driver = new DapDebugDriver(
+		worktree,
+		{ id: "sandboxed", name: "sandboxed", type: "go", request: "launch" },
+		callbacks as never,
+		() => ({ cmd: ["fake-adapter"], launchArgs: {} }),
+		{
+			container: "tr-sandbox-1",
+			ingressPort: 49152,
+			spawn,
+			inspectorUrl: (url) => url,
+		},
+	);
+	await driver.start([]);
+	expect(spawned).toEqual([["fake-adapter"]]);
+	expect(requests.map((request) => request.command)).toEqual([
+		"initialize",
+		"launch",
+		"configurationDone",
+	]);
+	await driver.stop();
 });
 
 describe("DBGp framing & XML parsing (PHP Xdebug)", () => {

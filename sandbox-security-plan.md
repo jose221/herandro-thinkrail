@@ -66,7 +66,7 @@ Ya está en `main`:
 - Skill `sandbox` incluida y skill `memory-monitor` actualizada.
 - Pruebas unitarias, suite completa y smokes reales de Docker (engine, MCP y Git).
 
-Pendiente antes de llamarlo completo: debugger DAP/Inspector dentro, navegador/emulador aislados (o bridges explícitos deshabilitados para workspaces no confiables), credenciales de Git en el sidecar para pushes autenticados desde scripts y validación real en Windows/Linux.
+Pendiente antes de llamarlo completo: navegador/emulador aislados (hoy son bridges explícitos al host) y validación real en Windows/Linux. Los pushes SSH desde scripts no reenvían credenciales; los HTTPS usan las del host en el sidecar.
 
 ---
 

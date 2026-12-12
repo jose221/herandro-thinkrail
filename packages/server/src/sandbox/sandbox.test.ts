@@ -11,6 +11,7 @@ import {
 } from "./engine";
 import { __testing as __sandboxGitTesting } from "./git";
 import { SandboxManager, type SandboxTarget } from "./manager";
+import { sandboxEnv, sandboxInspectorUrl } from "./run";
 import { SandboxStore } from "./store";
 
 const dirs: string[] = [];
@@ -81,6 +82,18 @@ class FakeEngine implements SandboxEngine {
 	}
 	async diskUsage() {
 		return this.diskBytes;
+	}
+	async spawn() {
+		const empty = () =>
+			new ReadableStream<Uint8Array>({ start: (controller) => controller.close() });
+		return {
+			write: () => {},
+			end: () => {},
+			stdout: empty(),
+			stderr: empty(),
+			exited: Promise.resolve(0),
+			kill: () => {},
+		};
 	}
 	async usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage> {
 		this.usageCalls.push(name);
@@ -336,6 +349,27 @@ test("usage snapshots skip environments whose container is gone", async () => {
 	await manager.ensureEnvironment(target);
 	engine.failUsage = true;
 	expect(await manager.usages("ws-1")).toEqual([]);
+});
+
+test("sandbox child environments keep only safe variables", () => {
+	const env = sandboxEnv(
+		{ PATH: "/host/bin", HOME: "/Users/jane", LANG: "es_MX.UTF-8", OPENAI_API_KEY: "secret" },
+		{ DEBUG: "1" },
+	);
+	expect(env).toEqual({
+		HOME: "/home/sandbox",
+		PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		LANG: "es_MX.UTF-8",
+		DEBUG: "1",
+	});
+	expect(env.OPENAI_API_KEY).toBeUndefined();
+});
+
+test("inspector URLs use the environment ingress", () => {
+	expect(sandboxInspectorUrl("ws://127.0.0.1:9229/abc-def", 50000)).toBe(
+		"ws://p9229.localhost:50000/abc-def",
+	);
+	expect(sandboxInspectorUrl("ws://127.0.0.1:9333", 50000)).toBe("ws://p9333.localhost:50000/");
 });
 
 test("the git broker parses simple commands and refuses host-only options", () => {

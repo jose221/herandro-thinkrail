@@ -72,7 +72,7 @@ try {
 		proxyName: "tr-test-proxy",
 		proxyImage: "thinkrail-sandbox-proxy:1",
 		ingressProxyName: "tr-sandbox-ingress-smoke",
-		ingressImage: "thinkrail-sandbox-ingress:1",
+		ingressImage: "thinkrail-sandbox-ingress:2",
 		allowlist: [],
 	});
 

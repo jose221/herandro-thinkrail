@@ -1,0 +1,19 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { SANDBOX_IMAGE_DEFINITIONS } from "./images";
+
+function source(path: string): string {
+	return readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf8");
+}
+
+test("embedded sandbox images stay in step with the sandbox sources", () => {
+	expect(SANDBOX_IMAGE_DEFINITIONS["thinkrail/sandbox-base:1"]?.dockerfile).toBe(
+		source("sandbox/Dockerfile"),
+	);
+	const proxy = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-proxy:1"];
+	expect(proxy?.dockerfile).toBe(source("sandbox/proxy.Dockerfile"));
+	expect(proxy?.files["proxy.ts"]).toBe(source("sandbox/proxy.ts"));
+	const ingress = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-ingress:2"];
+	expect(ingress?.dockerfile).toBe(source("sandbox/ingress.Dockerfile"));
+	expect(ingress?.files["ingress.ts"]).toBe(source("sandbox/ingress.ts"));
+});

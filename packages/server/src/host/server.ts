@@ -146,7 +146,12 @@ import {
 } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
 import { setBrowserPublisher, setBrowserRealtimePublishers, stopBrowserEngine } from "../browser";
-import { closeAllDebugSessions, setDebugPublisher, setRunSpawnResolver } from "../debug";
+import {
+	closeAllDebugSessions,
+	setDebugPublisher,
+	setDebugSandboxResolver,
+	setRunSpawnResolver,
+} from "../debug";
 import {
 	artifactTools,
 	installedExtensions,
@@ -185,7 +190,10 @@ import {
 	resetSandboxManager,
 	SandboxBashOperations,
 	SandboxExtensionHost,
+	sandboxContainerName,
+	sandboxEnv,
 	sandboxFileOperations,
+	sandboxInspectorUrl,
 	sandboxManager,
 	sandboxMcpTransport,
 	sandboxRunSpawn,
@@ -468,6 +476,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		const mode = sandbox.modeFor(target);
 		if (mode === "off") return null;
 		return sandboxRunSpawn(sandbox, target);
+	});
+	setDebugSandboxResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target) return null;
+		const mode = sandbox.modeFor(target);
+		if (mode === "off") return null;
+		const environment = sandbox.environmentForWorkspace(workspaceId);
+		if (!environment?.ingressPort) return null;
+		const ingressPort = environment.ingressPort;
+		return {
+			container: sandboxContainerName(environment.id),
+			ingressPort,
+			spawn: (cmd, options) =>
+				sandbox.spawn(environment.id, cmd, options.cwd, { env: sandboxEnv(options.env) }),
+			inspectorUrl: (url) => sandboxInspectorUrl(url, ingressPort),
+		};
 	});
 	setTerminalSpawnResolver((workspaceId) => {
 		const target = sandboxTargetForWorkspace(workspaceId);
@@ -1581,6 +1605,7 @@ function restoreSeamDefaults(): void {
 	setSessionBashResolver(null);
 	setSessionToolsResolver(null);
 	setRunSpawnResolver(null);
+	setDebugSandboxResolver(null);
 	setTerminalSpawnResolver(null);
 	setSandboxUsageProvider(null);
 	resetSandboxManager();

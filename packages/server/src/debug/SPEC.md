@@ -32,11 +32,14 @@ managing per-workspace breakpoints, and driving live debug sessions over:
   `restartDebugSession`, `continueDebugSession`, `pauseDebugSession`, `stepOverDebugSession`,
   `stepIntoDebugSession`, `stepOutDebugSession`, `getDebugStackTrace`, `getDebugScopes`,
   `getDebugVariables`, `evaluateDebugExpression`, `removeWorkspaceDebugSessions`,
-  `closeAllDebugSessions`, `setDebugPublisher`, `setRunSpawnResolver`.
+  `closeAllDebugSessions`, `setDebugPublisher`, `setRunSpawnResolver`, `setDebugSandboxResolver`.
 - **Allowed deps:** `contracts`, `persistence` (workspace lookup), `fs` (`resolveWorktreeFile`,
   `workspaceRelativePath`, `writeWorktreeFile`), `log`, `@thinkrail/shared/codedError`, Node
   `crypto`/`fs`/`net`/`path`, `Bun.spawn`/`Bun.which`, `WebSocket`.
 - **Forbidden:** `host`, `agent`, sibling tools; no WebSocket client types cross this boundary.
-- **Host seam:** `setRunSpawnResolver(workspaceId)` returns a `RunProcessSpawn` for sandbox-backed
-  run targets or `null` for the host. Run mode uses it; debug mode fails closed while a resolver is
-  active because DAP/Inspector needs bidirectional stdio the sandbox engine does not expose yet.
+- **Host seams:** `setRunSpawnResolver(workspaceId)` returns a `RunProcessSpawn` for sandbox-backed
+  run targets or `null` for the host. `setDebugSandboxResolver(workspaceId)` returns the environment's
+  container, ingress port and a `DebugProcessSpawn`. DAP adapters and the Node/Bun V8 Inspector run
+  through it (`docker exec -i`); Inspector WebSocket URLs are rewritten to the environment ingress,
+  which routes `ws://p<port>.localhost:<ingress>`. PHP DBGp (raw TCP callback) and TCP DAP adapters
+  fail closed until a TCP bridge exists.

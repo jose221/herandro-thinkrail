@@ -963,6 +963,14 @@ function lspSandboxFor(workspaceId: string): { container: string } | undefined {
 	return environment ? { container: sandboxContainerName(environment.id) } : undefined;
 }
 
+async function ensureDebugSandbox(workspaceId: string): Promise<void> {
+	const target = sandboxTargetForWorkspace(workspaceId);
+	if (!target) return;
+	const manager = sandboxManager();
+	if (manager.modeFor(target) === "off") return;
+	await manager.ensureEnvironment(target);
+}
+
 const handlers: WsHandlers = {
 	"project.open": (params) => observeSetupAction("project_open", () => openProject(params.path)),
 	"project.inspect": (params) => inspectProjectPath(params.path),
@@ -2301,18 +2309,21 @@ const handlers: WsHandlers = {
 			...(params.configId !== undefined ? { configId: params.configId } : {}),
 			...(params.currentFile !== undefined ? { currentFile: params.currentFile } : {}),
 		}),
-	"debug.start": (params) =>
-		startDebugSessions(params.workspaceId, {
+	"debug.start": async (params) => {
+		await ensureDebugSandbox(params.workspaceId);
+		return startDebugSessions(params.workspaceId, {
 			...(params.configId !== undefined ? { configId: params.configId } : {}),
 			...(params.currentFile !== undefined ? { currentFile: params.currentFile } : {}),
-		}),
+		});
+	},
 	"debug.stop": async (params) => {
 		await stopDebugSession(params.workspaceId, params.sessionId, params.stopAll);
 		return { ok: true } as const;
 	},
-	"debug.restart": async (params) => ({
-		session: await restartDebugSession(params.workspaceId, params.sessionId),
-	}),
+	"debug.restart": async (params) => {
+		await ensureDebugSandbox(params.workspaceId);
+		return { session: await restartDebugSession(params.workspaceId, params.sessionId) };
+	},
 	"debug.continue": async (params) => {
 		await continueDebugSession(params.workspaceId, params.sessionId);
 		return { ok: true } as const;

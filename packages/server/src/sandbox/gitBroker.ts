@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface GitBrokerEndpoint {
@@ -9,6 +9,7 @@ export interface GitBrokerEndpoint {
 	wrapperPath: string;
 	authorName: string;
 	authorEmail: string;
+	credentialsPath?: string;
 }
 
 export interface SandboxGitBroker {
@@ -18,6 +19,7 @@ export interface SandboxGitBroker {
 
 const BUILDER = `#!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 
 const ROOT = process.env.THINKRAIL_GIT_ROOT ?? "/";
@@ -37,6 +39,35 @@ ENV.GIT_EDITOR = "/bin/false";
 ENV.GIT_SEQUENCE_EDITOR = "/bin/false";
 ENV.GIT_PAGER = "cat";
 ENV.PAGER = "cat";
+
+const CREDENTIALS = (() => {
+  try {
+    return JSON.parse(readFileSync("/tmp/git-credentials.json", "utf8"));
+  } catch {
+    return {};
+  }
+})();
+
+function credentialEnv(cwd, args) {
+  if (!["push", "fetch", "pull"].includes(args[0])) return {};
+  const candidates = args.slice(1).filter((arg) => !arg.startsWith("-"));
+  const remotes = [...candidates, "origin"];
+  for (const remote of remotes) {
+    const found = spawnSync("git", ["-C", cwd, "remote", "get-url", remote], { env: ENV, encoding: "utf8", timeout: 10000 });
+    if (found.status !== 0) continue;
+    let host = "";
+    try { host = new URL((found.stdout ?? "").trim()).host; } catch { continue; }
+    const entry = CREDENTIALS[host];
+    if (!entry) continue;
+    const basic = Buffer.from(entry.username + ":" + entry.password, "utf8").toString("base64");
+    return {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "http.extraHeader",
+      GIT_CONFIG_VALUE_0: "Authorization: Basic " + basic,
+    };
+  }
+  return {};
+}
 
 function inside(root, path) {
   const rel = relative(resolve(root), resolve(path));
@@ -60,7 +91,7 @@ function refusal(args, cwd) {
 function run(args, cwd) {
   const denied = refusal(args, cwd);
   if (denied) return { stdout: "", stderr: denied, exitCode: 1 };
-  const result = spawnSync("git", ["-C", cwd, "-c", "user.name=" + AUTHOR_NAME, "-c", "user.email=" + AUTHOR_EMAIL, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { env: ENV, encoding: "utf8", timeout: 120000 });
+  const result = spawnSync("git", ["-C", cwd, "-c", "user.name=" + AUTHOR_NAME, "-c", "user.email=" + AUTHOR_EMAIL, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { env: { ...ENV, ...credentialEnv(cwd, args) }, encoding: "utf8", timeout: 120000 });
   return { stdout: result.stdout ?? "", stderr: result.stderr ?? "", exitCode: result.status ?? 1 };
 }
 
@@ -123,15 +154,64 @@ function globalGit(key: string): string {
 	return result.exitCode === 0 ? result.stdout.toString().trim() : "";
 }
 
+function fillCredential(url: string): { host: string; username: string; password: string } | null {
+	let parsed: URL;
+	try {
+		parsed = new URL(url);
+	} catch {
+		return null;
+	}
+	if (parsed.protocol !== "https:") return null;
+	const input = `protocol=https\nhost=${parsed.host}\npath=${parsed.pathname.replace(/^\//, "")}\n\n`;
+	const result = Bun.spawnSync(["git", "credential", "fill"], {
+		stdin: Buffer.from(input),
+		stdout: "pipe",
+		stderr: "ignore",
+		env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+		timeout: 15_000,
+	});
+	if (result.exitCode !== 0) return null;
+	const values = new Map<string, string>();
+	for (const line of result.stdout.toString().split("\n")) {
+		const index = line.indexOf("=");
+		if (index > 0) values.set(line.slice(0, index), line.slice(index + 1));
+	}
+	const username = values.get("username");
+	const password = values.get("password");
+	return username && password ? { host: parsed.host, username, password } : null;
+}
+
+/** Credentials the host already holds for this project's HTTPS remotes, keyed by host. */
+function hostCredentials(root: string): Record<string, { username: string; password: string }> {
+	const remotes = Bun.spawnSync(["git", "-C", root, "remote", "-v"], {
+		stdout: "pipe",
+		stderr: "ignore",
+	});
+	if (remotes.exitCode !== 0) return {};
+	const credentials: Record<string, { username: string; password: string }> = {};
+	for (const line of remotes.stdout.toString().split("\n")) {
+		const match = /^\S+\s+(https:\/\/\S+)\s+\(fetch\)$/.exec(line.trim());
+		if (!match?.[1]) continue;
+		const filled = fillCredential(match[1]);
+		if (filled) {
+			credentials[filled.host] = { username: filled.username, password: filled.password };
+		}
+	}
+	return credentials;
+}
+
 /** One broker sidecar per environment, reached by the app container on its internal network. */
 export class SidecarGitBroker implements SandboxGitBroker {
 	private readonly wrapperPath: string;
 	private readonly scriptPath: string;
+	private readonly credentialsDir: string;
 	private readonly secret: string;
 
 	constructor(dataDir: string) {
 		const dir = join(dataDir, "sandbox-git");
 		const binDir = join(dir, "bin");
+		this.credentialsDir = join(dir, "credentials");
+		mkdirSync(this.credentialsDir, { recursive: true, mode: 0o700 });
 		this.wrapperPath = join(binDir, "git");
 		this.scriptPath = join(dir, "git-broker.js");
 		mkdirSync(binDir, { recursive: true });
@@ -141,7 +221,15 @@ export class SidecarGitBroker implements SandboxGitBroker {
 		this.secret = readOrCreate(join(dir, "secret"), () => randomBytes(32).toString("hex"));
 	}
 
-	async ensure(environmentId: string, _root: string): Promise<GitBrokerEndpoint> {
+	async ensure(environmentId: string, root: string): Promise<GitBrokerEndpoint> {
+		const credentials = hostCredentials(root);
+		const credentialsPath = join(this.credentialsDir, `${environmentId}.json`);
+		if (Object.keys(credentials).length > 0) {
+			writeFileSync(credentialsPath, JSON.stringify(credentials), { mode: 0o600 });
+			chmodSync(credentialsPath, 0o600);
+		} else {
+			rmSync(credentialsPath, { force: true });
+		}
 		return {
 			url: "http://git-broker:8080/git",
 			token: createHmac("sha256", this.secret).update(environmentId).digest("hex"),
@@ -149,8 +237,11 @@ export class SidecarGitBroker implements SandboxGitBroker {
 			wrapperPath: this.wrapperPath,
 			authorName: globalGit("user.name") || "ThinkRail Sandbox",
 			authorEmail: globalGit("user.email") || "sandbox@thinkrail.local",
+			...(Object.keys(credentials).length > 0 ? { credentialsPath } : {}),
 		};
 	}
 
-	async stop(_environmentId: string): Promise<void> {}
+	async stop(environmentId: string): Promise<void> {
+		rmSync(join(this.credentialsDir, `${environmentId}.json`), { force: true });
+	}
 }

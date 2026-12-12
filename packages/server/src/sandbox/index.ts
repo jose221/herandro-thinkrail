@@ -18,7 +18,7 @@ export {
 	sandboxContainerName,
 } from "./manager";
 export { sandboxMcpTransport } from "./mcp";
-export { sandboxRunSpawn } from "./run";
+export { sandboxEnv, sandboxInspectorUrl, sandboxRunSpawn } from "./run";
 export {
 	resetSandboxManager,
 	sandboxManager,

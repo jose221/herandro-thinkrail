@@ -17,20 +17,21 @@ sandbox consumes no CPU or RAM.
 - `npm`, `bun`, `node`, `git` reads and other shell commands, with the worktree mounted read-write.
 - Stdio MCP servers configured in `mcp.json` (their command runs in the container; HTTP MCP servers
   remain a host bridge).
-- `Run` targets started from Run & Debug.
+- `Run` targets, stdio DAP adapters and the Node/Bun V8 Inspector started from Run & Debug.
+- LSP servers for a running environment, started through `docker exec`; a missing server falls back
+  to the in-memory index.
+- Installed extensions' tools, commands, hooks, session services, workspace files, settings, UI
+  calls, interactive/artifact hooks and child factories, in a worker sidecar.
 - The project's dev server, reachable from the host through the per-environment ingress proxy.
 
 ## What stays on the host
 
 - `pi` and model calls (API keys never enter the container).
-- Built-in extension server halves, the browser bridge and the Android emulator. LSP servers for a
-  running environment start inside it through `docker exec`; a missing server falls back to the index.
-  The Terminal tab is inside, but terminal cwd links and busy-close use the host docker CLI process.
-  Installed extensions' tools, commands, hooks, session services, workspace files, settings, UI
-  calls, interactive/artifact hooks and child factories run in a worker sidecar. Renderer and
-  provider registrations that pass host functions stay host-only no-ops.
-- HTTP MCP servers. Their headers/OAuth handling stays in pi on the host.
-- DAP/Inspector debugging. `Run` works; `debug.start` fails closed with a clear error.
+- Built-in extension server halves, the browser bridge and the Android emulator. The Terminal tab is
+  inside, but terminal cwd links and busy-close use the host docker CLI process.
+- HTTP MCP servers; their headers/OAuth handling stays in pi on the host.
+- PHP DBGp and TCP DAP adapters, which fail closed inside the sandbox. Renderer/provider
+  registrations that pass host functions stay host-only no-ops for installed extensions.
 
 ## Paths and Git
 

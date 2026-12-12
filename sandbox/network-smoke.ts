@@ -62,7 +62,7 @@ try {
 		proxyName,
 		proxyImage,
 		ingressProxyName: "tr-sandbox-ingress-network-smoke",
-		ingressImage: "thinkrail-sandbox-ingress:1",
+		ingressImage: "thinkrail-sandbox-ingress:2",
 		allowlist: ["registry.npmjs.org"],
 	});
 

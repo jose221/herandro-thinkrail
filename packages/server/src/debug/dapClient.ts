@@ -10,7 +10,13 @@ import type {
 } from "@thinkrail/contracts";
 import { workspaceRelativePath } from "../fs";
 import { findDotnetProjectFiles, resolveWorkspacePython } from "./configs";
-import type { DebugDriver, DebugDriverCallbacks, DebugEvaluateResult } from "./types";
+import type {
+	DebugDriver,
+	DebugDriverCallbacks,
+	DebugEvaluateResult,
+	DebugProcess,
+	DebugSandboxContext,
+} from "./types";
 
 interface DapMessage {
 	seq: number;
@@ -65,22 +71,40 @@ export class DapMessageParser {
 	}
 }
 
+function binaryFor(sandbox: DebugSandboxContext | undefined, name: string): string | null {
+	if (sandbox) return name;
+	return Bun.which(name, { PATH: process.env.PATH ?? "" });
+}
+
 async function runBuildStep(
 	cmd: string[],
 	cwd: string,
 	callbacks: DebugDriverCallbacks,
+	sandbox: DebugSandboxContext | undefined,
 ): Promise<void> {
 	callbacks.onOutput("system", `$ ${cmd.join(" ")}\n`);
-	const buildProc = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
-	const [stdoutText, stderrText, exitCode] = await Promise.all([
-		buildProc.stdout && typeof buildProc.stdout !== "number"
-			? new Response(buildProc.stdout).text()
-			: Promise.resolve(""),
-		buildProc.stderr && typeof buildProc.stderr !== "number"
-			? new Response(buildProc.stderr).text()
-			: Promise.resolve(""),
-		buildProc.exited,
-	]);
+	let stdoutText: string;
+	let stderrText: string;
+	let exitCode: number;
+	if (sandbox) {
+		const buildProc = await sandbox.spawn(cmd, { cwd, env: process.env });
+		[stdoutText, stderrText, exitCode] = await Promise.all([
+			new Response(buildProc.stdout).text(),
+			new Response(buildProc.stderr).text(),
+			buildProc.exited,
+		]);
+	} else {
+		const buildProc = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+		[stdoutText, stderrText, exitCode] = await Promise.all([
+			buildProc.stdout && typeof buildProc.stdout !== "number"
+				? new Response(buildProc.stdout).text()
+				: Promise.resolve(""),
+			buildProc.stderr && typeof buildProc.stderr !== "number"
+				? new Response(buildProc.stderr).text()
+				: Promise.resolve(""),
+			buildProc.exited,
+		]);
+	}
 	if (stdoutText) callbacks.onOutput("stdout", stdoutText);
 	if (stderrText) callbacks.onOutput("stderr", stderrText);
 	if (exitCode !== 0) {
@@ -138,6 +162,7 @@ async function prepareDotnetProgram(
 	cwd: string,
 	worktreeRoot: string,
 	callbacks: DebugDriverCallbacks,
+	sandbox: DebugSandboxContext | undefined,
 ): Promise<{ dllPath: string; cwd: string }> {
 	if (program && extname(program).toLowerCase() === ".dll") {
 		return { dllPath: program, cwd };
@@ -150,12 +175,17 @@ async function prepareDotnetProgram(
 	if (!projPath) {
 		throw new Error("Could not find a .csproj / .fsproj file or compiled .dll for .NET debugging.");
 	}
-	const dotnet = Bun.which("dotnet", { PATH: process.env.PATH ?? "" });
+	const dotnet = binaryFor(sandbox, "dotnet");
 	if (!dotnet) {
 		throw new Error("dotnet SDK not found on PATH. Install from https://dot.net");
 	}
 	const projDir = dirname(projPath);
-	await runBuildStep([dotnet, "build", projPath, "-c", "Debug", "--nologo"], projDir, callbacks);
+	await runBuildStep(
+		[dotnet, "build", projPath, "-c", "Debug", "--nologo"],
+		projDir,
+		callbacks,
+		sandbox,
+	);
 	const dllPath = resolveBuiltDotnetDll(projPath);
 	if (!dllPath) {
 		throw new Error(`Built ${projPath} but could not locate bin/Debug/*/*.dll.`);
@@ -168,6 +198,7 @@ async function prepareRustProgram(
 	cwd: string,
 	worktreeRoot: string,
 	callbacks: DebugDriverCallbacks,
+	sandbox: DebugSandboxContext | undefined,
 ): Promise<string | undefined> {
 	if (program && extname(program).toLowerCase() !== ".rs" && existsSync(program)) {
 		return program;
@@ -182,9 +213,9 @@ async function prepareRustProgram(
 	const binName = process.platform === "win32" ? `${crateName}.exe` : crateName;
 	const candidate = join(cargoDir, "target", "debug", binName);
 	if (!existsSync(candidate)) {
-		const cargo = Bun.which("cargo", { PATH: process.env.PATH ?? "" });
+		const cargo = binaryFor(sandbox, "cargo");
 		if (cargo) {
-			await runBuildStep([cargo, "build"], cargoDir, callbacks);
+			await runBuildStep([cargo, "build"], cargoDir, callbacks, sandbox);
 		}
 	}
 	return existsSync(candidate) ? candidate : program;
@@ -194,6 +225,7 @@ async function adapterSpawnSpec(
 	config: DebugConfiguration,
 	worktreeRoot: string,
 	callbacks: DebugDriverCallbacks,
+	sandbox: DebugSandboxContext | undefined,
 ): Promise<{ cmd: string[]; tcpPort?: number; launchArgs: Record<string, unknown> }> {
 	const cwd = config.cwd
 		? isAbsolute(config.cwd)
@@ -222,13 +254,13 @@ async function adapterSpawnSpec(
 
 	switch (config.type) {
 		case "dotnet": {
-			const netcoredbg = Bun.which("netcoredbg", { PATH: process.env.PATH ?? "" });
+			const netcoredbg = binaryFor(sandbox, "netcoredbg");
 			if (!netcoredbg) {
 				throw new Error(
 					"netcoredbg not found on PATH. Install Samsung netcoredbg (https://github.com/Samsung/netcoredbg/releases) for .NET Core breakpoints & stepping, or use Run mode.",
 				);
 			}
-			const prepared = await prepareDotnetProgram(program, cwd, worktreeRoot, callbacks);
+			const prepared = await prepareDotnetProgram(program, cwd, worktreeRoot, callbacks, sandbox);
 			return {
 				cmd: [netcoredbg, "--interpreter=vscode"],
 				launchArgs: {
@@ -240,7 +272,7 @@ async function adapterSpawnSpec(
 			};
 		}
 		case "go": {
-			const dlv = Bun.which("dlv", { PATH: process.env.PATH ?? "" });
+			const dlv = binaryFor(sandbox, "dlv");
 			if (!dlv)
 				throw new Error(
 					"Delve (dlv) not found on PATH. Install with: go install github.com/go-delve/delve/cmd/dlv@latest",
@@ -257,7 +289,8 @@ async function adapterSpawnSpec(
 			};
 		}
 		case "python": {
-			const py = resolveWorkspacePython(worktreeRoot);
+			const hostPy = resolveWorkspacePython(worktreeRoot);
+			const py = sandbox && hostPy && !hostPy.startsWith(worktreeRoot) ? "python3" : hostPy;
 			if (!py) throw new Error("python3 not found in workspace virtualenv or PATH.");
 			if (config.autoReason === "test" && program) {
 				const { program: _omit, ...restArgs } = commonArgs;
@@ -283,15 +316,15 @@ async function adapterSpawnSpec(
 		}
 		case "rust": {
 			const lldb =
-				Bun.which("lldb-dap", { PATH: process.env.PATH ?? "" }) ??
-				Bun.which("lldb-vscode", { PATH: process.env.PATH ?? "" }) ??
-				Bun.which("codelldb", { PATH: process.env.PATH ?? "" });
+				binaryFor(sandbox, "lldb-dap") ??
+				binaryFor(sandbox, "lldb-vscode") ??
+				binaryFor(sandbox, "codelldb");
 			if (!lldb) {
 				throw new Error(
 					"lldb-dap / codelldb not found on PATH. Install Xcode Command Line Tools or CodeLLDB.",
 				);
 			}
-			const builtProgram = await prepareRustProgram(program, cwd, worktreeRoot, callbacks);
+			const builtProgram = await prepareRustProgram(program, cwd, worktreeRoot, callbacks, sandbox);
 			return {
 				cmd: [lldb],
 				launchArgs: {
@@ -301,7 +334,7 @@ async function adapterSpawnSpec(
 			};
 		}
 		case "ruby": {
-			const rdbg = Bun.which("rdbg", { PATH: process.env.PATH ?? "" });
+			const rdbg = binaryFor(sandbox, "rdbg");
 			if (!rdbg) {
 				throw new Error(
 					"rdbg not found on PATH. Install with: gem install debug (or use Run mode).",
@@ -329,9 +362,9 @@ async function adapterSpawnSpec(
 		}
 		case "lldb": {
 			const lldb =
-				Bun.which("lldb-dap", { PATH: process.env.PATH ?? "" }) ??
-				Bun.which("lldb-vscode", { PATH: process.env.PATH ?? "" }) ??
-				Bun.which("codelldb", { PATH: process.env.PATH ?? "" });
+				binaryFor(sandbox, "lldb-dap") ??
+				binaryFor(sandbox, "lldb-vscode") ??
+				binaryFor(sandbox, "codelldb");
 			if (!lldb) {
 				throw new Error(
 					"lldb-dap / codelldb not found on PATH. Install Xcode Command Line Tools or CodeLLDB.",
@@ -353,7 +386,7 @@ export class DapDebugDriver implements DebugDriver {
 	private readonly parser = new DapMessageParser();
 	private readonly pending = new Map<number, PendingRequest>();
 	private seq = 1;
-	private proc: ReturnType<typeof Bun.spawn> | null = null;
+	private proc: DebugProcess | null = null;
 	private socket: Socket | null = null;
 	private activeThreadId = 1;
 	private stopped = false;
@@ -362,6 +395,7 @@ export class DapDebugDriver implements DebugDriver {
 	private readonly worktreeRoot: string;
 	private readonly config: DebugConfiguration;
 	private readonly callbacks: DebugDriverCallbacks;
+	private readonly sandbox: DebugSandboxContext | undefined;
 	private readonly customSpawn?:
 		| (() => {
 				cmd: string[];
@@ -379,11 +413,13 @@ export class DapDebugDriver implements DebugDriver {
 			launchArgs: Record<string, unknown>;
 			tcpPort?: number;
 		},
+		sandbox?: DebugSandboxContext,
 	) {
 		this.worktreeRoot = worktreeRoot;
 		this.config = config;
 		this.callbacks = callbacks;
 		this.customSpawn = customSpawn;
+		this.sandbox = sandbox;
 	}
 
 	private writeRaw(payload: Record<string, unknown>): void {
@@ -392,9 +428,7 @@ export class DapDebugDriver implements DebugDriver {
 			this.socket.write(encoded);
 			return;
 		}
-		if (this.proc?.stdin && typeof this.proc.stdin !== "number") {
-			this.proc.stdin.write(encoded);
-		}
+		this.proc?.write(encoded);
 	}
 
 	private sendRequest(
@@ -455,21 +489,37 @@ export class DapDebugDriver implements DebugDriver {
 	async start(breakpoints: readonly DebugBreakpoint[]): Promise<void> {
 		const spec = this.customSpawn
 			? this.customSpawn()
-			: await adapterSpawnSpec(this.config, this.worktreeRoot, this.callbacks);
-		this.proc = Bun.spawn(spec.cmd, {
-			cwd: this.worktreeRoot,
-			stdin: "pipe",
-			stdout: "pipe",
-			stderr: "pipe",
-			env: { ...process.env, ...(this.config.env ?? {}) },
-		});
-
-		if (this.proc.stderr && typeof this.proc.stderr !== "number") {
-			void this.readStream(this.proc.stderr, (chunk) => {
-				const text = new TextDecoder().decode(chunk);
-				if (text) this.callbacks.onOutput("stderr", text);
-			});
+			: await adapterSpawnSpec(this.config, this.worktreeRoot, this.callbacks, this.sandbox);
+		if (this.sandbox && spec.tcpPort) {
+			throw new Error("TCP debug adapters are not supported inside the sandbox yet.");
 		}
+		if (this.sandbox) {
+			this.proc = await this.sandbox.spawn(spec.cmd, {
+				cwd: this.worktreeRoot,
+				env: { ...process.env, ...(this.config.env ?? {}) },
+			});
+		} else {
+			const proc = Bun.spawn(spec.cmd, {
+				cwd: this.worktreeRoot,
+				stdin: "pipe",
+				stdout: "pipe",
+				stderr: "pipe",
+				env: { ...process.env, ...(this.config.env ?? {}) },
+			});
+			this.proc = {
+				write: (data) => proc.stdin.write(data),
+				end: () => proc.stdin.end(),
+				stdout: proc.stdout as ReadableStream<Uint8Array>,
+				stderr: proc.stderr as ReadableStream<Uint8Array>,
+				exited: proc.exited,
+				kill: () => proc.kill(),
+			};
+		}
+
+		void this.readStream(this.proc.stderr, (chunk) => {
+			const text = new TextDecoder().decode(chunk);
+			if (text) this.callbacks.onOutput("stderr", text);
+		});
 
 		if (spec.tcpPort) {
 			await new Promise<void>((resolveConn, rejectConn) => {
@@ -482,7 +532,7 @@ export class DapDebugDriver implements DebugDriver {
 				});
 				sock.on("error", rejectConn);
 			});
-		} else if (this.proc.stdout && typeof this.proc.stdout !== "number") {
+		} else {
 			void this.readStream(this.proc.stdout, (chunk) => {
 				for (const msg of this.parser.feed(chunk)) this.handleMessage(msg);
 			});

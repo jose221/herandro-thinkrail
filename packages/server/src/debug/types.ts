@@ -12,6 +12,29 @@ export interface DebugEvaluateResult {
 	variablesReference: number;
 }
 
+export interface DebugProcess {
+	write(data: Uint8Array | string): void;
+	end(): void;
+	stdout: ReadableStream<Uint8Array>;
+	stderr: ReadableStream<Uint8Array>;
+	exited: Promise<number>;
+	kill(): void;
+}
+
+export type DebugProcessSpawn = (
+	cmd: string[],
+	options: { cwd: string; env: NodeJS.ProcessEnv },
+) => Promise<DebugProcess>;
+
+/** A running sandbox environment the debug adapter or inspector can execute in. */
+export interface DebugSandboxContext {
+	container: string;
+	ingressPort: number;
+	spawn: DebugProcessSpawn;
+	/** Map a container inspector URL to the host ingress URL. */
+	inspectorUrl: (url: string) => string;
+}
+
 export interface DebugDriverCallbacks {
 	onRunning(): void;
 	onPaused(frame: DebugStackFrame | undefined, reason: string): void;

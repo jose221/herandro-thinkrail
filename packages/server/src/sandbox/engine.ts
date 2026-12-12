@@ -1,4 +1,6 @@
-import { basename, dirname } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import type {
 	SandboxEngineKind,
 	SandboxEngineStatus,
@@ -6,6 +8,7 @@ import type {
 	SandboxState,
 	SandboxUsage,
 } from "@thinkrail/contracts";
+import { SANDBOX_IMAGE_DEFINITIONS } from "./images";
 
 export interface SandboxContainerSpec {
 	name: string;
@@ -37,6 +40,7 @@ export interface SandboxContainerSpec {
 	gitBrokerAuthorName?: string;
 	gitBrokerAuthorEmail?: string;
 	gitWrapperPath?: string;
+	gitBrokerCredentialsPath?: string;
 }
 
 export interface SandboxExecOptions {
@@ -44,6 +48,16 @@ export interface SandboxExecOptions {
 	signal?: AbortSignal;
 	timeout?: number;
 	env?: Record<string, string>;
+}
+
+/** An interactive process inside an environment: stdin, piped stdio and a kill switch. */
+export interface SandboxProcess {
+	write(data: Uint8Array | string): void;
+	end(): void;
+	stdout: ReadableStream<Uint8Array>;
+	stderr: ReadableStream<Uint8Array>;
+	exited: Promise<number>;
+	kill(): void;
 }
 
 export interface SandboxEngine {
@@ -67,6 +81,12 @@ export interface SandboxEngine {
 		cwd: string,
 		options: SandboxExecOptions,
 	): Promise<{ exitCode: number | null }>;
+	spawn(
+		name: string,
+		command: readonly string[],
+		cwd: string,
+		options: { env?: Record<string, string>; signal?: AbortSignal },
+	): Promise<SandboxProcess>;
 }
 
 interface CommandResult {
@@ -210,10 +230,25 @@ export class DockerSandboxEngine implements SandboxEngine {
 
 	async ensureImage(image: string): Promise<void> {
 		const result = await command(["docker", "image", "inspect", image]);
-		if (!result.ok) {
+		if (result.ok) return;
+		const definition = SANDBOX_IMAGE_DEFINITIONS[image];
+		if (!definition) {
 			throw new Error(
 				`Sandbox image ${image} is missing. Build it with: docker build -t ${image} sandbox`,
 			);
+		}
+		const dir = mkdtempSync(join(tmpdir(), "thinkrail-sandbox-image-"));
+		try {
+			writeFileSync(join(dir, "Dockerfile"), definition.dockerfile);
+			for (const [name, contents] of Object.entries(definition.files)) {
+				writeFileSync(join(dir, name), contents);
+			}
+			const build = await command(["docker", "build", "-t", image, dir], 600_000);
+			if (!build.ok) {
+				throw new Error(build.stderr || `Could not build the sandbox image ${image}.`);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
 		}
 	}
 
@@ -358,6 +393,12 @@ export class DockerSandboxEngine implements SandboxEngine {
 				`type=bind,src=${spec.gitDir},dst=${spec.gitDir}`,
 				"--mount",
 				`type=bind,src=${spec.gitBrokerScript},dst=/tmp/git-broker.js,ro`,
+				...(spec.gitBrokerCredentialsPath
+					? [
+							"--mount",
+							`type=bind,src=${spec.gitBrokerCredentialsPath},dst=/tmp/git-credentials.json,ro`,
+						]
+					: []),
 				"--env",
 				`THINKRAIL_GIT_ROOT=${spec.gitBrokerRoot}`,
 				"--env",
@@ -612,6 +653,31 @@ export class DockerSandboxEngine implements SandboxEngine {
 			if (timer) clearTimeout(timer);
 			options.signal?.removeEventListener("abort", kill);
 		}
+	}
+
+	async spawn(
+		name: string,
+		command: readonly string[],
+		cwd: string,
+		options: { env?: Record<string, string>; signal?: AbortSignal },
+	): Promise<SandboxProcess> {
+		const env = Object.entries(options.env ?? {}).flatMap(([key, value]) => [
+			"-e",
+			`${key}=${value}`,
+		]);
+		const proc = Bun.spawn(
+			["docker", "exec", "-i", "--workdir", cwd, "--user", "1000:1000", ...env, name, ...command],
+			{ stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+		);
+		options.signal?.addEventListener("abort", () => proc.kill(), { once: true });
+		return {
+			write: (data) => proc.stdin.write(data),
+			end: () => proc.stdin.end(),
+			stdout: proc.stdout,
+			stderr: proc.stderr,
+			exited: proc.exited,
+			kill: () => proc.kill(),
+		};
 	}
 
 	async ingressPort(name: string): Promise<number | null> {

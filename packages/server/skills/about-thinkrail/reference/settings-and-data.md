@@ -37,8 +37,9 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Sandbox** — optional hardened container for a project's agent shell, terminal, file
   tools, package installs, builds, tests and Run targets: enable it, choose per-project, shared-stack
   or per-workspace isolation, see the Docker engine status, start/stop environments, and edit the
-  egress allowlist. Stdio MCP servers and installed extensions' server halves run inside; HTTP MCP
-  servers, built-in extension server halves, LSP, browser/Android and DAP debugging stay on the host.
+  egress allowlist. Stdio MCP servers, installed extensions' server halves, LSP, stdio DAP debugging
+  and the V8 Inspector run inside; HTTP MCP servers, built-in extension server halves, PHP DBGp/TCP
+  adapters, browser and Android stay on the host. Images build automatically on first use.
   `.git` is read-only inside the agent container, while git commands go through a host broker (agent
   shell) or a per-environment sidecar (scripts).
 

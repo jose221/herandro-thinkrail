@@ -68,9 +68,12 @@ server.on("upgrade", (req, socket, head) => {
 	const upstream = net.connect(port, APP, () => {
 		const lines = [
 			`${req.method} ${pathFor(req)} HTTP/1.1`,
-			...Object.entries(req.headers).map(([key, value]) =>
-				Array.isArray(value) ? `${key}: ${value.join(", ")}` : `${key}: ${value}`,
-			),
+			...Object.entries(req.headers)
+				.filter(([key]) => key.toLowerCase() !== "host")
+				.map(([key, value]) =>
+					Array.isArray(value) ? `${key}: ${value.join(", ")}` : `${key}: ${value}`,
+				),
+			`Host: localhost:${port}`,
 			"",
 			"",
 		];

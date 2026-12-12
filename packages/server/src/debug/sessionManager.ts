@@ -28,7 +28,7 @@ import { DapDebugDriver } from "./dapClient";
 import { DbgpDebugDriver } from "./dbgpDriver";
 import { InspectorDebugDriver } from "./inspectorDriver";
 import { RunProcessDriver, type RunProcessSpawn } from "./runDriver";
-import type { DebugDriver, DebugEvaluateResult } from "./types";
+import type { DebugDriver, DebugEvaluateResult, DebugSandboxContext } from "./types";
 
 const MAX_OUTPUT_ENTRIES = 1_000;
 const MAX_RETAINED_SESSIONS = 8;
@@ -243,6 +243,15 @@ export function setRunSpawnResolver(fn: RunSpawnResolver | null): void {
 	resolveRunSpawn = fn ?? (() => null);
 }
 
+export type DebugSandboxResolver = (workspaceId: string) => DebugSandboxContext | null;
+
+let resolveDebugSandbox: DebugSandboxResolver = () => null;
+
+/** Host seam: return the sandbox a workspace's debugger executes in, or null for the host. */
+export function setDebugSandboxResolver(fn: DebugSandboxResolver | null): void {
+	resolveDebugSandbox = fn ?? (() => null);
+}
+
 function createDriver(
 	workspaceId: string,
 	worktreeRoot: string,
@@ -251,17 +260,32 @@ function createDriver(
 	callbacks: ConstructorParameters<typeof DapDebugDriver>[2],
 ): DebugDriver {
 	const runSpawn = resolveRunSpawn(workspaceId);
-	if (mode === "debug" && runSpawn) {
-		throw new Error(
-			"Debugging inside a sandbox is not available yet; use Run or turn the sandbox off.",
-		);
-	}
+	const debugSandbox = resolveDebugSandbox(workspaceId);
 	if (
 		mode === "run" ||
 		config.type === "shell" ||
 		(config.command && !config.program && !config.adapterCommand && config.request !== "attach")
 	) {
 		return new RunProcessDriver(worktreeRoot, config, callbacks, runSpawn ?? undefined);
+	}
+	if (mode === "debug" && debugSandbox) {
+		if (config.type === "php" && !config.adapterCommand) {
+			throw new Error(
+				"PHP DBGp debugging inside a sandbox is not available yet; use an adapterCommand or turn the sandbox off.",
+			);
+		}
+		if (
+			(config.type === "node" || config.type === "bun" || config.type === "typescript") &&
+			!config.adapterCommand
+		) {
+			return new InspectorDebugDriver(worktreeRoot, config, callbacks, debugSandbox);
+		}
+		return new DapDebugDriver(worktreeRoot, config, callbacks, undefined, debugSandbox);
+	}
+	if (mode === "debug" && runSpawn) {
+		throw new Error(
+			"Debugging inside a sandbox is not available yet; use Run or turn the sandbox off.",
+		);
 	}
 	if (config.type === "php" && !config.adapterCommand) {
 		return new DbgpDebugDriver(worktreeRoot, config, callbacks);

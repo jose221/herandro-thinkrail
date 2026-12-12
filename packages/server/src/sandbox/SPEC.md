@@ -74,9 +74,10 @@ lazily on first use.
   pushes. Everything else that calls `git` inside the app container goes through a per-environment
   `tr-sandbox-git-<id>` sidecar on the internal network: a host-UID Bun server with the project and
   `.git` mounted RW, the same argument policy, hooks/fsmonitor off, and a per-environment bearer token.
-  The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. The sidecar
-  has no host credentials, so a `git push` from a script needs credentials configured in the project or
-  fails closed.
+  The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. For HTTPS
+  remotes, the host fills the credentials it already holds (`git credential fill`) once per environment
+  and mounts them read-only into the sidecar only, keyed by host; the app container never sees them.
+  SSH credentials are not forwarded, so an SSH push from a script still fails closed.
 - **Disk is a soft quota.** The writable home volume is measured with `du -sb /home/sandbox` on the
   idle pass; an environment past `resources.diskMb` is stopped and keeps a visible
   "disk limit exceeded" error. The container root is read-only and `/tmp` is a bounded tmpfs, so this
@@ -101,8 +102,7 @@ lazily on first use.
   updates already cross the RPC.
 - Keep renderer and provider registrations host-only: their functions cannot cross the worker RPC,
   so `register*Renderer`, `registerShortcut`, `registerProvider` and virtual models are no-ops there.
-- Add Git credentials to the sidecar when a project needs authenticated pushes from scripts.
-- Add DAP/Inspector stdio support so debug mode can run inside the sandbox.
+- Add a TCP bridge for PHP DBGp and TCP DAP adapters; stdio DAP and the V8 Inspector already run inside.
 - Make HTTP MCP servers an explicit host bridge in the UI; they still run on the host.
 - Surface denied proxy requests in Settings.
 - Add the New Workspace "run in sandbox" choice; Settings and the topbar are done.

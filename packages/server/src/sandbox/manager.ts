@@ -32,7 +32,7 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 
 const DEFAULT_IMAGE = "thinkrail/sandbox-base:1";
 const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:1";
-const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:1";
+const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
 
 export interface SandboxManagerOptions {
 	engine: SandboxEngine;
@@ -238,6 +238,18 @@ export class SandboxManager {
 		return this.engine.exec(containerName(running.id), command, cwd, options);
 	}
 
+	async spawn(
+		environmentId: string,
+		command: readonly string[],
+		cwd: string,
+		options: { env?: Record<string, string>; signal?: AbortSignal } = {},
+	) {
+		const environment = this.requireEnvironment(environmentId);
+		const running = await this.startEnvironment(environment);
+		this.touch(running.id);
+		return this.engine.spawn(containerName(running.id), command, cwd, options);
+	}
+
 	async usage(environmentId: string): Promise<SandboxUsage> {
 		const environment = this.requireEnvironment(environmentId);
 		const usage = await this.engine.usage(
@@ -387,6 +399,9 @@ export class SandboxManager {
 							gitBrokerAuthorName: endpoint.authorName,
 							gitBrokerAuthorEmail: endpoint.authorEmail,
 							gitWrapperPath: endpoint.wrapperPath,
+							...(endpoint.credentialsPath
+								? { gitBrokerCredentialsPath: endpoint.credentialsPath }
+								: {}),
 						}
 					: {}),
 			};

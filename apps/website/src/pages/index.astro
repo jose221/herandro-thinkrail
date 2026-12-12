@@ -167,6 +167,39 @@ const heroDownload = heroDownloadTarget(undefined, undefined);
 					</div>
 				</section>
 
+				<!-- ── features/sandbox.md ── -->
+				<section class="file-section" id="sandbox" data-file="features/sandbox.md">
+					<p class="file-comment">&lt;!-- FEATURES / sandbox --&gt;</p>
+					<h2>Run untrusted code in a real sandbox</h2>
+					<p class="section-lead">
+						Turn it on per project or per workspace. The agent shell, terminal, file tools,
+						installs, builds, tests, Run targets, LSP, stdio MCP and installed extension workers
+						run inside a hardened container — and the model keys never leave the host.
+					</p>
+					<div class="feature-grid">
+						<div class="feature-card">
+							<h3>One container, every worktree</h3>
+							<p>By default a project shares one lazily started environment across its worktrees, with CPU, RAM, PID and disk limits. Stop it from the topbar; a stopped environment uses no CPU or RAM.</p>
+						</div>
+						<div class="feature-card">
+							<h3>Network without a back door</h3>
+							<p>Egress goes through an allowlist proxy that refuses private and link-local addresses. Dev servers open through a per-environment ingress proxy; there is no host network and no silent fallback.</p>
+						</div>
+						<div class="feature-card">
+							<h3>Debug, navigate, extend — inside</h3>
+							<p>Run &amp; Debug, stdio DAP adapters, the V8 Inspector, LSP navigation and installed extensions' server halves all execute in the environment. The Inspector reaches the host through the same ingress, not a published port.</p>
+						</div>
+						<div class="feature-card">
+							<h3>Provisioned on first use</h3>
+							<p>The app builds its sandbox, egress and ingress images automatically. All you need is Docker running. The Memory monitor shows the container's cgroup usage and processes, with sandbox checkpoints in the history.</p>
+						</div>
+					</div>
+					<p class="section-lead">
+						<a href="/docs/sandbox/">Read the sandbox guide</a> — requirements, modes, allowlist,
+						debug and troubleshooting.
+					</p>
+				</section>
+
 				<!-- ── features/debug-android.md ── -->
 				<section class="file-section" id="debug-android" data-file="features/debug-android.md">
 					<p class="file-comment">&lt;!-- FEATURES / debug-android-browser --&gt;</p>

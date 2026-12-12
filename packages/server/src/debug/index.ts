@@ -41,6 +41,7 @@ export {
 	saveDebugConfigs,
 	setDebugBreakpoints,
 	setDebugPublisher,
+	setDebugSandboxResolver,
 	setRunSpawnResolver,
 	startDebugSession,
 	startDebugSessions,

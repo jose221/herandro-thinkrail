@@ -310,6 +310,14 @@ export function SandboxSettings() {
 						/>
 					</SettingsGroup>
 
+					<SettingsNotice
+						variant="neutral"
+						rowId="sandbox-host-bridges"
+						testId="sandbox-host-bridges"
+					>
+						{t("settings.sandbox.hostBridges")}
+					</SettingsNotice>
+
 					<SettingsGroup title={t("settings.sandbox.environments.title")} scope="device">
 						{status.environments.length === 0 ? (
 							<SettingsNotice
