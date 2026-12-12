@@ -33,11 +33,11 @@ This package carries extension API **1.0**:
 	},
 	"scripts": { "build": "thinkrail-extension build --prefix weather" },
 	"peerDependencies": { "@earendil-works/pi-coding-agent": "*", "typebox": "*" },
-	"devDependencies": { "@thinkrail/extension-sdk": "~1.0.0", "@types/react": "^19.3.0", "typescript": "^5.9.0" }
+	"devDependencies": { "@thinkrail/extension-sdk": "~1.1.0", "@types/react": "^19.3.0", "typescript": "^5.9.0" }
 }
 ```
 
-- Keep the SDK in `devDependencies`, using `~1.0.0`, never a caret range: the SDK's `major.minor` is the extension API it builds, and
+- Keep the SDK in `devDependencies`, using `~1.1.0`, never a caret range: the SDK's `major.minor` is the extension API it builds, and
   a bundle built by a later minor needs a ThinkRail that provides that minor.
 - `server` is TypeScript source, loaded by ThinkRail as pi loads extensions. Keep pi and typebox as
   peer dependencies: ThinkRail provides them.
@@ -71,7 +71,7 @@ npx thinkrail-extension build --prefix weather
 - `--css <file>` appends your own stylesheet; `--no-minify` keeps the output readable.
 - The bundle fails to load outside ThinkRail or in a ThinkRail with a different API major, with an
   error saying so. `react-dom/client` and `react/compiler-runtime` are rejected: the app owns the React
-  root, and the React Compiler is not supported in API 1.0.
+  root, and the React Compiler is not supported in API 1.1.
 - The bundle imports nothing: an import of a package that is not installed, or of a Node built-in the
   bundle uses, fails the build.
 - Only the names in `@thinkrail/extension-sdk/shared-modules.json` exist. A named import of any other
@@ -80,7 +80,7 @@ npx thinkrail-extension build --prefix weather
   warning). A default import (`import React from "react"`) and a computed read (`React[name]`) are not
   checked: an unlisted name read through them is `undefined` at runtime.
 - The app's other components (a dialog, a textarea, …) and the private `@thinkrail/*` packages are not
-  part of API 1.0: bring your own, or use `…/ui/button`, `…/ui/utils`, `…/ui/theme` and
+  part of API 1.1: bring your own, or use `…/ui/button`, `…/ui/utils`, `…/ui/theme` and
   `…/resources`.
 - Exit codes: 0 on success (and for `--help`), 1 when the build fails, 2 on a usage error (an unknown
   command, option or argument, a missing option value, or a `web` / `styles` path that is also an

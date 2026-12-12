@@ -118,7 +118,7 @@ and `bugs` with your own.
 		"LICENSE"
 	],
 	"thinkrail": {
-		"api": "1.0",
+		"api": "1.1",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",
@@ -140,7 +140,7 @@ and `bugs` with your own.
 	"devDependencies": {
 		"@earendil-works/pi-coding-agent": "1.6.1",
 		"@remixicon/react": "4.9.0",
-		"@thinkrail/extension-sdk": "~1.0.0",
+		"@thinkrail/extension-sdk": "~1.1.0",
 		"@types/bun": "1.4.4",
 		"@types/react": "19.3.0",
 		"@types/react-dom": "19.3.0",
@@ -155,7 +155,7 @@ and `bugs` with your own.
 The `thinkrail` manifest:
 
 - `api` is the extension API version the extension was built for, as `major.minor`. The SDK you build
-  with decides it: `@thinkrail/extension-sdk` 1.0 builds only `"api": "1.0"`, which is why the SDK
+  with decides it: `@thinkrail/extension-sdk` 1.0 builds only `"api": "1.1"`, which is why the SDK
   range is `~1.0.0` and never a caret range. See [Versions](#versions).
 - `server` is the server half's entry, `web` the built web half (a `.js` or `.mjs` file) and `styles` its
   built stylesheet (a `.css` file). At least one of `server` and `web` is required; `styles` is allowed
@@ -608,9 +608,9 @@ A card names which halves exist, not the tools: those are declared in code the s
 ## Versions
 
 `api` in the manifest is the extension API version you built against, and `@thinkrail/extension-sdk`
-releases follow it: SDK 1.0.x builds API `1.0`. Depend on the SDK as `~1.0.0`, never with a caret
-range: `^1.0.0` would let npm install a later 1.x, which builds a newer API minor that a ThinkRail
-supporting only `1.0` refuses to load. ThinkRail loads an extension when the major part equals
+releases follow it: SDK 1.1.x builds API `1.1`. Depend on the SDK as `~1.1.0`, never with a caret
+range: `^1.1.0` would let npm install a later 1.x, which builds a newer API minor that a ThinkRail
+supporting only `1.1` refuses to load. ThinkRail loads an extension when the major part equals
 its own and the minor part is not newer than its own. A ThinkRail that supports `1.2` loads extensions
 built for `1.0`, `1.1` and `1.2`; it does not load `1.3` or `2.0`.
 

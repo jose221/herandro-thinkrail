@@ -15,7 +15,7 @@ rename `word-count` / `wordcount` / `word_count` everywhere and replace the logi
 	"private": true,
 	"keywords": ["thinkrail-extension"],
 	"thinkrail": {
-		"api": "1.0",
+		"api": "1.1",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",

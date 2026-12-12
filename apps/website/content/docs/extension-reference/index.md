@@ -59,7 +59,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"packageJson": {
 			"name": "@jane/palette-cards",
 			"keywords": ["thinkrail-extension"],
-			"thinkrail": { "api": "1.0", "web": "./dist/web.js", "styles": "./dist/web.css" }
+			"thinkrail": { "api": "1.1", "web": "./dist/web.js", "styles": "./dist/web.css" }
 		},
 		"valid": true
 	},
@@ -67,7 +67,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "styles without a web half",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.0", "server": "./server/index.ts", "styles": "./dist/web.css" }
+			"thinkrail": { "api": "1.1", "server": "./server/index.ts", "styles": "./dist/web.css" }
 		},
 		"valid": false
 	},
@@ -75,7 +75,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "the web source instead of the built file",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.0", "web": "./web/index.tsx" }
+			"thinkrail": { "api": "1.1", "web": "./web/index.tsx" }
 		},
 		"valid": false
 	},
@@ -83,7 +83,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "a path outside the package",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.0", "server": "../shared/server.ts" }
+			"thinkrail": { "api": "1.1", "server": "../shared/server.ts" }
 		},
 		"valid": false
 	},
@@ -102,7 +102,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 
 `thinkrail-extension build` applies the rules above and refuses to build when:
 
-- `api` is not exactly the SDK's own API version (`1.0` for SDK 1.0);
+- `api` is not exactly the SDK's own API version (`1.1` for SDK 1.1);
 - the `server` file does not exist;
 - `typebox` or an `@earendil-works/*` package is in `dependencies` instead of `peerDependencies`, with
   or without a server half.
