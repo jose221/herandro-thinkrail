@@ -54,6 +54,7 @@ jobs:
         run: bun run packages/server/src/sandbox/gitSmoke.ts
       - name: Extension workers
         run: |
+          bun run --cwd packages/extension-sdk build
           bun run --cwd extension-examples/palette build
           bun run packages/server/src/sandbox/extensionHostSmoke.ts
           bun run packages/server/src/sandbox/extensionIntegrationSmoke.ts
