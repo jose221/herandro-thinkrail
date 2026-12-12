@@ -41,5 +41,5 @@ managing per-workspace breakpoints, and driving live debug sessions over:
   run targets or `null` for the host. `setDebugSandboxResolver(workspaceId)` returns the environment's
   container, ingress port and a `DebugProcessSpawn`. DAP adapters and the Node/Bun V8 Inspector run
   through it (`docker exec -i`); Inspector WebSocket URLs are rewritten to the environment ingress,
-  which routes `ws://p<port>.localhost:<ingress>`. PHP DBGp (raw TCP callback) and TCP DAP adapters
-  fail closed until a TCP bridge exists.
+  which routes `ws://p<port>.localhost:<ingress>`. TCP DAP adapters reach their container port through
+  a `127.0.0.1` bridge. PHP DBGp (raw TCP callback into the host) still fails closed.

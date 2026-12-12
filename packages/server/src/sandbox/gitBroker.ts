@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface GitBrokerEndpoint {
@@ -10,6 +10,10 @@ export interface GitBrokerEndpoint {
 	authorName: string;
 	authorEmail: string;
 	credentialsPath?: string;
+	sshAuthSock?: string;
+	sshGroupAdd?: boolean;
+	sshWrapperPath?: string;
+	sshProxyPath?: string;
 }
 
 export interface SandboxGitBroker {
@@ -26,7 +30,7 @@ const ROOT = process.env.THINKRAIL_GIT_ROOT ?? "/";
 const TOKEN = process.env.THINKRAIL_GIT_TOKEN ?? "";
 const AUTHOR_NAME = process.env.THINKRAIL_GIT_AUTHOR_NAME || "ThinkRail Sandbox";
 const AUTHOR_EMAIL = process.env.THINKRAIL_GIT_AUTHOR_EMAIL || "sandbox@thinkrail.local";
-const ALLOWED = new Set(["add","blame","branch","checkout","commit","describe","diff","fetch","grep","log","ls-files","merge","pull","push","rebase","reflog","remote","reset","restore","rev-parse","show","stash","status","switch","tag"]);
+const ALLOWED = new Set(["add","blame","branch","checkout","commit","describe","diff","fetch","grep","log","ls-files","ls-remote","merge","pull","push","rebase","reflog","remote","reset","restore","rev-parse","show","stash","status","switch","tag"]);
 const FORBIDDEN = ["-c","--config-env","--exec-path","--git-dir","--work-tree","--namespace","--super-prefix","--attr-source","--upload-pack","--receive-pack","--template","--separate-git-dir","--no-index","--output","--output-directory","--file","-F","--pathspec-from-file","--exec","-x"];
 const ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_EDITOR: "/bin/false", GIT_SEQUENCE_EDITOR: "/bin/false", GIT_PAGER: "cat", PAGER: "cat" };
 for (const key of Object.keys(ENV)) {
@@ -111,6 +115,49 @@ Bun.serve({
     }
   },
 });
+`;
+
+const SSH_PROXY = `#!/usr/bin/env bun
+import net from "node:net";
+
+const proxy = new URL(process.env.THINKRAIL_EGRESS_PROXY ?? "http://localhost:8080");
+const host = process.argv[2];
+const port = Number(process.argv[3] ?? 22);
+if (!host || !Number.isInteger(port)) {
+	console.error("ssh proxy: host and port are required");
+	process.exit(1);
+}
+
+const socket = net.connect(Number(proxy.port || 80), proxy.hostname);
+let connected = false;
+let head = "";
+socket.on("connect", () => {
+	socket.write("CONNECT " + host + ":" + port + " HTTP/1.1\\r\\nHost: " + host + ":" + port + "\\r\\n\\r\\n");
+});
+socket.on("data", (chunk) => {
+	if (connected) return;
+	head += chunk.toString("latin1");
+	const end = head.indexOf("\\r\\n\\r\\n");
+	if (end < 0) return;
+	if (!/^HTTP\\/1\\.[01] 200/.test(head)) {
+		console.error("ssh proxy refused: " + head.slice(0, end));
+		process.exit(1);
+	}
+	connected = true;
+	const rest = Buffer.from(head.slice(end + 4), "latin1");
+	if (rest.length > 0) process.stdout.write(rest);
+	socket.removeAllListeners("data");
+	socket.on("data", (next) => process.stdout.write(next));
+	process.stdin.pipe(socket);
+});
+socket.on("error", (error) => {
+	console.error("ssh proxy: " + error.message);
+	process.exit(1);
+});
+`;
+
+const SSH_WRAPPER = `#!/bin/sh
+exec ssh -o "ProxyCommand=bun /tmp/git-bin/ssh-proxy.ts %h %p" -o StrictHostKeyChecking=accept-new "$@"
 `;
 
 const WRAPPER = `#!/usr/bin/env bun
@@ -200,10 +247,20 @@ function hostCredentials(root: string): Record<string, { username: string; passw
 	return credentials;
 }
 
+function sshAgent(): { sshAuthSock: string; sshGroupAdd?: boolean } | null {
+	if (!process.env.SSH_AUTH_SOCK) return null;
+	if (process.platform === "darwin" || process.platform === "win32") {
+		return { sshAuthSock: "/run/host-services/ssh-auth.sock", sshGroupAdd: true };
+	}
+	return existsSync(process.env.SSH_AUTH_SOCK) ? { sshAuthSock: process.env.SSH_AUTH_SOCK } : null;
+}
+
 /** One broker sidecar per environment, reached by the app container on its internal network. */
 export class SidecarGitBroker implements SandboxGitBroker {
 	private readonly wrapperPath: string;
 	private readonly scriptPath: string;
+	private readonly sshWrapperPath: string;
+	private readonly sshProxyPath: string;
 	private readonly credentialsDir: string;
 	private readonly secret: string;
 
@@ -214,9 +271,14 @@ export class SidecarGitBroker implements SandboxGitBroker {
 		mkdirSync(this.credentialsDir, { recursive: true, mode: 0o700 });
 		this.wrapperPath = join(binDir, "git");
 		this.scriptPath = join(dir, "git-broker.js");
+		this.sshWrapperPath = join(binDir, "ssh-wrapper.sh");
+		this.sshProxyPath = join(binDir, "ssh-proxy.ts");
 		mkdirSync(binDir, { recursive: true });
 		writeFileSync(this.wrapperPath, WRAPPER, { mode: 0o755 });
 		chmodSync(this.wrapperPath, 0o755);
+		writeFileSync(this.sshWrapperPath, SSH_WRAPPER, { mode: 0o755 });
+		chmodSync(this.sshWrapperPath, 0o755);
+		writeFileSync(this.sshProxyPath, SSH_PROXY, { mode: 0o644 });
 		writeFileSync(this.scriptPath, BUILDER, { mode: 0o644 });
 		this.secret = readOrCreate(join(dir, "secret"), () => randomBytes(32).toString("hex"));
 	}
@@ -238,6 +300,9 @@ export class SidecarGitBroker implements SandboxGitBroker {
 			authorName: globalGit("user.name") || "ThinkRail Sandbox",
 			authorEmail: globalGit("user.email") || "sandbox@thinkrail.local",
 			...(Object.keys(credentials).length > 0 ? { credentialsPath } : {}),
+			sshWrapperPath: this.sshWrapperPath,
+			sshProxyPath: this.sshProxyPath,
+			...(sshAgent() ?? {}),
 		};
 	}
 

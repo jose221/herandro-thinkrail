@@ -491,6 +491,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			spawn: (cmd, options) =>
 				sandbox.spawn(environment.id, cmd, options.cwd, { env: sandboxEnv(options.env) }),
 			inspectorUrl: (url) => sandboxInspectorUrl(url, ingressPort),
+			tcpBridge: (port) => sandbox.tcpBridge(environment.id, port),
 		};
 	});
 	setTerminalSpawnResolver((workspaceId) => {

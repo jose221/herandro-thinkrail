@@ -36,7 +36,7 @@ sandbox consumes no CPU or RAM.
 ## Paths and Git
 
 - Only the workspace worktree (or the project's worktree root in per-project mode) is mounted.
-- `~/.ssh`, `~/.aws`, `~/.thinkrail`, the keychain and other projects are not mounted.
+- `~/.ssh`, `~/.aws`, `~/.thinkrail`, the keychain and other projects are not mounted. The Git sidecar gets the SSH agent socket and tunnels SSH through the egress proxy; the app container does not see it.
 - Settings → Sandbox → Environments exposes **View blocked requests**, the proxy's recent `DENY`
   lines, so a failed install or API call names the host that was refused.
 - `.git` is read-only inside the agent container. A direct `git …` command from the agent shell is

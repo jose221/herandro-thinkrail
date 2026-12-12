@@ -388,6 +388,7 @@ export class DapDebugDriver implements DebugDriver {
 	private seq = 1;
 	private proc: DebugProcess | null = null;
 	private socket: Socket | null = null;
+	private tcpBridge: { host: string; port: number; close: () => Promise<void> } | null = null;
 	private activeThreadId = 1;
 	private stopped = false;
 	private breakpointsByFile = new Map<string, DebugBreakpoint[]>();
@@ -490,8 +491,13 @@ export class DapDebugDriver implements DebugDriver {
 		const spec = this.customSpawn
 			? this.customSpawn()
 			: await adapterSpawnSpec(this.config, this.worktreeRoot, this.callbacks, this.sandbox);
+		let tcp = spec.tcpPort ? { host: "127.0.0.1", port: spec.tcpPort } : null;
 		if (this.sandbox && spec.tcpPort) {
-			throw new Error("TCP debug adapters are not supported inside the sandbox yet.");
+			if (!this.sandbox.tcpBridge) {
+				throw new Error("TCP debug adapters are not supported inside the sandbox yet.");
+			}
+			this.tcpBridge = await this.sandbox.tcpBridge(spec.tcpPort);
+			tcp = { host: this.tcpBridge.host, port: this.tcpBridge.port };
 		}
 		if (this.sandbox) {
 			this.proc = await this.sandbox.spawn(spec.cmd, {
@@ -521,9 +527,9 @@ export class DapDebugDriver implements DebugDriver {
 			if (text) this.callbacks.onOutput("stderr", text);
 		});
 
-		if (spec.tcpPort) {
+		if (tcp) {
 			await new Promise<void>((resolveConn, rejectConn) => {
-				const sock = createConnection({ host: "127.0.0.1", port: spec.tcpPort ?? 0 }, () => {
+				const sock = createConnection({ host: tcp.host, port: tcp.port }, () => {
 					this.socket = sock;
 					resolveConn();
 				});
@@ -750,5 +756,7 @@ export class DapDebugDriver implements DebugDriver {
 			this.proc?.kill();
 		} catch {}
 		this.proc = null;
+		await this.tcpBridge?.close().catch(() => {});
+		this.tcpBridge = null;
 	}
 }

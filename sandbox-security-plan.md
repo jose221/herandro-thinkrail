@@ -51,7 +51,7 @@ Ya está en `main`:
 - Motor Docker con contenedor endurecido, `.git` RO, límites de recursos y ciclo de vida.
 - Proxy de egreso con allowlist (HTTP/HTTPS CONNECT), bloqueo de IPs privadas y allowlist por defecto para npm, GitHub, PyPI, Go, crates.io y Google OAuth.
 - Shell del agente y **tools de archivos con path guard** dentro del sandbox; instalaciones `npm` verificadas dentro del contenedor.
-- **Run** & Debug ejecuta el target dentro; los adaptadores DAP stdio y el V8 Inspector de Node/Bun también corren dentro (Inspector por el ingress). PHP DBGp y adaptadores TCP fallan cerrado.
+- **Run** & Debug ejecuta el target dentro; los adaptadores DAP stdio, los DAP TCP (por un puente loopback) y el V8 Inspector de Node/Bun también corren dentro (Inspector por el ingress). PHP DBGp falla cerrado.
 - **Ingress proxy** por entorno: el navegador del host abre `http://p<puerto>.localhost:<ingress>` y llega al servicio del contenedor.
 - **Allowlist editable** en Ajustes → Sandbox → Red; los cambios se aplican al reiniciar el entorno.
 - Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
@@ -60,9 +60,11 @@ Ya está en `main`:
 - **MCP stdio dentro del sandbox** mediante una fábrica de transportes de pi; HTTP MCP queda como bridge del host y la UI lo marca.
 - **LSP dentro del sandbox** cuando el entorno está corriendo (`docker exec -i`), con fallback al índice si el servidor no existe en el contenedor.
 - **Imágenes autoconstruidas** en el primer uso (base, proxy egress e ingress), sin clonar el repo ni ejecutar `docker build`.
-- **Credenciales HTTPS para scripts**: el sidecar Git recibe del host las credenciales ya configuradas para los remotos, en un archivo de solo lectura que el contenedor del agente no ve; SSH no se reenvía.
+- **Credenciales Git para scripts**: el sidecar recibe del host las credenciales HTTPS ya configuradas y el socket del agente SSH (nunca `~/.ssh`); su wrapper habla SSH por el proxy de egreso. El contenedor del agente no ve ninguna de las dos cosas.
 - **Solicitudes bloqueadas visibles**: Settings → Sandbox → Entornos muestra las líneas `DENY` recientes del proxy de egreso, sin abrir una terminal.
 - **Settings en caliente**: los workers de extensiones reciben los cambios de settings mientras la sesión sigue viva; la cancelación de `awaitToolResponse` también cruza el RPC.
+- **Puente TCP para DAP**: un sidecar mínimo publica un puerto loopback y lo reenvía al puerto del contenedor; los adaptadores DAP TCP ya funcionan dentro del sandbox.
+- **SSH en el sidecar**: el socket del agente SSH del host se monta solo en el sidecar Git, que enruta SSH por el proxy de egreso con un `ProxyCommand`; el contenedor del agente no lo ve. HTTPS y SSH quedaron validados en el smoke real.
 - **Proxy compatible con curl**: además de `HTTP_PROXY`/`HTTPS_PROXY`, el contenedor recibe las variables en minúscula que curl sí respeta.
 - **UID/GID del host**: los entornos nuevos corren con el uid/gid del host (o `1000:1000` si no se puede determinar) y el volumen home se inicializa antes de montarlo; los entornos antiguos conservan su usuario y `exec`, terminal y MCP lo leen del contenedor.
 - **Mitades server de extensiones instaladas dentro** de un worker aislado: tools, comandos, hooks, sesiones, `workspaceFiles`, settings, UI, hooks interactivos/artefactos y factorías hijas.
@@ -72,7 +74,7 @@ Ya está en `main`:
 - Skill `sandbox` incluida y skill `memory-monitor` actualizada.
 - Pruebas unitarias, suite completa y smokes reales de Docker (engine, MCP y Git).
 
-Pendiente antes de llamarlo completo: navegador/emulador aislados (hoy son bridges explícitos al host) y validación real en Windows. Linux ya corre el workflow **Sandbox smoke** con Docker real (motor, red, ingress, Run/Debug, Git y workers de extensiones). Los pushes SSH desde scripts no reenvían credenciales; los HTTPS usan las del host en el sidecar.
+Pendiente antes de llamarlo completo: navegador/emulador aislados (hoy son bridges explícitos al host) y validación real en Windows. Linux ya corre el workflow **Sandbox smoke** con Docker real (motor, red, ingress, Run/Debug, Git, SSH/HTTPS y workers de extensiones).
 
 ---
 
@@ -240,7 +242,7 @@ La implementación se considera terminada cuando:
 
 ### D5. Secretos fuera del sandbox
 
-**Decisión:** el sandbox no recibe API keys, tokens de Git, `SSH_AUTH_SOCK`, credenciales cloud ni keychain. El modelo se consume por un proxy del host; Git/GitHub por un broker.
+**Decisión:** el contenedor del agente no recibe API keys, tokens de Git, `SSH_AUTH_SOCK`, credenciales cloud ni keychain. El modelo se consume por un proxy del host; Git/GitHub por un broker. Solo el sidecar Git de confianza recibe el socket del agente SSH y las credenciales HTTPS.
 
 **Rationale:** la mayoría de ataques de paquetes buscan credenciales. Sin secretos, el botín se reduce mucho.
 
@@ -480,7 +482,7 @@ flowchart LR
 | Tools de archivos | | ✅ | Deben validar rutas dentro del worktree |
 | Terminal PTY | | ✅ | `podman exec` o agente PTY interno |
 | LSP | | ✅ | Toolchains en la imagen |
-| Debugger/DAP | | ✅ | Dentro; Inspector por ingress, TCP/DBGp cerrado |
+| Debugger/DAP | | ✅ | Dentro; Inspector por ingress, TCP DAP por puente loopback, DBGp cerrado |
 | MCP servers | | ✅ | Por defecto; bridges clasificados |
 | Extensiones (server half) | | ✅ | Host services por RPC explícito |
 | Navegador | ✅ | ❌ MVP | Bridge; fase 2 sandboxed |
@@ -961,7 +963,7 @@ podman run --rm \
 
 ### 11.5 Secretos
 
-- Variables de entorno: whitelist (`PATH`, `HOME`, `TERM`, `LANG`, `TZ`), nunca `*_TOKEN`, `*_KEY`, `AWS_*`, `GOOGLE_*`, `SSH_AUTH_SOCK`.
+- Variables de entorno del contenedor del agente: whitelist (`PATH`, `HOME`, `TERM`, `LANG`, `TZ`), nunca `*_TOKEN`, `*_KEY`, `AWS_*`, `GOOGLE_*`; `SSH_AUTH_SOCK` solo existe en el sidecar Git.
 - Modelo: proxy con token efímero por sesión; la key real solo en el host.
 - Git/GitHub: broker; el sandbox no ve el token.
 - Nube: sin metadata, sin credenciales; si el usuario necesita AWS/GCP, se configura un broker explícito.
@@ -1626,7 +1628,7 @@ Esto da al usuario lo que pide: **ver arriba qué proyecto corre, en qué puerto
       "mode": "project",
       "projectIds": ["proj_evolution"],
       "workspaceIds": ["ws_1", "ws_2"],
-      "image": "thinkrail/sandbox-base:1",
+      "image": "thinkrail/sandbox-base:2",
       "state": "running",
       "resources": { "cpus": 4, "memoryMb": 6144, "pids": 2048, "diskMb": 20480 },
       "network": { "mode": "allowlist", "allow": ["registry.npmjs.org"], "allowHost": false, "allowLan": false },
@@ -1651,7 +1653,7 @@ colima start --cpu 4 --memory 8 --disk 40
 podman info
 
 # Construir imagen base
-podman build -t thinkrail/sandbox-base:1 -f sandbox/Dockerfile .
+podman build -t thinkrail/sandbox-base:2 -f sandbox/Dockerfile .
 
 # Arrancar entorno (ejemplo simplificado)
 podman run -d --name tr-env_01 \
@@ -1665,7 +1667,7 @@ podman run -d --name tr-env_01 \
   --network=tr-net-env_01 \
   -v /Users/me/project:/Users/me/project:rw \
   -v /Users/me/project/.git:/Users/me/project/.git:ro \
-  thinkrail/sandbox-base:1
+  thinkrail/sandbox-base:2
 
 # Estado
 podman ps --filter name=tr-env_

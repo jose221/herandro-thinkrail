@@ -4,6 +4,7 @@
  * host reaches it through the ingress proxy.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 import {
 	closeAllDebugSessions,
@@ -145,6 +146,33 @@ try {
 		"the proxy denial log reaches the host",
 	);
 	await stopDebugSession("w1", session.sessionId);
+	const tcpServer = await manager.spawn(
+		"run-env",
+		[
+			"bun",
+			"-e",
+			'import net from "node:net"; net.createServer((socket) => socket.end("tcp-ok")).listen(9009, "0.0.0.0")',
+		],
+		worktree,
+		{},
+	);
+	const bridge = await manager.tcpBridge("run-env", 9009);
+	try {
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		const answer = await new Promise<string>((resolve, reject) => {
+			const socket = createConnection({ host: bridge.host, port: bridge.port }, () => {
+				socket.once("data", (data) => {
+					socket.destroy();
+					resolve(data.toString());
+				});
+			});
+			socket.on("error", reject);
+		});
+		assert(answer.includes("tcp-ok"), "TCP debug bridge reaches the container port");
+	} finally {
+		await bridge.close().catch(() => {});
+		tcpServer.kill();
+	}
 	const inspector = await startDebugSession("w1", { configId: "inspector" });
 	assert(
 		inspector.status === "running" ||

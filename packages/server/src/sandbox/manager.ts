@@ -32,9 +32,10 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 	return target.worktreePath;
 }
 
-const DEFAULT_IMAGE = "thinkrail/sandbox-base:1";
+const DEFAULT_IMAGE = "thinkrail/sandbox-base:2";
 const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:1";
 const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
+const DEFAULT_TCP_IMAGE = "thinkrail-sandbox-tcp:1";
 
 export interface SandboxManagerOptions {
 	engine: SandboxEngine;
@@ -122,6 +123,29 @@ export class SandboxManager {
 		return (await this.engine.user?.(containerName(environmentId))) ?? sandboxUser();
 	}
 
+	async tcpBridge(
+		environmentId: string,
+		targetPort: number,
+	): Promise<{ host: string; port: number; close: () => Promise<void> }> {
+		const environment = this.requireEnvironment(environmentId);
+		await this.startEnvironment(environment);
+		await this.engine.ensureImage(DEFAULT_TCP_IMAGE);
+		const name = `tr-sandbox-tcp-${environmentId}-${targetPort}`;
+		const port = await this.engine.createTcpBridge({
+			name,
+			environmentId,
+			networkName: `tr-sandbox-net-${environmentId}`,
+			targetName: containerName(environmentId),
+			targetPort,
+			image: DEFAULT_TCP_IMAGE,
+		});
+		return {
+			host: "127.0.0.1",
+			port,
+			close: () => this.engine.removeTcpBridge(name),
+		};
+	}
+
 	async denials(environmentId: string, limit = 100): Promise<SandboxDenials> {
 		const environment = this.store
 			.environments()
@@ -176,6 +200,7 @@ export class SandboxManager {
 
 	async stop(environmentId: string): Promise<SandboxEnvironment> {
 		const environment = this.requireEnvironment(environmentId);
+		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine.stop(containerName(environmentId));
 		const stopped = { ...environment, state: "stopped" as SandboxState, lastUsedAt: this.now() };
 		this.store.upsertEnvironment(stopped);
@@ -247,6 +272,7 @@ export class SandboxManager {
 		const environment = this.requireEnvironment(environmentId);
 		await this.gitBroker?.stop(environmentId).catch(() => {});
 		this.targets.delete(environmentId);
+		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine.remove(containerName(environmentId)).catch(() => {});
 		this.store.removeEnvironment(environment.id);
 	}
@@ -426,6 +452,18 @@ export class SandboxManager {
 							gitWrapperPath: endpoint.wrapperPath,
 							...(endpoint.credentialsPath
 								? { gitBrokerCredentialsPath: endpoint.credentialsPath }
+								: {}),
+							...(endpoint.sshAuthSock
+								? {
+										gitBrokerSshAuthSock: endpoint.sshAuthSock,
+										...(endpoint.sshGroupAdd ? { gitBrokerSshGroupAdd: true } : {}),
+									}
+								: {}),
+							...(endpoint.sshWrapperPath && endpoint.sshProxyPath
+								? {
+										gitBrokerSshWrapperPath: endpoint.sshWrapperPath,
+										gitBrokerSshProxyPath: endpoint.sshProxyPath,
+									}
 								: {}),
 						}
 					: {}),

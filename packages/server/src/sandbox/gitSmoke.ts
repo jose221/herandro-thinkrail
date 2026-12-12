@@ -41,10 +41,14 @@ try {
 	writeFileSync(join(project, "README.md"), "hello\n");
 	sh(["git", "add", "README.md"]);
 	sh(["git", "commit", "-qm", "init"]);
+	sh(["git", "remote", "add", "origin", "https://github.com/octocat/Hello-World.git"]);
 	sh(["git", "worktree", "add", "-b", "sandbox-test", worktree, "HEAD"]);
 
 	const store = new SandboxStore(storePath);
-	store.updateSettings({ enabled: true, network: { ...store.settings().network, mode: "none" } });
+	store.updateSettings({
+		enabled: true,
+		network: { ...store.settings().network, mode: "allowlist" },
+	});
 	manager = new SandboxManager({
 		engine: new DockerSandboxEngine(),
 		store,
@@ -86,6 +90,41 @@ try {
 	assert(commit.code === 0, "git commit runs through the broker");
 	const log = await run("git log -1 --format=%s");
 	assert(log.output.trim() === "broker commit", "the broker commit is in the host repository");
+
+	const fetched: Buffer[] = [];
+	const remote = await manager.exec(environment.id, "git ls-remote origin HEAD", worktree, {
+		onData: (data) => fetched.push(data),
+		timeout: 30_000,
+	});
+	assert(
+		remote.exitCode === 0 && Buffer.concat(fetched).toString().includes("HEAD"),
+		"HTTPS Git traffic from the sidecar goes through the egress proxy",
+	);
+
+	if (process.env.SSH_AUTH_SOCK) {
+		const sidecar = `tr-sandbox-git-${environment.id}`;
+		const keyList = Bun.spawnSync(["docker", "exec", sidecar, "ssh-add", "-l"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		assert(keyList.exitCode === 0, "the SSH agent reaches the Git sidecar");
+
+		const ssh = Bun.spawnSync([
+			"docker",
+			"exec",
+			sidecar,
+			"sh",
+			"-lc",
+			"ssh -o 'ProxyCommand=bun /tmp/git-bin/ssh-proxy.ts %h %p' -o PreferredAuthentications=none -o StrictHostKeyChecking=no -o BatchMode=yes -T git@github.com",
+		]);
+		const sshOutput = `${ssh.stdout.toString()}${ssh.stderr.toString()}`;
+		assert(
+			ssh.exitCode !== 0 &&
+				!sshOutput.includes("Could not resolve hostname") &&
+				!sshOutput.includes("Connection refused"),
+			"SSH reaches github.com through the egress proxy",
+		);
+	}
 
 	const refused = await run("git config user.name attacker").then(
 		() => null,

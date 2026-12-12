@@ -7,7 +7,7 @@ function source(path: string): string {
 }
 
 test("embedded sandbox images stay in step with the sandbox sources", () => {
-	expect(SANDBOX_IMAGE_DEFINITIONS["thinkrail/sandbox-base:1"]?.dockerfile).toBe(
+	expect(SANDBOX_IMAGE_DEFINITIONS["thinkrail/sandbox-base:2"]?.dockerfile).toBe(
 		source("sandbox/Dockerfile"),
 	);
 	const proxy = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-proxy:1"];
@@ -16,4 +16,7 @@ test("embedded sandbox images stay in step with the sandbox sources", () => {
 	const ingress = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-ingress:2"];
 	expect(ingress?.dockerfile).toBe(source("sandbox/ingress.Dockerfile"));
 	expect(ingress?.files["ingress.ts"]).toBe(source("sandbox/ingress.ts"));
+	const tcp = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-tcp:1"];
+	expect(tcp?.dockerfile).toBe(source("sandbox/tcp.Dockerfile"));
+	expect(tcp?.files["tcp.ts"]).toBe(source("sandbox/tcp.ts"));
 });

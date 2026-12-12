@@ -42,6 +42,10 @@ export interface SandboxContainerSpec {
 	gitBrokerAuthorEmail?: string;
 	gitWrapperPath?: string;
 	gitBrokerCredentialsPath?: string;
+	gitBrokerSshAuthSock?: string;
+	gitBrokerSshGroupAdd?: boolean;
+	gitBrokerSshWrapperPath?: string;
+	gitBrokerSshProxyPath?: string;
 }
 
 export interface SandboxExecOptions {
@@ -74,6 +78,16 @@ export interface SandboxEngine {
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
 	/** The user the container was created with, e.g. `1000:1000`. */
 	user?(name: string): Promise<string | null>;
+	createTcpBridge(spec: {
+		name: string;
+		environmentId: string;
+		networkName: string;
+		targetName: string;
+		targetPort: number;
+		image: string;
+	}): Promise<number>;
+	removeTcpBridge(name: string): Promise<void>;
+	removeTcpBridges(environmentId: string): Promise<void>;
 	usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage>;
 	/** Bytes used by the environment's writable home volume. */
 	diskUsage(name: string): Promise<number>;
@@ -314,9 +328,9 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"--env",
 				`https_proxy=http://${spec.proxyName}:8080`,
 				"--env",
-				"NO_PROXY=localhost,127.0.0.1",
+				"NO_PROXY=git-broker,localhost,127.0.0.1",
 				"--env",
-				"no_proxy=localhost,127.0.0.1",
+				"no_proxy=git-broker,localhost,127.0.0.1",
 			);
 		}
 		const identity = sandboxIdentity();
@@ -469,6 +483,23 @@ export class DockerSandboxEngine implements SandboxEngine {
 							`type=bind,src=${spec.gitBrokerCredentialsPath},dst=/tmp/git-credentials.json,ro`,
 						]
 					: []),
+				...(spec.gitBrokerSshAuthSock
+					? [
+							"--mount",
+							`type=bind,src=${spec.gitBrokerSshAuthSock},dst=/run/ssh-agent.sock`,
+							...(spec.gitBrokerSshGroupAdd ? ["--group-add", "0"] : []),
+							"--env",
+							"SSH_AUTH_SOCK=/run/ssh-agent.sock",
+							"--env",
+							"GIT_SSH=/tmp/git-bin/ssh-wrapper.sh",
+						]
+					: []),
+				...(spec.gitBrokerSshWrapperPath && spec.gitBrokerSshProxyPath
+					? [
+							"--mount",
+							`type=bind,src=${dirname(spec.gitBrokerSshWrapperPath)},dst=/tmp/git-bin,ro`,
+						]
+					: []),
 				"--env",
 				`THINKRAIL_GIT_ROOT=${spec.gitBrokerRoot}`,
 				"--env",
@@ -477,6 +508,22 @@ export class DockerSandboxEngine implements SandboxEngine {
 				`THINKRAIL_GIT_AUTHOR_NAME=${spec.gitBrokerAuthorName ?? "ThinkRail Sandbox"}`,
 				"--env",
 				`THINKRAIL_GIT_AUTHOR_EMAIL=${spec.gitBrokerAuthorEmail ?? "sandbox@thinkrail.local"}`,
+				...(spec.networkMode === "allowlist"
+					? [
+							"--env",
+							`HTTP_PROXY=http://${spec.proxyName}:8080`,
+							"--env",
+							`http_proxy=http://${spec.proxyName}:8080`,
+							"--env",
+							`HTTPS_PROXY=http://${spec.proxyName}:8080`,
+							"--env",
+							`https_proxy=http://${spec.proxyName}:8080`,
+							"--env",
+							"NO_PROXY=git-broker,localhost,127.0.0.1",
+							"--env",
+							"no_proxy=git-broker,localhost,127.0.0.1",
+						]
+					: []),
 				"--entrypoint",
 				"bun",
 				spec.gitBrokerImage,
@@ -760,6 +807,81 @@ export class DockerSandboxEngine implements SandboxEngine {
 			exited: proc.exited,
 			kill: () => proc.kill(),
 		};
+	}
+
+	async createTcpBridge(spec: {
+		name: string;
+		environmentId: string;
+		networkName: string;
+		targetName: string;
+		targetPort: number;
+		image: string;
+	}): Promise<number> {
+		await command(["docker", "rm", "-f", spec.name], 30_000);
+		const created = await command(
+			[
+				"docker",
+				"run",
+				"-d",
+				"--name",
+				spec.name,
+				"--label",
+				"thinkrail.sandbox=1",
+				"--label",
+				`thinkrail.environment=${spec.environmentId}`,
+				"--network",
+				"bridge",
+				"--publish",
+				"127.0.0.1:0:9000",
+				"--cap-drop=ALL",
+				"--security-opt",
+				"no-new-privileges",
+				"--read-only",
+				"--pids-limit",
+				"64",
+				"--memory",
+				"128m",
+				"--cpus",
+				"0.25",
+				"--env",
+				`SANDBOX_TCP_TARGET=${spec.targetName}`,
+				"--env",
+				`SANDBOX_TCP_TARGET_PORT=${spec.targetPort}`,
+				spec.image,
+			],
+			60_000,
+		);
+		if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox TCP bridge.");
+		const attached = await command(["docker", "network", "connect", spec.networkName, spec.name]);
+		if (!attached.ok && !attached.stderr.includes("already exists")) {
+			await command(["docker", "rm", "-f", spec.name], 30_000);
+			throw new Error(attached.stderr || "Could not attach the sandbox TCP bridge.");
+		}
+		const port = await command(["docker", "port", spec.name, "9000"]);
+		const match = /:(\d+)\s*$/.exec(port.stdout.split("\n")[0] ?? "");
+		if (!port.ok || !match?.[1]) {
+			await command(["docker", "rm", "-f", spec.name], 30_000);
+			throw new Error("Could not read the sandbox TCP bridge port.");
+		}
+		return Number(match[1]);
+	}
+
+	async removeTcpBridge(name: string): Promise<void> {
+		await command(["docker", "rm", "-f", name], 30_000);
+	}
+
+	async removeTcpBridges(environmentId: string): Promise<void> {
+		const listed = await command([
+			"docker",
+			"ps",
+			"-aq",
+			"--filter",
+			`label=thinkrail.environment=${environmentId}`,
+			"--filter",
+			"name=tr-sandbox-tcp-",
+		]);
+		const ids = listed.stdout.split("\n").filter(Boolean);
+		if (ids.length > 0) await command(["docker", "rm", "-f", ...ids], 30_000);
 	}
 
 	async logs(name: string, tail: number): Promise<string[]> {

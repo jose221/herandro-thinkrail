@@ -33,6 +33,8 @@ export interface DebugSandboxContext {
 	spawn: DebugProcessSpawn;
 	/** Map a container inspector URL to the host ingress URL. */
 	inspectorUrl: (url: string) => string;
+	/** Expose a container TCP port on host loopback for DAP adapters that listen on TCP. */
+	tcpBridge?: (port: number) => Promise<{ host: string; port: number; close: () => Promise<void> }>;
 }
 
 export interface DebugDriverCallbacks {

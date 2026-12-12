@@ -13,9 +13,10 @@ Sí. La app incluye la interfaz, el ciclo de vida, el motor Docker, el proxy de 
 
 La primera vez que uses un entorno, ThinkRail construye automáticamente estas imágenes locales:
 
-- `thinkrail/sandbox-base:1` — el contenedor del proyecto.
+- `thinkrail/sandbox-base:2` — el contenedor del proyecto.
 - `thinkrail-sandbox-proxy:1` — el proxy de egreso con allowlist.
 - `thinkrail-sandbox-ingress:2` — el proxy de entrada para dev servers y el inspector.
+- `thinkrail-sandbox-tcp:1` — el puente loopback para adaptadores DAP que escuchan en TCP.
 
 La primera construcción necesita red para descargar la imagen base de Bun y los paquetes del sistema; después queda en caché. No hay que clonar el repositorio ni ejecutar `docker build` a mano.
 
@@ -48,7 +49,7 @@ Al crear el workspace, el entorno arranca de forma perezosa en el primer uso. No
 - Las **mitades server de extensiones instaladas**: tools, comandos, hooks, sesiones, `workspaceFiles`, settings, UI, hooks interactivos/artefactos y factorías hijas.
 - Los **LSP** cuando el entorno está corriendo; si el servidor no existe en el contenedor, la navegación cae al índice en memoria.
 - **DAP con adaptador stdio** y el **V8 Inspector** de Node/Bun. El Inspector se conecta por el ingress del entorno; no se publica un puerto directo.
-- Los comandos Git del shell del agente pasan por un broker del host; los scripts y la terminal usan un sidecar Git por entorno. Para remotos HTTPS, el host entrega al sidecar las credenciales que ya tiene configuradas, en un archivo de solo lectura que el contenedor del agente no ve. SSH no se reenvía. El `.git` del contenedor del agente queda de solo lectura.
+- Los comandos Git del shell del agente pasan por un broker del host; los scripts y la terminal usan un sidecar Git por entorno. Para remotos HTTPS, el host entrega al sidecar las credenciales que ya tiene configuradas, en un archivo de solo lectura que el contenedor del agente no ve. Para SSH, solo el sidecar recibe el socket de tu agente (nunca `~/.ssh`) y habla por el proxy de egreso. El `.git` del contenedor del agente queda de solo lectura.
 
 ## Qué queda en el host
 
@@ -56,7 +57,7 @@ Al crear el workspace, el entorno arranca de forma perezosa en el primer uso. No
 - Los servidores **MCP HTTP** y su OAuth/headers. La UI los marca como **Host bridge**.
 - Las mitades server de las extensiones **integradas** (built-in).
 - El navegador integrado y el emulador Android: son puentes explícitos al host, no están aislados. No los uses con código que no confías.
-- PHP DBGp y los adaptadores DAP que abren un puerto TCP: fallan cerrado dentro del sandbox hasta que exista un puente TCP.
+- Los adaptadores DAP que abren un puerto TCP corren dentro y el host los alcanza por un puente loopback; PHP DBGp (Xdebug llama de vuelta al IDE) sigue fallando cerrado.
 
 ## Ciclo de vida y recursos
 
@@ -70,7 +71,7 @@ Al crear el workspace, el entorno arranca de forma perezosa en el primer uso. No
 
 ## Seguridad y límites
 
-El sandbox reduce el impacto de dependencias y scripts no confiables, pero no es una frontera multi-tenant ni protege contra un kernel o hipervisor comprometido. El contenedor corre sin capabilities, con `no-new-privileges`, root de solo lectura, `/tmp` acotado y límites de CPU/RAM/PIDs. Usa tu uid/gid de host (o `1000:1000` si no se puede determinar) para que los worktrees montados sigan siendo escribibles en Linux. El home real, `~/.thinkrail`, `~/.ssh`, `~/.aws`, el keychain y otros proyectos no se montan.
+El sandbox reduce el impacto de dependencias y scripts no confiables, pero no es una frontera multi-tenant ni protege contra un kernel o hipervisor comprometido. El contenedor corre sin capabilities, con `no-new-privileges`, root de solo lectura, `/tmp` acotado y límites de CPU/RAM/PIDs. Usa tu uid/gid de host (o `1000:1000` si no se puede determinar) para que los worktrees montados sigan siendo escribibles en Linux. El home real, `~/.thinkrail`, `~/.ssh`, `~/.aws`, el keychain y otros proyectos no se montan. El socket del agente SSH solo se monta en el sidecar Git, que es código de confianza; el contenedor del agente no lo ve.
 
 Para un repositorio realmente no confiable, usa el modo `workspace`, revisa la allowlist y evita el navegador/emulador del host.
 

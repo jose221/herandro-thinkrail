@@ -93,6 +93,11 @@ class FakeEngine implements SandboxEngine {
 		this.logCalls.push(name);
 		return this.logLines;
 	}
+	async createTcpBridge() {
+		return 49200;
+	}
+	async removeTcpBridge() {}
+	async removeTcpBridges() {}
 	async spawn() {
 		const empty = () =>
 			new ReadableStream<Uint8Array>({ start: (controller) => controller.close() });

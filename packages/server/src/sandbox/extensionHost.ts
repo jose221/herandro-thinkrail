@@ -435,7 +435,7 @@ export class SandboxExtensionHost {
 
 	constructor(options: { dataDir: string; image?: string }) {
 		this.dataDir = options.dataDir;
-		this.image = options.image ?? "thinkrail/sandbox-base:1";
+		this.image = options.image ?? "thinkrail/sandbox-base:2";
 	}
 
 	private async bundle(entry: string, root: string): Promise<string> {

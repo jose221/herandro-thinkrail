@@ -81,7 +81,7 @@ lazily on first use.
   The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. For HTTPS
   remotes, the host fills the credentials it already holds (`git credential fill`) once per environment
   and mounts them read-only into the sidecar only, keyed by host; the app container never sees them.
-  SSH credentials are not forwarded, so an SSH push from a script still fails closed.
+  The sidecar also receives the host SSH agent socket, never `~/.ssh`; its `GIT_SSH` wrapper tunnels SSH through the egress proxy. The app container never sees the socket.
 - **Disk is a soft quota.** The writable home volume is measured with `du -sb /home/sandbox` on the
   idle pass; an environment past `resources.diskMb` is stopped and keeps a visible
   "disk limit exceeded" error. The container root is read-only and `/tmp` is a bounded tmpfs, so this
@@ -102,5 +102,4 @@ lazily on first use.
 
 - Keep renderer and provider registrations host-only: their functions cannot cross the worker RPC,
   so `register*Renderer`, `registerShortcut`, `registerProvider` and virtual models are no-ops there.
-- Add a TCP bridge for PHP DBGp and TCP DAP adapters; stdio DAP and the V8 Inspector already run inside.
-- Forward SSH credentials to the sidecar; HTTPS pushes already use the host's stored credentials.
+- Add a reverse bridge for PHP DBGp (Xdebug calls back to the IDE); stdio DAP, TCP DAP and the V8 Inspector already run inside.
