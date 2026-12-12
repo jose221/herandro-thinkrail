@@ -103,3 +103,5 @@ lazily on first use.
 - Keep renderer and provider registrations host-only: their functions cannot cross the worker RPC,
   so `register*Renderer`, `registerShortcut`, `registerProvider` and virtual models are no-ops there.
 - Add a reverse bridge for PHP DBGp (Xdebug calls back to the IDE); stdio DAP, TCP DAP and the V8 Inspector already run inside.
+- Run the browser in a Chromium sidecar reached over CDP, and decide the Android policy: the host
+  emulator cannot run inside Docker without KVM, so it must stay explicit or fail closed.
