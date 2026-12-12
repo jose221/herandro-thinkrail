@@ -119,7 +119,7 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   support and the runtime so a disabled extension's folder can be left out of pi's skill inputs and `extensionSkillRoots(entry,
   stagedSkillsDir?)` (the roots that own an extension's skills: the resolved source roots without a
   staged dir or for an installed extension — never staged — that owner folder with one, nothing for an
-  extension without `skillPackages`), `startInstalledExtensions({ dataDir, onChange, npmCommand?, installer?, hostExtensionNames? })`
+  extension without `skillPackages`), `startInstalledExtensions({ dataDir, onChange, npmCommand?, installer?, hostExtensionNames?, loadServer? })`
   (`installedHost.ts`: builds the installed runtime with every built-in's name reserved — the server
   registry's plus the web-only built-ins the host otherwise never sees, since an installed package of
   the same name would share their on/off switch; a test holds the list to the `thinkrail-extensions/`
@@ -159,8 +159,9 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   `ExtensionTurnReceipt`, `ExtensionTurnTree`, `ExtensionTreeFile`, `ExtensionArtifactsDir`, `ExtensionLog`,
   `ExtensionQuery`, `startInstalledExtensions`, `InstalledExtensionsHostOptions`, `InstalledExtensions`,
   `InstalledExtensionRecord`, `StagedExtension`, `ExtensionSourceKind`, `installedExtensions`,
-  `resolveExtensionAsset`, `withForcedJitiTransform`, `EXTENSION_LOAD_TIMEOUT_MS`.
-- **Re-exported from the installed sub-module:** the last eight names of the surface above.
+  `resolveExtensionAsset`, `loadServerDescriptor`, `withForcedJitiTransform`, `EXTENSION_LOAD_TIMEOUT_MS`.
+- **Re-exported from the installed sub-module:** the installed names above (including the
+  `loadServer` seam that lets the host replace the in-process descriptor loader with a sandbox worker).
 - **Session-seam types:** `ExtensionSessionServices`, `InteractiveTool` and `ToolResponse` are re-exported
   from `extension-api/server` so that `agent` can type the services it builds through this barrel.
 - **Query-seam types:** `ExtensionHostServices` and its value types (`ExtensionSessionView`,
