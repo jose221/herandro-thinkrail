@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import type {
 	SandboxDenials,
@@ -36,6 +36,7 @@ const DEFAULT_IMAGE = "thinkrail/sandbox-base:3";
 const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:1";
 const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
 const DEFAULT_TCP_IMAGE = "thinkrail-sandbox-tcp:1";
+const DEFAULT_BROWSER_IMAGE = "thinkrail-sandbox-browser:1";
 
 export interface SandboxManagerOptions {
 	engine: SandboxEngine;
@@ -146,6 +147,114 @@ export class SandboxManager {
 		};
 	}
 
+	async browser(
+		environmentId: string,
+		workspaceId: string,
+	): Promise<{
+		wsUrl: string;
+		rewriteUrl: (url: string) => string;
+		close: () => Promise<void>;
+	}> {
+		const environment = this.requireEnvironment(environmentId);
+		await this.startEnvironment(environment);
+		await this.engine.ensureImage(DEFAULT_BROWSER_IMAGE);
+		await this.engine.ensureImage(DEFAULT_TCP_IMAGE);
+		const hash = createHash("sha1").update(workspaceId).digest("hex").slice(0, 8);
+		const short = environmentId.slice(0, 8);
+		const browserName = `tr-sbx-browser-${short}-${hash}`;
+		const bridgeName = `tr-sbx-tcp-${short}-${hash}-9223`;
+		const networkMode =
+			environment.network.mode === "full"
+				? "full"
+				: environment.network.mode === "allowlist"
+					? "allowlist"
+					: "none";
+		await this.engine.createBrowser({
+			name: browserName,
+			environmentId,
+			networkName: `tr-sandbox-net-${environmentId}`,
+			image: DEFAULT_BROWSER_IMAGE,
+			appName: containerName(environmentId),
+			...(networkMode === "allowlist" ? { proxyName: `tr-sandbox-proxy-${environmentId}` } : {}),
+			memoryMb: Math.min(environment.resources.memoryMb, 1536),
+			cpus: Math.min(environment.resources.cpus, 2),
+			pids: Math.min(environment.resources.pids, 512),
+		});
+		let port: number;
+		try {
+			port = await this.engine.createTcpBridge({
+				name: bridgeName,
+				environmentId,
+				networkName: `tr-sandbox-net-${environmentId}`,
+				targetName: browserName,
+				targetPort: 9223,
+				image: DEFAULT_TCP_IMAGE,
+			});
+		} catch (error) {
+			await this.engine.removeBrowser(browserName).catch(() => {});
+			throw error;
+		}
+		const close = async () => {
+			await this.engine.removeTcpBridge(bridgeName).catch(() => {});
+			await this.engine.removeBrowser(browserName).catch(() => {});
+		};
+		try {
+			const wsUrl = await this.waitForBrowser(port);
+			return {
+				wsUrl,
+				rewriteUrl: (url) => this.rewriteBrowserUrl(environmentId, url),
+				close,
+			};
+		} catch (error) {
+			const logs = (await this.engine.logs?.(browserName, 100).catch(() => [])) ?? [];
+			await close();
+			throw new Error(
+				`${error instanceof Error ? error.message : String(error)}${logs.length > 0 ? ` (${logs.slice(-3).join(" | ")})` : ""}`,
+			);
+		}
+	}
+
+	private async waitForBrowser(port: number): Promise<string> {
+		for (let attempt = 0; attempt < 150; attempt += 1) {
+			try {
+				const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+				const payload = (await response.json()) as { webSocketDebuggerUrl?: unknown };
+				if (typeof payload.webSocketDebuggerUrl === "string") {
+					const url = new URL(payload.webSocketDebuggerUrl);
+					url.hostname = "127.0.0.1";
+					url.port = String(port);
+					return url.toString();
+				}
+			} catch {}
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		throw new Error("The sandbox browser did not expose its DevTools endpoint.");
+	}
+
+	private rewriteBrowserUrl(environmentId: string, raw: string): string {
+		let url: URL;
+		try {
+			url = new URL(raw);
+		} catch {
+			return raw;
+		}
+		const port = url.port;
+		if (
+			(url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1") &&
+			port
+		) {
+			url.hostname = containerName(environmentId);
+			return url.toString();
+		}
+		const hostMatch = /^p(\d+)\.localhost$/.exec(url.hostname);
+		if (hostMatch?.[1]) {
+			url.hostname = containerName(environmentId);
+			url.port = hostMatch[1];
+			return url.toString();
+		}
+		return raw;
+	}
+
 	async denials(environmentId: string, limit = 100): Promise<SandboxDenials> {
 		const environment = this.store
 			.environments()
@@ -200,6 +309,7 @@ export class SandboxManager {
 
 	async stop(environmentId: string): Promise<SandboxEnvironment> {
 		const environment = this.requireEnvironment(environmentId);
+		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine.stop(containerName(environmentId));
 		const stopped = { ...environment, state: "stopped" as SandboxState, lastUsedAt: this.now() };
@@ -272,6 +382,7 @@ export class SandboxManager {
 		const environment = this.requireEnvironment(environmentId);
 		await this.gitBroker?.stop(environmentId).catch(() => {});
 		this.targets.delete(environmentId);
+		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine.remove(containerName(environmentId)).catch(() => {});
 		this.store.removeEnvironment(environment.id);

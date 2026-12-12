@@ -2026,7 +2026,7 @@ const handlers: WsHandlers = {
 	},
 	"browser.engine.status": (params) => {
 		getWorkspace(params.workspaceId);
-		return browserEngineStatus();
+		return browserEngineStatus(params.workspaceId);
 	},
 	"browser.stream.start": (params) => {
 		getWorkspace(params.workspaceId);

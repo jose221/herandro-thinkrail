@@ -27,7 +27,7 @@ El objetivo de este plan es añadir un **sandbox de seguridad opcional**, config
 7. **Sin secretos ambientales.** El modelo, Git y GitHub se usan a través de proxies/brokers del host. Nunca se montan `~/.ssh`, `~/.aws`, el keychain ni tokens.
 8. **Red controlada.** Red propia por entorno, sin `--network host`, egreso por allowlist y ingress por proxy del host. Keycloak y Google OAuth se resuelven con ese diseño.
 9. **Fail-closed.** Si el usuario pidió sandbox y el motor no está disponible, no se arranca el agente sin sandbox de forma silenciosa.
-10. **Navegador y Android no entran en el MVP.** Se tratan como *bridges* explícitos al host, deshabilitados para workspaces no confiables. Un navegador dentro del sandbox y un emulador remoto son fases posteriores.
+10. **Navegador dentro, Android fuera.** El navegador embebido corre en un sidecar Chromium con CDP por loopback. Android sigue como *bridge* explícito al host porque el emulador necesita virtualización que Docker Desktop no expone en macOS.
 11. **La red no está apagada por defecto: está filtrada.** El modo normal es `allowlist`, no `none`. Instalar paquetes funciona porque el proxy permite los registros y GitHub; lo que se bloquea es el resto de Internet, la LAN y el host. `none` existe para modo offline/air-gapped, con caché o mirror local.
 
 ### Recomendación de alcance para el MVP
@@ -36,7 +36,7 @@ El objetivo de este plan es añadir un **sandbox de seguridad opcional**, config
 |---|---|
 | macOS con Colima/Lima + Podman | Windows y Linux completos |
 | Un entorno por proyecto | Stacks multi-proyecto con Compose |
-| `pi` + tools + terminal + LSP + debug + MCP dentro | Navegador sandboxed |
+| `pi` + tools + terminal + LSP + debug + MCP + navegador dentro | Emulador Android dentro |
 | Git broker + `.git` de solo lectura | Emulador Android dentro |
 | Proxy de modelo y broker de GitHub | gVisor/microVM/remoto |
 | Egreso por allowlist e ingress por proxy | Multi-tenant / nube |
@@ -74,7 +74,7 @@ Ya está en `main`:
 - Skill `sandbox` incluida y skill `memory-monitor` actualizada.
 - Pruebas unitarias, suite completa y smokes reales de Docker (engine, MCP y Git).
 
-Pendiente antes de llamarlo completo: navegador/emulador aislados (hoy son bridges explícitos al host) y validación real en Windows. Linux ya corre el workflow **Sandbox smoke** con Docker real (motor, red, ingress, Run/Debug, Git, SSH/HTTPS y workers de extensiones).
+Pendiente antes de llamarlo completo: emulador Android aislado (sigue como bridge explícito al host) y validación real en Windows. Linux ya corre el workflow **Sandbox smoke** con Docker real (motor, red, ingress, Run/Debug, Git, SSH/HTTPS y workers de extensiones).
 
 ---
 
@@ -109,7 +109,7 @@ La implementación se considera terminada cuando:
 - [ ] Puede elegir política por proyecto: `off`, `project`, `stack` o `workspace`.
 - [ ] Al crear un workspace (`⌘N` / “Crear espacio de trabajo”) puede marcar “Ejecutar en sandbox” y elegir el entorno; el valor por defecto viene del proyecto.
 - [ ] Un workspace sandboxed puede: editar archivos, abrir terminal, instalar dependencias, correr tests y levantar un dev server.
-- [ ] El navegador embebido puede abrir el dev server a través del proxy del host.
+- [x] El navegador embebido corre en un sidecar Chromium y no monta el host.
 - [ ] El agente puede llamar al modelo sin que la API key esté dentro del sandbox.
 - [ ] El agente puede hacer `git status`, `diff`, `commit` y `push` sin montar credenciales ni `.git` en escritura.
 - [ ] `~/.ssh`, `~/.aws`, `~/.thinkrail`, el keychain y otros proyectos son inaccesibles desde el sandbox.
@@ -142,7 +142,7 @@ La implementación se considera terminada cuando:
 - Protección contra exploits de kernel, hipervisor o hardware.
 - Protección contra un host ya comprometido.
 - Evitar que el agente envíe código al proveedor del modelo.
-- Emulador Android dentro del sandbox en el MVP.
+- Emulador Android dentro del sandbox (requiere KVM/virtualización anidada).
 - GPU/CUDA dentro del sandbox.
 - Sandbox remoto en la nube.
 - Garantizar que un paquete sea “bueno”; solo limitar lo que puede hacer.
@@ -262,15 +262,15 @@ La implementación se considera terminada cuando:
 
 ### D7. Navegador y Android: bridges explícitos, con acceso local por proxy
 
-**Decisión:** en el MVP, el navegador embebido y el emulador Android siguen en el host y se marcan como **bridges**. Para workspaces sandboxed no confiables se deshabilitan por defecto. Un navegador headless dentro del sandbox y un emulador remoto son fases posteriores.
+**Decisión:** el navegador embebido corre dentro del sandbox en un sidecar Chromium; el host solo habla CDP por un puente loopback. El emulador Android sigue en el host y se marca como **bridge** porque necesita virtualización que no está disponible en Docker Desktop/macOS.
 
 **Cómo ven lo local:**
 
-- **Navegador del host → dev server del sandbox:** el servidor se publica por el **ingress proxy** del host (`http://127.0.0.1:<puerto>` o `http://<env>.sandbox.localhost`). El navegador no entra a la red interna del sandbox; solo ve los puertos publicados.
-- **Navegador del host → Internet:** es el navegador normal del usuario; **no** pasa por la allowlist del sandbox. Los avisos de “permitir dominio” aplican al agente/sandbox, no a la navegación manual del usuario.
-- **Agente controlando el navegador del host (CDP):** si el agente abre una URL desde el navegador del host, esa petición sale del host y **evita** la allowlist. Por eso el bridge del navegador se deshabilita para workspaces no confiables; no es un sandbox de red.
+- **Navegador del sandbox → dev server:** el Chromium del sidecar navega directamente al contenedor de la app por la red interna; el host solo recibe los frames por CDP.
+- **Navegador del sandbox → Internet:** usa el proxy de egreso del entorno, así que la allowlist también aplica a las páginas que abre el agente.
+- **Agente controlando el navegador (CDP):** el navegador vive en el sidecar y su red es la del entorno; una URL externa pasa por la allowlist y no puede leer el home del host.
 - **Emulador Android:** corre en el host. Para hablar con un backend del sandbox, este se publica por ingress y la app usa el host/puerto publicado (no `10.0.2.2` apuntando al sandbox). El sandbox no alcanza el emulador salvo un bridge explícito.
-- **Fase 2:** navegador headless dentro del sandbox con CDP proxy y screenshots; ahí sí aplican allowlist y prompts de dominio al navegador.
+- **Implementado:** navegador headless dentro del sandbox con CDP por puente loopback, screenshots y la misma allowlist de red.
 
 **Rationale:** el navegador del host tiene acceso a archivos, cookies y perfil; CDP es una puerta. El emulador Android necesita virtualización que no está disponible dentro de la VM Linux de macOS.
 

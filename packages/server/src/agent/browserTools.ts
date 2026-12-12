@@ -119,7 +119,7 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 			const workspaceId = workspaceIdAt(ctx.cwd);
 			return json({
 				session: browserSession(workspaceId),
-				engine: browserEngineStatus(),
+				engine: browserEngineStatus(workspaceId),
 				ports: await listDevServerPorts(),
 			});
 		},
@@ -133,7 +133,7 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
 			const session = navigateBrowser(workspaceId, params.url);
-			if (browserEngineStatus().available) {
+			if (browserEngineStatus(workspaceId).available) {
 				await browserEngineNavigate(workspaceId, params.url).catch(() => {});
 			}
 			publishToolReveal({ tool: "browser", workspaceId });
@@ -148,7 +148,7 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
 			const session = openBrowserTab(workspaceId, params.url);
-			if (params.url && browserEngineStatus().available) {
+			if (params.url && browserEngineStatus(workspaceId).available) {
 				await browserEngineNavigate(workspaceId, params.url).catch(() => {});
 			}
 			publishToolReveal({ tool: "browser", workspaceId });

@@ -145,7 +145,12 @@ import {
 	stopJbcentralRuntime,
 } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
-import { setBrowserPublisher, setBrowserRealtimePublishers, stopBrowserEngine } from "../browser";
+import {
+	setBrowserPublisher,
+	setBrowserRealtimePublishers,
+	setSandboxBrowserResolver,
+	stopBrowserEngine,
+} from "../browser";
 import {
 	closeAllDebugSessions,
 	setDebugPublisher,
@@ -476,6 +481,20 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		const mode = sandbox.modeFor(target);
 		if (mode === "off") return null;
 		return sandboxRunSpawn(sandbox, target);
+	});
+	setSandboxBrowserResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target || sandbox.modeFor(target) === "off") return null;
+		return async () => {
+			const environment = await sandbox.ensureEnvironment(target);
+			if (!environment) throw new Error("The sandbox browser needs a sandboxed workspace.");
+			try {
+				return await sandbox.browser(environment.id, workspaceId);
+			} catch (error) {
+				logger("host").warn("sandbox browser failed", error);
+				throw error;
+			}
+		};
 	});
 	setDebugSandboxResolver((workspaceId) => {
 		const target = sandboxTargetForWorkspace(workspaceId);
@@ -1609,6 +1628,7 @@ function restoreSeamDefaults(): void {
 	setSessionBashResolver(null);
 	setSessionToolsResolver(null);
 	setRunSpawnResolver(null);
+	setSandboxBrowserResolver(null);
 	setDebugSandboxResolver(null);
 	setTerminalSpawnResolver(null);
 	setSandboxUsageProvider(null);

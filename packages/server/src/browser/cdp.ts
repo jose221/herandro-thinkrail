@@ -75,6 +75,23 @@ export interface BrowserRealtimePublishers {
 	onDialog: (push: BrowserDialogPush) => void;
 }
 
+export interface SandboxBrowserEndpoint {
+	wsUrl: string;
+	rewriteUrl: (url: string) => string;
+	close: () => Promise<void>;
+}
+
+/** Host seam: return a connector for a workspace whose Chromium runs in the sandbox, or null. */
+export type SandboxBrowserResolver = (
+	workspaceId: string,
+) => (() => Promise<SandboxBrowserEndpoint>) | null;
+
+let resolveSandboxBrowser: SandboxBrowserResolver = () => null;
+
+export function setSandboxBrowserResolver(next: SandboxBrowserResolver | null): void {
+	resolveSandboxBrowser = next ?? (() => null);
+}
+
 let publishers: BrowserRealtimePublishers = {
 	onFrame: () => {},
 	onConsole: () => {},
@@ -271,9 +288,12 @@ class CdpBrowserDaemon {
 	private readonly sessionToWorkspace = new Map<string, { workspaceId: string; tabId: string }>();
 	private lastActivityAt = 0;
 	private lastError: string | undefined;
+	private remoteEndpoint: SandboxBrowserEndpoint | null = null;
 	private readonly idleTimer: ReturnType<typeof setInterval>;
+	private readonly remoteFactory: (() => Promise<SandboxBrowserEndpoint>) | undefined;
 
-	constructor() {
+	constructor(remoteFactory?: () => Promise<SandboxBrowserEndpoint>) {
+		this.remoteFactory = remoteFactory;
 		this.idleTimer = setInterval(() => {
 			void this.stopIfIdle();
 		}, 30_000);
@@ -283,7 +303,7 @@ class CdpBrowserDaemon {
 	status(): BrowserEngineStatus {
 		const bin = findChromeBinary();
 		return {
-			available: bin !== null,
+			available: this.remoteFactory !== undefined || bin !== null,
 			running: this.ws !== null && this.ws.readyState === WebSocket.OPEN,
 			...(this.lastError ? { error: this.lastError } : {}),
 		};
@@ -303,17 +323,24 @@ class CdpBrowserDaemon {
 		}
 	}
 
-	private async ensureConnected(): Promise<void> {
+	private async ensureConnected(workspaceId: string): Promise<void> {
 		this.touch();
 		if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
 		if (this.starting) return this.starting;
-		this.starting = this.startInternal().finally(() => {
+		this.starting = this.startInternal(workspaceId).finally(() => {
 			this.starting = null;
 		});
 		return this.starting;
 	}
 
-	private async startInternal(): Promise<void> {
+	private async startInternal(_workspaceId: string): Promise<void> {
+		if (this.remoteFactory) {
+			this.lastError = undefined;
+			const endpoint = await this.remoteFactory();
+			this.remoteEndpoint = endpoint;
+			await this.connectWebSocket(endpoint.wsUrl);
+			return;
+		}
 		const bin = findChromeBinary();
 		if (!bin) {
 			const msg = "Chrome/Chromium binary not found on host";
@@ -426,6 +453,9 @@ class CdpBrowserDaemon {
 
 	private cleanupConnection(errorMessage?: string): void {
 		if (errorMessage) this.lastError = errorMessage;
+		const remote = this.remoteEndpoint;
+		this.remoteEndpoint = null;
+		if (remote) void remote.close().catch(() => {});
 		for (const item of this.pending.values()) {
 			clearTimeout(item.timer);
 			item.reject(new Error(errorMessage ?? "Browser connection closed"));
@@ -443,11 +473,14 @@ class CdpBrowserDaemon {
 		const proc = this.proc;
 		const ws = this.ws;
 		const profileDir = this.profileDir;
+		const remote = this.remoteEndpoint;
 		this.proc = null;
 		this.ws = null;
 		this.profileDir = null;
+		this.remoteEndpoint = null;
 		this.cleanupConnection();
 		this.workspaces.clear();
+		await remote?.close().catch(() => {});
 		try {
 			ws?.close();
 		} catch {}
@@ -761,7 +794,7 @@ class CdpBrowserDaemon {
 		state: WorkspaceEngineState;
 		tab: TabTarget;
 	}> {
-		await this.ensureConnected();
+		await this.ensureConnected(workspaceId);
 		const session = browserSession(workspaceId);
 		const state = this.ensureWorkspaceState(workspaceId);
 		state.activeTabId = session.activeTabId;
@@ -780,13 +813,17 @@ class CdpBrowserDaemon {
 		return { state, tab };
 	}
 
+	private runtimeUrl(url: string): string {
+		return url === "about:blank" ? url : (this.remoteEndpoint?.rewriteUrl(url) ?? url);
+	}
+
 	private async createTargetForTab(
 		state: WorkspaceEngineState,
 		tabId: string,
 		url: string,
 	): Promise<TabTarget> {
 		const created = await this.sendCdp("Target.createTarget", {
-			url: url === "about:blank" ? "about:blank" : url,
+			url: this.runtimeUrl(url),
 		});
 		const targetId = typeof created.targetId === "string" ? created.targetId : "";
 		if (!targetId) throw new Error("Failed to create browser target");
@@ -850,7 +887,7 @@ class CdpBrowserDaemon {
 		url: string,
 	): Promise<void> {
 		tab.url = url;
-		await this.sendCdp("Page.navigate", { url }, tab.sessionId);
+		await this.sendCdp("Page.navigate", { url: this.runtimeUrl(url) }, tab.sessionId);
 		const titleRes = await this.sendCdp(
 			"Runtime.evaluate",
 			{ expression: "document.title", returnByValue: true },
@@ -1382,17 +1419,35 @@ class CdpBrowserDaemon {
 	}
 }
 
-const daemon = new CdpBrowserDaemon();
+const hostDaemon = new CdpBrowserDaemon();
+const remoteDaemons = new Map<string, CdpBrowserDaemon>();
+
+function engineFor(workspaceId: string): CdpBrowserDaemon {
+	const remote = resolveSandboxBrowser(workspaceId);
+	if (!remote) return hostDaemon;
+	let daemon = remoteDaemons.get(workspaceId);
+	if (!daemon) {
+		daemon = new CdpBrowserDaemon(remote);
+		remoteDaemons.set(workspaceId, daemon);
+	}
+	return daemon;
+}
+
+function existingEngineFor(workspaceId: string): CdpBrowserDaemon {
+	return remoteDaemons.get(workspaceId) ?? hostDaemon;
+}
 
 registerBrowserEngineHooks({
-	onNavigate: (workspaceId, tabId, url) => void daemon.syncNavigation(workspaceId, tabId, url),
-	onSelectTab: (workspaceId, tabId) => void daemon.syncSelectTab(workspaceId, tabId),
-	onCloseTab: (workspaceId, tabId) => void daemon.syncCloseTab(workspaceId, tabId),
-	onForget: (workspaceId) => void daemon.forgetWorkspace(workspaceId),
+	onNavigate: (workspaceId, tabId, url) =>
+		void engineFor(workspaceId).syncNavigation(workspaceId, tabId, url),
+	onSelectTab: (workspaceId, tabId) =>
+		void engineFor(workspaceId).syncSelectTab(workspaceId, tabId),
+	onCloseTab: (workspaceId, tabId) => void engineFor(workspaceId).syncCloseTab(workspaceId, tabId),
+	onForget: (workspaceId) => void existingEngineFor(workspaceId).forgetWorkspace(workspaceId),
 });
 
-export function browserEngineStatus(): BrowserEngineStatus {
-	return daemon.status();
+export function browserEngineStatus(workspaceId: string): BrowserEngineStatus {
+	return engineFor(workspaceId).status();
 }
 
 export function startBrowserStream(
@@ -1400,11 +1455,11 @@ export function startBrowserStream(
 	width?: number,
 	height?: number,
 ): Promise<BrowserEngineStatus> {
-	return daemon.startStream(workspaceId, width, height);
+	return engineFor(workspaceId).startStream(workspaceId, width, height);
 }
 
 export function stopBrowserStream(workspaceId: string): Promise<void> {
-	return daemon.stopStream(workspaceId);
+	return engineFor(workspaceId).stopStream(workspaceId);
 }
 
 export function resizeBrowserEngine(
@@ -1413,23 +1468,23 @@ export function resizeBrowserEngine(
 	height: number,
 	deviceScaleFactor?: number,
 ): Promise<void> {
-	return daemon.resize(workspaceId, width, height, deviceScaleFactor);
+	return engineFor(workspaceId).resize(workspaceId, width, height, deviceScaleFactor);
 }
 
 export function browserEngineNavigate(workspaceId: string, url: string): Promise<void> {
-	return daemon.navigate(workspaceId, url);
+	return engineFor(workspaceId).navigate(workspaceId, url);
 }
 
 export function browserEngineBack(workspaceId: string): Promise<void> {
-	return daemon.back(workspaceId);
+	return engineFor(workspaceId).back(workspaceId);
 }
 
 export function browserEngineForward(workspaceId: string): Promise<void> {
-	return daemon.forward(workspaceId);
+	return engineFor(workspaceId).forward(workspaceId);
 }
 
 export function browserEngineReload(workspaceId: string): Promise<void> {
-	return daemon.reload(workspaceId);
+	return engineFor(workspaceId).reload(workspaceId);
 }
 
 export function browserEnginePointer(
@@ -1440,7 +1495,7 @@ export function browserEnginePointer(
 	button?: "left" | "middle" | "right",
 	clickCount?: number,
 ): Promise<void> {
-	return daemon.pointer(workspaceId, action, x, y, button, clickCount);
+	return engineFor(workspaceId).pointer(workspaceId, action, x, y, button, clickCount);
 }
 
 export function browserEngineWheel(
@@ -1450,7 +1505,7 @@ export function browserEngineWheel(
 	deltaX: number,
 	deltaY: number,
 ): Promise<void> {
-	return daemon.wheel(workspaceId, x, y, deltaX, deltaY);
+	return engineFor(workspaceId).wheel(workspaceId, x, y, deltaX, deltaY);
 }
 
 export function browserEngineKey(
@@ -1461,15 +1516,15 @@ export function browserEngineKey(
 	keyCode?: number,
 	modifiers?: number,
 ): Promise<void> {
-	return daemon.key(workspaceId, action, key, code, keyCode, modifiers);
+	return engineFor(workspaceId).key(workspaceId, action, key, code, keyCode, modifiers);
 }
 
 export function browserEngineText(workspaceId: string, text: string): Promise<void> {
-	return daemon.insertText(workspaceId, text);
+	return engineFor(workspaceId).insertText(workspaceId, text);
 }
 
 export function browserEnginePressKey(workspaceId: string, key: string): Promise<void> {
-	return daemon.pressKey(workspaceId, key);
+	return engineFor(workspaceId).pressKey(workspaceId, key);
 }
 
 export function browserEngineReplyDialog(
@@ -1477,21 +1532,21 @@ export function browserEngineReplyDialog(
 	accept: boolean,
 	promptText?: string,
 ): Promise<void> {
-	return daemon.replyDialog(workspaceId, accept, promptText);
+	return engineFor(workspaceId).replyDialog(workspaceId, accept, promptText);
 }
 
 export function browserEngineScreenshot(
 	workspaceId: string,
 	fullPage?: boolean,
 ): Promise<CaptureFrame> {
-	return daemon.screenshot(workspaceId, fullPage);
+	return engineFor(workspaceId).screenshot(workspaceId, fullPage);
 }
 
 export function browserEngineEvaluate(
 	workspaceId: string,
 	expression: string,
 ): Promise<{ value: unknown; error?: string }> {
-	return daemon.evaluate(workspaceId, expression);
+	return engineFor(workspaceId).evaluate(workspaceId, expression);
 }
 
 export function browserEngineElements(
@@ -1499,21 +1554,21 @@ export function browserEngineElements(
 	selector?: string,
 	limit?: number,
 ): Promise<BrowserElementInfo[]> {
-	return daemon.getElements(workspaceId, selector, limit);
+	return engineFor(workspaceId).getElements(workspaceId, selector, limit);
 }
 
 export function browserEngineClick(
 	workspaceId: string,
 	target: { selector?: string; x?: number; y?: number },
 ): Promise<{ x: number; y: number }> {
-	return daemon.clickElementOrPoint(workspaceId, target);
+	return engineFor(workspaceId).clickElementOrPoint(workspaceId, target);
 }
 
 export function browserEngineType(
 	workspaceId: string,
 	opts: { selector?: string; text: string; clear?: boolean; submit?: boolean },
 ): Promise<void> {
-	return daemon.typeIntoElement(workspaceId, opts);
+	return engineFor(workspaceId).typeIntoElement(workspaceId, opts);
 }
 
 export function browserEngineHighlight(
@@ -1522,11 +1577,11 @@ export function browserEngineHighlight(
 	label?: string,
 	durationMs?: number,
 ): Promise<void> {
-	return daemon.highlight(workspaceId, selector, label, durationMs);
+	return engineFor(workspaceId).highlight(workspaceId, selector, label, durationMs);
 }
 
 export function browserEngineStorage(workspaceId: string): Promise<BrowserStorageSnapshot> {
-	return daemon.storage(workspaceId);
+	return engineFor(workspaceId).storage(workspaceId);
 }
 
 export function browserEngineConsoleLogs(
@@ -1534,11 +1589,11 @@ export function browserEngineConsoleLogs(
 	limit?: number,
 	level?: string,
 ): BrowserConsoleEntry[] {
-	return daemon.consoleLogs(workspaceId, limit, level);
+	return existingEngineFor(workspaceId).consoleLogs(workspaceId, limit, level);
 }
 
 export function browserEngineClearConsole(workspaceId: string): void {
-	daemon.clearConsole(workspaceId);
+	existingEngineFor(workspaceId).clearConsole(workspaceId);
 }
 
 export function browserEngineNetworkLogs(
@@ -1546,13 +1601,15 @@ export function browserEngineNetworkLogs(
 	limit?: number,
 	failedOnly?: boolean,
 ): BrowserNetworkEntry[] {
-	return daemon.networkLogs(workspaceId, limit, failedOnly);
+	return existingEngineFor(workspaceId).networkLogs(workspaceId, limit, failedOnly);
 }
 
 export function browserEngineClearNetwork(workspaceId: string): void {
-	daemon.clearNetwork(workspaceId);
+	existingEngineFor(workspaceId).clearNetwork(workspaceId);
 }
 
 export async function stopBrowserEngine(): Promise<void> {
-	await daemon.dispose();
+	await Promise.all([...remoteDaemons.values()].map((daemon) => daemon.dispose()));
+	remoteDaemons.clear();
+	await hostDaemon.dispose();
 }

@@ -98,6 +98,9 @@ class FakeEngine implements SandboxEngine {
 	}
 	async removeTcpBridge() {}
 	async removeTcpBridges() {}
+	async createBrowser() {}
+	async removeBrowser() {}
+	async removeBrowsers() {}
 	async spawn() {
 		const empty = () =>
 			new ReadableStream<Uint8Array>({ start: (controller) => controller.close() });

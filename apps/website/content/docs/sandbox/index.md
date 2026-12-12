@@ -16,7 +16,8 @@ La primera vez que uses un entorno, ThinkRail construye automáticamente estas i
 - `thinkrail/sandbox-base:3` — el contenedor del proyecto.
 - `thinkrail-sandbox-proxy:1` — el proxy de egreso con allowlist.
 - `thinkrail-sandbox-ingress:2` — el proxy de entrada para dev servers y el inspector.
-- `thinkrail-sandbox-tcp:1` — el puente loopback para adaptadores DAP que escuchan en TCP.
+- `thinkrail-sandbox-tcp:1` — el puente loopback para adaptadores DAP y el navegador.
+- `thinkrail-sandbox-browser:1` — Chromium headless aislado para el panel Navegador.
 
 La primera construcción necesita red para descargar la imagen base de Bun y los paquetes del sistema; después queda en caché. No hay que clonar el repositorio ni ejecutar `docker build` a mano.
 

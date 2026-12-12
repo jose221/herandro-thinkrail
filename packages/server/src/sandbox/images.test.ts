@@ -19,4 +19,7 @@ test("embedded sandbox images stay in step with the sandbox sources", () => {
 	const tcp = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-tcp:1"];
 	expect(tcp?.dockerfile).toBe(source("sandbox/tcp.Dockerfile"));
 	expect(tcp?.files["tcp.ts"]).toBe(source("sandbox/tcp.ts"));
+	const browser = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-browser:1"];
+	expect(browser?.dockerfile).toBe(source("sandbox/browser.Dockerfile"));
+	expect(browser?.files["browser-entry.sh"]).toBe(source("sandbox/browser-entry.sh"));
 });

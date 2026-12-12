@@ -12,9 +12,11 @@ depends-on: [module-contracts]
 The host-owned state and optional Chrome/Chromium CDP runtime behind the workspace **Browser**
 panel and its agent tools. The host remembers tabs and URLs so the person and the agent share one
 session, discovers local development listeners, reads a page as text for the agent, and when Chrome/
-Chromium is installed on the host runs a shared headless CDP daemon for real-time screencast streaming,
+Chromium is installed on the host runs a headless CDP daemon for real-time screencast streaming,
 DOM interaction, screenshots, console/network/CORS diagnostics, storage inspection, and element
-highlights. When Chrome/Chromium is unavailable, the panel falls back to the embedded iframe view.
+highlights. For a sandboxed workspace the same CDP client connects to Chromium in a sandbox sidecar
+through a loopback TCP bridge instead of a host process. When Chrome/Chromium is unavailable, the
+panel falls back to the embedded iframe view.
 
 ## Boundary
 
@@ -31,7 +33,7 @@ highlights. When Chrome/Chromium is unavailable, the panel falls back to the emb
   `selectBrowserTab`, `activeBrowserUrl`, `forgetBrowserSession`, `setBrowserPublisher`,
   `listDevServerPorts`, `fetchPageSnapshot`, `getBrowserPreferences`, `setBrowserPreferences`, and the
   CDP engine controls (`browserEngine*`, `startBrowserStream`, `stopBrowserStream`, `resizeBrowserEngine`,
-  `setBrowserRealtimePublishers`, `stopBrowserEngine`).
+  `setBrowserRealtimePublishers`, `setSandboxBrowserResolver`, `stopBrowserEngine`).
 - **Allowed deps:** `contracts`, Node `fs`/`crypto`, the subprocess runner, and native `WebSocket` / Chrome CDP.
 - **Forbidden:** exposing filesystem paths outside explicit workspace roots; persisting URLs across
   host restarts; polling dev-server ports; importing web or host modules.

@@ -50,6 +50,8 @@ jobs:
         run: bun run sandbox/ingress-smoke.ts
       - name: Run, Debug and Inspector
         run: bun run sandbox/run-debug-smoke.ts
+      - name: Sandbox browser
+        run: bun run sandbox/browser-smoke.ts
       - name: Git brokers
         run: bun run packages/server/src/sandbox/gitSmoke.ts
       - name: Extension workers

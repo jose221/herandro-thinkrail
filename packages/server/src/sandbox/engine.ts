@@ -88,6 +88,19 @@ export interface SandboxEngine {
 	}): Promise<number>;
 	removeTcpBridge(name: string): Promise<void>;
 	removeTcpBridges(environmentId: string): Promise<void>;
+	createBrowser(spec: {
+		name: string;
+		environmentId: string;
+		networkName: string;
+		image: string;
+		appName: string;
+		proxyName?: string;
+		memoryMb: number;
+		cpus: number;
+		pids: number;
+	}): Promise<void>;
+	removeBrowser(name: string): Promise<void>;
+	removeBrowsers(environmentId: string): Promise<void>;
 	usage(name: string, environmentId: string, workspaceIds: string[]): Promise<SandboxUsage>;
 	/** Bytes used by the environment's writable home volume. */
 	diskUsage(name: string): Promise<number>;
@@ -837,6 +850,8 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"thinkrail.sandbox=1",
 				"--label",
 				`thinkrail.environment=${spec.environmentId}`,
+				"--label",
+				"thinkrail.kind=tcp",
 				"--network",
 				"bridge",
 				"--publish",
@@ -878,6 +893,93 @@ export class DockerSandboxEngine implements SandboxEngine {
 		await command(["docker", "rm", "-f", name], 30_000);
 	}
 
+	async createBrowser(spec: {
+		name: string;
+		environmentId: string;
+		networkName: string;
+		image: string;
+		appName: string;
+		proxyName?: string;
+		memoryMb: number;
+		cpus: number;
+		pids: number;
+	}): Promise<void> {
+		await command(["docker", "rm", "-f", spec.name], 30_000);
+		const created = await command(
+			[
+				"docker",
+				"run",
+				"-d",
+				"--name",
+				spec.name,
+				"--label",
+				"thinkrail.sandbox=1",
+				"--label",
+				`thinkrail.environment=${spec.environmentId}`,
+				"--label",
+				"thinkrail.kind=browser",
+				"--network",
+				spec.networkName,
+				"--read-only",
+				"--cap-drop=ALL",
+				"--security-opt",
+				"no-new-privileges",
+				"--tmpfs",
+				"/tmp:rw,noexec,nosuid,size=1024m",
+				"--tmpfs",
+				"/dev/shm:rw,noexec,nosuid,size=256m",
+				"--tmpfs",
+				"/home/browser:rw,noexec,nosuid,size=256m",
+				"--pids-limit",
+				String(spec.pids),
+				"--memory",
+				`${spec.memoryMb}m`,
+				"--cpus",
+				String(spec.cpus),
+				"--env",
+				"HOME=/tmp",
+				...(spec.proxyName
+					? [
+							"--env",
+							`HTTP_PROXY=http://${spec.proxyName}:8080`,
+							"--env",
+							`HTTPS_PROXY=http://${spec.proxyName}:8080`,
+							"--env",
+							`NO_PROXY=${spec.appName},localhost,127.0.0.1`,
+						]
+					: []),
+				spec.image,
+				...(spec.proxyName
+					? [
+							`--proxy-server=http://${spec.proxyName}:8080`,
+							`--proxy-bypass-list=localhost;127.0.0.1;${spec.appName}`,
+						]
+					: []),
+				"about:blank",
+			],
+			60_000,
+		);
+		if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox browser.");
+	}
+
+	async removeBrowser(name: string): Promise<void> {
+		await command(["docker", "rm", "-f", name], 30_000);
+	}
+
+	async removeBrowsers(environmentId: string): Promise<void> {
+		const listed = await command([
+			"docker",
+			"ps",
+			"-aq",
+			"--filter",
+			`label=thinkrail.environment=${environmentId}`,
+			"--filter",
+			"label=thinkrail.kind=browser",
+		]);
+		const ids = listed.stdout.split("\n").filter(Boolean);
+		if (ids.length > 0) await command(["docker", "rm", "-f", ...ids], 30_000);
+	}
+
 	async removeTcpBridges(environmentId: string): Promise<void> {
 		const listed = await command([
 			"docker",
@@ -886,7 +988,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 			"--filter",
 			`label=thinkrail.environment=${environmentId}`,
 			"--filter",
-			"name=tr-sandbox-tcp-",
+			"label=thinkrail.kind=tcp",
 		]);
 		const ids = listed.stdout.split("\n").filter(Boolean);
 		if (ids.length > 0) await command(["docker", "rm", "-f", ...ids], 30_000);
