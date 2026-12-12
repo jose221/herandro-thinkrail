@@ -72,7 +72,7 @@ Ya está en `main`:
 - Skill `sandbox` incluida y skill `memory-monitor` actualizada.
 - Pruebas unitarias, suite completa y smokes reales de Docker (engine, MCP y Git).
 
-Pendiente antes de llamarlo completo: navegador/emulador aislados (hoy son bridges explícitos al host) y validación real en Windows/Linux. Los pushes SSH desde scripts no reenvían credenciales; los HTTPS usan las del host en el sidecar.
+Pendiente antes de llamarlo completo: navegador/emulador aislados (hoy son bridges explícitos al host) y validación real en Windows. Linux ya corre el workflow **Sandbox smoke** con Docker real (motor, red, ingress, Run/Debug, Git y workers de extensiones). Los pushes SSH desde scripts no reenvían credenciales; los HTTPS usan las del host en el sidecar.
 
 ---
 
