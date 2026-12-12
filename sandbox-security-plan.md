@@ -51,7 +51,7 @@ Ya está en `main`:
 - Motor Docker con contenedor endurecido, `.git` RO, límites de recursos y ciclo de vida.
 - Proxy de egreso con allowlist (HTTP/HTTPS CONNECT), bloqueo de IPs privadas y allowlist por defecto para npm, GitHub, PyPI, Go, crates.io y Google OAuth.
 - Shell del agente y **tools de archivos con path guard** dentro del sandbox; instalaciones `npm` verificadas dentro del contenedor.
-- **Run** & Debug ejecuta el target dentro del sandbox; el debugger DAP sigue bloqueado dentro.
+- **Run** & Debug ejecuta el target dentro; los adaptadores DAP stdio y el V8 Inspector de Node/Bun también corren dentro (Inspector por el ingress). PHP DBGp y adaptadores TCP fallan cerrado.
 - **Ingress proxy** por entorno: el navegador del host abre `http://p<puerto>.localhost:<ingress>` y llega al servicio del contenedor.
 - **Allowlist editable** en Ajustes → Sandbox → Red; los cambios se aplican al reiniciar el entorno.
 - Ajustes → Sandbox, botón de la barra superior, start/stop y polling de estado.
@@ -59,6 +59,8 @@ Ya está en `main`:
 - **Atribución por proceso** dentro del contenedor (`docker exec ps`) en la tarjeta del sandbox.
 - **MCP stdio dentro del sandbox** mediante una fábrica de transportes de pi; HTTP MCP queda como bridge del host y la UI lo marca.
 - **LSP dentro del sandbox** cuando el entorno está corriendo (`docker exec -i`), con fallback al índice si el servidor no existe en el contenedor.
+- **Imágenes autoconstruidas** en el primer uso (base, proxy egress e ingress), sin clonar el repo ni ejecutar `docker build`.
+- **Credenciales HTTPS para scripts**: el sidecar Git recibe del host las credenciales ya configuradas para los remotos, en un archivo de solo lectura que el contenedor del agente no ve; SSH no se reenvía.
 - **Mitades server de extensiones instaladas dentro** de un worker aislado: tools, comandos, hooks, sesiones, `workspaceFiles`, settings, UI, hooks interactivos/artefactos y factorías hijas.
 - **Limpieza de huérfanos** al arrancar y en el ciclo de inactividad; **cuota blanda de disco** medida sobre el volumen home y parada visible al excederla.
 - **Nuevo workspace en sandbox** desde el diálogo de creación, con el modo por defecto del proyecto.
@@ -474,7 +476,7 @@ flowchart LR
 | Tools de archivos | | ✅ | Deben validar rutas dentro del worktree |
 | Terminal PTY | | ✅ | `podman exec` o agente PTY interno |
 | LSP | | ✅ | Toolchains en la imagen |
-| Debugger/DAP | | ✅ | Dentro; puertos publicados |
+| Debugger/DAP | | ✅ | Dentro; Inspector por ingress, TCP/DBGp cerrado |
 | MCP servers | | ✅ | Por defecto; bridges clasificados |
 | Extensiones (server half) | | ✅ | Host services por RPC explícito |
 | Navegador | ✅ | ❌ MVP | Bridge; fase 2 sandboxed |
@@ -1317,8 +1319,8 @@ Esto da al usuario lo que pide: **ver arriba qué proyecto corre, en qué puerto
 ### Fase 3 — Terminal, LSP, debugger, MCP y extensiones (3–4 semanas)
 
 - [ ] PTY dentro del contenedor; streaming al panel Terminal.
-- [ ] LSP dentro; detección de toolchains; puertos internos.
-- [ ] Debugger/DAP dentro; `run`/`debug` del workspace.
+- [x] LSP dentro; detección de toolchains; puertos internos.
+- [x] Debugger/DAP dentro; `run`/`debug` del workspace.
 - [ ] `debug_run` / `debug_start` enrutan al runtime correcto (host o sandbox) y publican estado en la barra superior.
 - [ ] MCP servers dentro; clasificación host-bridge.
 - [ ] Extensiones server dentro; RPC mínimo para host services.
