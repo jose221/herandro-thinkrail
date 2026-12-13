@@ -102,7 +102,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 | `android` | one optional host-local Android emulator, bounded controls and five-minute idle stop | [android/SPEC.md](src/android/SPEC.md) |
 | `acp` | explicitly configured ACP child processes, workspace chats, and durable ACP transcripts | [acp/SPEC.md](src/acp/SPEC.md) |
 | `extensions` | the server registry of ThinkRail extensions — built in (`@thinkrail/ext-*/server`) and installed at runtime (`installed/`: `extensions.json`, install root, descriptor loader, web-half assets): the runtime list, inline flattening, owner-scoped skill resolution | [extensions/SPEC.md](src/extensions/SPEC.md) |
-| `extension-catalog` | the community extension catalog (`catalog.json`) fetched, validated and cached for in-app Browse (`extensions.browse`) | [extension-catalog/SPEC.md](src/extension-catalog/SPEC.md) |
+| `extension-catalog` | the community extension catalog (`catalog.json`) fetched, validated and cached for the in-app Discover tab (`extensions.browse`) | [extension-catalog/SPEC.md](src/extension-catalog/SPEC.md) |
 | `auth` | provider status/login plus native JetBrains Central lifecycle and quota orchestration | [auth/SPEC.md](src/auth/SPEC.md) |
 | `assist` | ad-hoc one-shot tasks (plan summaries, PR descriptions) on a cheap model, best-effort | [assist/SPEC.md](src/assist/SPEC.md) |
 | `analytics` | always-on basic events + sanitized error reports, and preference-controlled optional insights → PostHog sink (privacy contract in its spec) | [analytics/SPEC.md](src/analytics/SPEC.md) |
