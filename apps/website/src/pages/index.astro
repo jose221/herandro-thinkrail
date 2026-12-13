@@ -200,6 +200,82 @@ const heroDownload = heroDownloadTarget(undefined, undefined);
 					</p>
 				</section>
 
+				<!-- ── features/ssh-broker.md ── -->
+				<section class="file-section" id="ssh-broker" data-file="features/ssh-broker.md">
+					<p class="file-comment">&lt;!-- FEATURES / ssh-broker --&gt;</p>
+					<h2>Credential-free SSH &amp; loopback tunnels</h2>
+					<p class="section-lead">
+						Let the AI inspect logs, restart containers, or open local port-forwarding bridges on your
+						VPS without ever mounting <code>~/.ssh</code> or exposing passwords inside the sandbox.
+					</p>
+
+					<div class="ssh-arch">
+						<div class="ssh-arch-flow">
+							<div class="ssh-arch-layer">
+								<span class="ssh-arch-tier">01</span>
+								<div class="ssh-arch-layer-body">
+									<h3 class="ssh-arch-layer-title">Web Panel (<code>apps/web · SshPane</code>)</h3>
+									<p class="ssh-arch-layer-desc">Manage hosts, write-only secrets, loopback bridges, console &amp; audit over WebSocket <code>v155</code> (<code>ssh.*</code>), plus interactive <code>ctx.ui.confirm</code> approval prompts.</p>
+								</div>
+								<span class="ssh-arch-tech">SshPane + Confirm</span>
+							</div>
+							<div class="ssh-arch-connector">WS v155 · alias + redacted output only</div>
+							<div class="ssh-arch-layer">
+								<span class="ssh-arch-tier">02</span>
+								<div class="ssh-arch-layer-body">
+									<h3 class="ssh-arch-layer-title">Pi Agent (<code>packages/server/src/agent</code>)</h3>
+									<p class="ssh-arch-layer-desc">Calls <code>ssh_list_hosts</code>, <code>ssh_exec</code>, and <code>ssh_tunnel_*</code> guided by the bundled <code>ssh</code> skill. Sees only host aliases — never IPs, passwords, or private keys.</p>
+								</div>
+								<span class="ssh-arch-tech">ssh_* tools + SKILL.md</span>
+							</div>
+							<div class="ssh-arch-connector">policy gate (readonly · ask · auto)</div>
+							<div class="ssh-arch-layer">
+								<span class="ssh-arch-tier">03</span>
+								<div class="ssh-arch-layer-body">
+									<h3 class="ssh-arch-layer-title">Host Broker (<code>packages/server/src/ssh</code>)</h3>
+									<p class="ssh-arch-layer-desc">Enforces read-only allow-lists (no <code>;</code>, <code>&amp;&amp;</code>, <code>&gt;</code>, <code>$()</code>, <code>..</code>), injects secrets via private <code>SSH_ASKPASS</code> (<code>ForwardAgent=no</code>), redacts tokens, logs to <code>audit.jsonl</code>, and supervises <code>127.0.0.1</code> tunnels.</p>
+								</div>
+								<span class="ssh-arch-tech">Policy · Redact · Audit</span>
+							</div>
+							<div class="ssh-arch-connector">keychain stdin + pinned SHA256 fingerprint</div>
+							<div class="ssh-arch-layer">
+								<span class="ssh-arch-tier">04</span>
+								<div class="ssh-arch-layer-body">
+									<h3 class="ssh-arch-layer-title">OS Keychain &amp; Remote VPS</h3>
+									<p class="ssh-arch-layer-desc">Secrets stay in macOS Keychain (<code>security -i</code>) or Linux <code>secret-tool</code>, host keys pin in <code>known_hosts</code> on first connect, and local apps connect to <code>127.0.0.1:port</code> or <code>SOCKS5</code>.</p>
+								</div>
+								<span class="ssh-arch-tech">Keychain + 127.0.0.1</span>
+							</div>
+						</div>
+
+						<div class="ssh-arch-split">
+							<div class="ssh-arch-box">
+								<div class="ssh-arch-box-head">
+									<h4 class="ssh-arch-box-title">What the AI sees</h4>
+									<span class="ssh-arch-pill ssh-arch-pill--safe">Zero credentials</span>
+								</div>
+								<pre class="ssh-arch-pre">ssh_exec(&#123; alias: "vps", command: "docker ps" &#125;)
+// stdout:
+// API_TOKEN=[REDACTED]
+// postgres://app:[REDACTED]@db:5432/prod</pre>
+							</div>
+							<div class="ssh-arch-box">
+								<div class="ssh-arch-box-head">
+									<h4 class="ssh-arch-box-title">What never leaves the host</h4>
+									<span class="ssh-arch-pill ssh-arch-pill--isolated">OS Keychain + Loopback</span>
+								</div>
+								<div class="ssh-arch-chips">
+									<span class="ssh-arch-chip">Keychain: thinkrail-ssh</span>
+									<span class="ssh-arch-chip">SSH_ASKPASS (TR_SSH_SECRET)</span>
+									<span class="ssh-arch-chip">known_hosts SHA256 pin</span>
+									<span class="ssh-arch-chip">127.0.0.1:5434 → 127.0.0.1:5432</span>
+									<span class="ssh-arch-chip">SOCKS5 127.0.0.1:1080</span>
+								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+
 				<!-- ── features/debug-android.md ── -->
 				<section class="file-section" id="debug-android" data-file="features/debug-android.md">
 					<p class="file-comment">&lt;!-- FEATURES / debug-android-browser --&gt;</p>
