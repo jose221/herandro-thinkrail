@@ -44,6 +44,7 @@ import {
 	RiResetLeftLine,
 	RiSearchEyeLine,
 	RiSendPlaneLine,
+	RiServerLine,
 	RiSettings3Line,
 	RiShapesLine,
 	RiSmartphoneLine,
@@ -88,6 +89,7 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	debug: "workbench.tool.debug",
 	context: "workbench.tool.context",
 	sandboxTerminal: "workbench.tool.sandboxTerminal",
+	ssh: "workbench.tool.ssh",
 };
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
@@ -104,6 +106,7 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	debug: RiBugLine,
 	context: RiDonutChartLine,
 	sandboxTerminal: RiTerminalWindowLine,
+	ssh: RiServerLine,
 };
 
 export interface PaletteCatalogDeps {

@@ -1838,7 +1838,8 @@ export type LayoutToolId =
 	| "debug"
 	| "artifacts"
 	| "context"
-	| "sandboxTerminal";
+	| "sandboxTerminal"
+	| "ssh";
 
 export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"projects",
@@ -1855,6 +1856,7 @@ export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"artifacts",
 	"context",
 	"sandboxTerminal",
+	"ssh",
 ];
 
 export type AndroidEmulatorState = "stopped" | "starting" | "running" | "stopping";
@@ -3591,6 +3593,128 @@ export interface CaptureFrame {
 	width: number;
 	height: number;
 }
+
+export type SshAuthMethod = "password" | "key" | "agent";
+
+/** Who may run what on a host. `readonly` accepts only allow-listed read commands; `ask` confirms each command with the person; `auto` runs without asking. */
+export type SshPolicy = "readonly" | "ask" | "auto";
+
+export type SshTunnelState = "stopped" | "starting" | "running" | "reconnecting" | "error";
+
+export interface SshForward {
+	id: string;
+	/** Port opened on this machine (always bound to 127.0.0.1). */
+	localPort: number;
+	/** Host reached from the server, usually 127.0.0.1. */
+	remoteHost: string;
+	remotePort: number;
+	label?: string;
+}
+
+export interface SshHost {
+	id: string;
+	/** Short name the agent uses. Never a credential. */
+	alias: string;
+	host: string;
+	port: number;
+	username: string;
+	auth: SshAuthMethod;
+	/** Private key path for `key` auth (the key itself is never read by the agent). */
+	identityFile?: string;
+	/** A password or key passphrase is stored in the OS keychain. The value is never sent to the UI or the agent. */
+	hasSecret: boolean;
+	policy: SshPolicy;
+	/** Extra command prefixes the `readonly` policy accepts, on top of the built-in safe set. */
+	allowedCommands: string[];
+	/** Lets the agent open and close this host's tunnels. */
+	allowAgentTunnels: boolean;
+	forwards: SshForward[];
+	/** Dynamic SOCKS5 proxy port on 127.0.0.1. */
+	socksPort?: number;
+	autoReconnect: boolean;
+	checkIntervalSec: number;
+	/** SHA256 fingerprint pinned on first successful connection. */
+	hostKeyFingerprint?: string;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface SshHostInput {
+	id?: string;
+	alias: string;
+	host: string;
+	port?: number;
+	username: string;
+	auth: SshAuthMethod;
+	identityFile?: string;
+	policy?: SshPolicy;
+	allowedCommands?: string[];
+	allowAgentTunnels?: boolean;
+	forwards?: Array<Omit<SshForward, "id"> & { id?: string }>;
+	socksPort?: number | null;
+	autoReconnect?: boolean;
+	checkIntervalSec?: number;
+	/** Write-only. Empty string clears the stored secret; omit to keep it. */
+	secret?: string;
+}
+
+export interface SshTunnelStatus {
+	hostId: string;
+	alias: string;
+	state: SshTunnelState;
+	since?: number;
+	attempts: number;
+	lastError?: string;
+	forwards: SshForward[];
+	socksPort?: number;
+}
+
+export interface SshExecResult {
+	hostId: string;
+	alias: string;
+	command: string;
+	exitCode: number | null;
+	stdout: string;
+	stderr: string;
+	truncated: boolean;
+	timedOut: boolean;
+	redactions: number;
+	durationMs: number;
+}
+
+export interface SshTestResult {
+	ok: boolean;
+	durationMs: number;
+	error?: string;
+	hostKeyFingerprint?: string;
+	remoteInfo?: string;
+}
+
+export interface SshAuditEntry {
+	id: string;
+	at: number;
+	hostId: string;
+	alias: string;
+	action: "exec" | "tunnel.start" | "tunnel.stop" | "test";
+	detail: string;
+	source: "user" | "agent";
+	outcome: "ok" | "denied" | "declined" | "error";
+	exitCode?: number | null;
+	durationMs?: number;
+}
+
+export const SSH_LIMITS = {
+	alias: 48,
+	host: 253,
+	username: 64,
+	commandChars: 8_192,
+	secretChars: 4_096,
+	outputChars: 64 * 1024,
+	timeoutMs: 120_000,
+	defaultTimeoutMs: 30_000,
+	maxForwards: 32,
+	auditEntries: 500,
+} as const;
 
 export type HttpBodyType = "none" | "json" | "text" | "urlencoded";
 

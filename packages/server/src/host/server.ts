@@ -217,6 +217,7 @@ import {
 	stopEngine,
 	stopSpeechInstall,
 } from "../speech";
+import { stopAllTunnels } from "../ssh";
 import { setSandboxUsageProvider } from "../system";
 import {
 	clearTerminalClient,
@@ -1571,6 +1572,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		void acpSessions?.closeAll();
 		void stopAndroidEmulatorManager().catch(() => {});
 		void stopBrowserEngine().catch(() => {});
+		void stopAllTunnels().catch(() => {});
 		for (const timer of reapTimers.values()) clearTimeout(timer);
 		reapTimers.clear();
 		sockets.clear();
@@ -1599,6 +1601,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				acpSessions?.closeAll(),
 				stopAndroidEmulatorManager(),
 				stopBrowserEngine(),
+				stopAllTunnels(),
 				stopWorkspaceCreations(),
 			]);
 			await turnTracker.drain();

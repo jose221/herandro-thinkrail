@@ -4,6 +4,7 @@ import { browserToolsExtension } from "./browserTools";
 import { gitControlToolsExtension } from "./gitControlTools";
 import { httpRequestToolsExtension } from "./httpRequestTools";
 import { memoryToolsExtension } from "./memoryTools";
+import { sshToolsExtension } from "./sshTools";
 
 function namesOf(extension: (pi: ExtensionAPI) => void): string[] {
 	const names: string[] = [];
@@ -71,5 +72,15 @@ test("git tools cover inspection and explicit commit actions", () => {
 		"git_control_create_branch",
 		"git_control_switch_branch",
 		"git_control_show_commit",
+	]);
+});
+
+test("ssh tools expose credential-free host exec and tunnel controls", () => {
+	expect(namesOf(sshToolsExtension)).toEqual([
+		"ssh_list_hosts",
+		"ssh_exec",
+		"ssh_tunnel_status",
+		"ssh_tunnel_start",
+		"ssh_tunnel_stop",
 	]);
 });

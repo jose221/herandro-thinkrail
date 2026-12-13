@@ -92,6 +92,7 @@ export const LAYOUT_TOOLS: readonly LayoutToolId[] = [
 	"debug",
 	"context",
 	"sandboxTerminal",
+	"ssh",
 ];
 
 export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
@@ -109,6 +110,7 @@ export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
 	debug: "right",
 	context: "right",
 	sandboxTerminal: "right",
+	ssh: "right",
 };
 
 const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
@@ -126,6 +128,7 @@ const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
 	debug: "Debug",
 	context: "Context",
 	sandboxTerminal: "Sandbox Terminal",
+	ssh: "SSH & Tunnels",
 };
 
 const LAYOUT_TOOL_NAME_KEYS = {
@@ -143,6 +146,7 @@ const LAYOUT_TOOL_NAME_KEYS = {
 	debug: "workbench.tool.debug",
 	context: "workbench.tool.context",
 	sandboxTerminal: "workbench.tool.sandboxTerminal",
+	ssh: "workbench.tool.ssh",
 } as const satisfies Record<LayoutToolId, MessageKey>;
 
 export type ChatFirstPrompts = Readonly<Record<string, string>>;

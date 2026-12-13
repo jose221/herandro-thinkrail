@@ -71,6 +71,7 @@ import {
 	candidateCompatibilitySkillRoots,
 	discoverCompatibilitySkillSources,
 } from "./skillSources";
+import { sshToolsExtension } from "./sshTools";
 import { setTitleExtension } from "./titleTool";
 import { workspaceToolsExtension } from "./workspaceTools";
 
@@ -615,6 +616,7 @@ export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	httpRequestToolsExtension,
 	memoryToolsExtension,
 	gitControlToolsExtension,
+	sshToolsExtension,
 	thinkrailToolsExtension,
 	setTitleExtension,
 	continueInWorkspaceExtension,

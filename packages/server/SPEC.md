@@ -100,6 +100,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 | `agent` | in-process pi sessions + current/retained runtime generations + one-shot completions | [agent/SPEC.md](src/agent/SPEC.md) |
 | `images` | image bytes off the WebSocket: `ImageContent` → `WireImage` reference projection, the bounded reference cache, and `GET /images/…` | [images/SPEC.md](src/images/SPEC.md) |
 | `android` | one optional host-local Android emulator, bounded controls and five-minute idle stop | [android/SPEC.md](src/android/SPEC.md) |
+| `ssh` | host-side SSH broker, keychain secret isolation, policy-gated exec, and local tunnels | [ssh/SPEC.md](src/ssh/SPEC.md) |
 | `acp` | explicitly configured ACP child processes, workspace chats, and durable ACP transcripts | [acp/SPEC.md](src/acp/SPEC.md) |
 | `extensions` | the server registry of ThinkRail extensions — built in (`@thinkrail/ext-*/server`) and installed at runtime (`installed/`: `extensions.json`, install root, descriptor loader, web-half assets): the runtime list, inline flattening, owner-scoped skill resolution | [extensions/SPEC.md](src/extensions/SPEC.md) |
 | `extension-catalog` | the community extension catalog (`catalog.json`) fetched, validated and cached for the in-app Discover tab (`extensions.browse`) | [extension-catalog/SPEC.md](src/extension-catalog/SPEC.md) |
@@ -124,7 +125,7 @@ the host from env via `bootHost` for dev/e2e.
 
 - `host` → `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `sandbox`, `dialog`, `editors`, `agent`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `speech`, `history`, `search`, `templates`, `authoring`, `analytics`, `feedback`, `artifacts`, `extension-catalog`, `trash` (a chat's folder), `log`, `persistence` (`dataDir`, for the crash report), `images` (the `/images` route, its source seam, and forgetting a deleted chat)
 - `search` → `contracts`, `git` (`gitAsyncStream` for `ls-files` and `grep`), `log`; `history`, `spec` and `todos` for types only — `host/search.ts` injects every reader (projects, workspace records, the history index's `sessions()`, spec snapshots, stored plans, the file check `fs.readableFileSize` and the text check `fs.classifyBytes`), the Default provisioning (`workspaces.listWorkspaces`) and the root watch (`watch.ensureWatch`, prewarm); it opens no file itself but the bounded text search's direct read of a chat folder's walked files (`git grep` reads a repository's) — files and specs preview client-side over `fs.readFile`
-- `host` → `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `sandbox`, `android`, `dialog`, `editors`, `agent`, `acp`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `history`, `templates`, `analytics`, `feedback`, `log`, `persistence` (`dataDir`, for the crash report)
+- `host` → `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `sandbox`, `android`, `ssh`, `dialog`, `editors`, `agent`, `acp`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `history`, `templates`, `analytics`, `feedback`, `log`, `persistence` (`dataDir`, for the crash report)
 - `workspaces` → `projects`, `git`, `persistence`
 - `sandbox` → `contracts`, `persistence` (`dataDir` only); the caller injects the target and engine, so it never reads projects or workspaces
 - `branch-review` → `git`, `subprocess`, `github` (`ghSetupProblem` — the named reason a pull-request listing failed)
@@ -156,7 +157,7 @@ the host from env via `bootHost` for dev/e2e.
 - `assist` → `agent` (the one-shot completion primitive)
 - `acp` → `persistence`, `log`, and the official ACP SDK; workspace cwd and validated user ACP command are injected by `host`, so it has no sibling registry dependency
 - `auth` → `agent` (the current runtime/auth facade plus candidate prepare/activate; one-way, `agent` never imports `auth`)
-- `agent` → `android` (explicit Pi tools for the host-local emulator), `log`, `persistence` (`dataDir` for delegation plus session lifecycle/receipt load-save operations),
+- `agent` → `android` (explicit Pi tools for the host-local emulator), `ssh` (explicit Pi tools for credential-free SSH exec and tunnels), `log`, `persistence` (`dataDir` for delegation plus session lifecycle/receipt load-save operations),
   `trash` (a chat delete's recoverable transcript move), `resourceHistory` (records its owners' lifecycle and reads
   what they no longer hold), `extensions` (the registry's flattened parent and
   child inline extensions plus, in unbundled dev, its skill roots; the install-time kind rule and the
@@ -166,6 +167,7 @@ the host from env via `bootHost` for dev/e2e.
   guard) — otherwise the pi runtime alone; auth
   passes desired opaque Central paths through its public generation seam
 - `android` → `subprocess`, `contracts`
+- `ssh` → `subprocess`, `persistence`, `contracts`
 - `extensions` → `@thinkrail/ext-*/server` + `@thinkrail/extension-api/server` (external), `log`; its
   `installed/` sub-module also → `@thinkrail/extension-api/installed` (the manifest reader), `@earendil-works/pi-coding-agent` values (installer, public loader) and
   `typebox` (external); the data dir arrives as a parameter from `host`, so there is no `persistence`

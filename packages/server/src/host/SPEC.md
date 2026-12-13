@@ -405,6 +405,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `browser.changed`. Requests, page reads, history and diffs are explicitly bounded. The system module
   refuses to terminate the host or an unattributed system process. The v107 gate rejects older clients
   before parameter validation.
+  At protocol v155, `ssh.*` (`ssh.host.list`, `ssh.host.save`, `ssh.host.delete`, `ssh.host.test`,
+  `ssh.exec`, `ssh.tunnel.status`, `ssh.tunnel.start`, `ssh.tunnel.stop`, `ssh.audit`,
+  `ssh.audit.clear`) delegate to `ssh`, which isolates credentials in the OS keychain and stops all
+  active tunnels via `stopAllTunnels()` on host shutdown.
   Existing review chats and plan-review
   subagents keep their own policies — and
   the **Skills-manager set**: `skill.list` / `skills.state` / `project.skills` build

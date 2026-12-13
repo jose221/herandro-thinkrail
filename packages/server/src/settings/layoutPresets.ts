@@ -21,6 +21,7 @@ const TOOL_IDS = new Set<LayoutToolId>([
 	"git",
 	"debug",
 	"context",
+	"ssh",
 ]);
 
 function record(value: unknown): Record<string, unknown> | null {

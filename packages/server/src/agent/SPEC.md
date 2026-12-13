@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: agent — in-process pi sessions
 parent: module-server
-depends-on: [module-contracts, module-pi-delegation, module-pi-subagents, module-pi-background-commands, submodule-server-android]
+depends-on: [module-contracts, module-pi-delegation, module-pi-subagents, module-pi-background-commands, submodule-server-android, submodule-server-ssh]
 references: [module-spec-graph, central-integration, submodule-server-extensions, submodule-server-agent-packages]
 tags: [pi]
 ---
@@ -17,7 +17,7 @@ runtime generation they were created with), Pi resource/skill loading (including
 cross-agent skill discovery + a pre-session skill catalog), the **extension-UI bridge** that turns pi's
 in-process `uiContext` dialog calls into WS frames, the **`ask_user_question`** answer mailbox and
 answer-injection path behind the ask-user-question extension, explicit Android emulator tools backed by
-the host-local Android service, workspace tools (browser tabs/page reads, HTTP requests, system memory,
+the host-local Android service, SSH broker tools (`ssh_*`, backed by `ssh` with host-alias isolation and per-host policies), workspace tools (browser tabs/page reads, HTTP requests, system memory,
 Git control), and the **restart repair** that keeps re-opened transcripts provider-valid.
 
 ACP chats are a separate host feature ([[submodule-server-acp]]); this module never creates, observes, or

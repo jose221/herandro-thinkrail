@@ -365,6 +365,18 @@ import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "..
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
 import { cancelSpeechInstall, installSpeech, removeSpeech } from "../speech";
 import {
+	clearSshAudit,
+	deleteSshHost,
+	execOnHost,
+	listSshAudit,
+	listSshHosts,
+	listTunnelStatus,
+	saveSshHost,
+	startTunnel,
+	stopTunnel,
+	testHost,
+} from "../ssh";
+import {
 	analyzeMemory,
 	captureMemoryCheckpoint,
 	killMonitoredProcess,
@@ -2197,6 +2209,29 @@ const handlers: WsHandlers = {
 	"http.request.saved.delete": (params) => {
 		getWorkspace(params.workspaceId);
 		deleteSavedHttpRequest(params.workspaceId, params.id);
+		return { ok: true } as const;
+	},
+	"ssh.host.list": () => listSshHosts(),
+	"ssh.host.save": ({ host }) => saveSshHost(host),
+	"ssh.host.delete": async ({ id }) => {
+		await stopTunnel(id, "user").catch(() => {});
+		await deleteSshHost(id);
+		return { ok: true } as const;
+	},
+	"ssh.host.test": ({ id }) => testHost(id),
+	"ssh.exec": ({ id, command, timeoutMs }) =>
+		execOnHost({
+			host: id,
+			command,
+			source: "user",
+			...(timeoutMs !== undefined ? { timeoutMs } : {}),
+		}),
+	"ssh.tunnel.status": () => listTunnelStatus(),
+	"ssh.tunnel.start": ({ id }) => startTunnel(id, "user"),
+	"ssh.tunnel.stop": ({ id }) => stopTunnel(id, "user"),
+	"ssh.audit": ({ limit }) => listSshAudit(limit),
+	"ssh.audit.clear": () => {
+		clearSshAudit();
 		return { ok: true } as const;
 	},
 	"system.resources": (params) => {

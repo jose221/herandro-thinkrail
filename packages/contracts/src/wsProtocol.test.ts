@@ -124,6 +124,7 @@ import {
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
+	SSH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
@@ -1096,7 +1097,9 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(SANDBOX_PROTOCOL_VERSION).toBe(153);
 	expect(SANDBOX_TERMINAL_PROTOCOL_VERSION).toBe(154);
 	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
-	expect(PROTOCOL_VERSION).toBe(154);
+	expect(PROTOCOL_VERSION).toBe(155);
+	expect(SSH_PROTOCOL_VERSION).toBe(155);
+	expect(WS_METHODS.sshExec).toBe("ssh.exec");
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");
 	expect(WS_METHODS.sandboxStart).toBe("sandbox.start");
 	expect(WS_METHODS.sandboxStop).toBe("sandbox.stop");

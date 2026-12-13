@@ -27,6 +27,8 @@ import {
 	RiListCheck3,
 	RiSendPlaneFill,
 	RiSendPlaneLine,
+	RiServerFill,
+	RiServerLine,
 	RiShapesFill,
 	RiShapesLine,
 	RiShieldCheckLine,
@@ -112,6 +114,8 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 							<RiShieldCheckLine className="absolute -right-2 -bottom-2 size-8 text-feedback-success" />
 						</span>
 					);
+				case "ssh":
+					return active ? <RiServerFill className={cls} /> : <RiServerLine className={cls} />;
 				default:
 					return active ? <RiLayout2Fill className={cls} /> : <RiLayout2Line className={cls} />;
 			}

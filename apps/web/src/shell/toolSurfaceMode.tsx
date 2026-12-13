@@ -17,10 +17,18 @@ import { BrowserPane } from "../panels/BrowserPane";
 import { GitPane } from "../panels/GitPane";
 import { MemoryPane } from "../panels/MemoryPane";
 import { RequestsPane } from "../panels/RequestsPane";
+import { SshPane } from "../panels/SshPane";
 import { useAppStore } from "../store";
 import type { LayoutToolId } from "./layout";
 
-export type WindowableToolId = "browser" | "emulator" | "memory" | "requests" | "artifacts" | "git";
+export type WindowableToolId =
+	| "browser"
+	| "emulator"
+	| "memory"
+	| "requests"
+	| "artifacts"
+	| "git"
+	| "ssh";
 
 const WINDOWABLE_TOOLS = new Set<LayoutToolId>([
 	"browser",
@@ -29,6 +37,7 @@ const WINDOWABLE_TOOLS = new Set<LayoutToolId>([
 	"requests",
 	"artifacts",
 	"git",
+	"ssh",
 ]);
 
 const TOOL_TITLE_KEYS: Record<WindowableToolId, MessageKey> = {
@@ -38,6 +47,7 @@ const TOOL_TITLE_KEYS: Record<WindowableToolId, MessageKey> = {
 	requests: "workbench.tool.requests",
 	artifacts: "workbench.tool.artifacts",
 	git: "workbench.tool.git",
+	ssh: "workbench.tool.ssh",
 };
 
 const DETACHED_CHANNEL = "thinkrail-detached-tools";
@@ -309,6 +319,8 @@ function DetachedToolBody({ tool, workspaceId }: { tool: WindowableToolId; works
 			return <ArtifactsPanel workspaceId={workspaceId} failed={false} onRetry={() => {}} />;
 		case "git":
 			return <GitPane workspaceId={workspaceId} />;
+		case "ssh":
+			return <SshPane workspaceId={workspaceId} />;
 	}
 }
 

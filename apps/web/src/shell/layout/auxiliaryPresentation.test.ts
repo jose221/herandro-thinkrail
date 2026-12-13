@@ -133,6 +133,7 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 				"debug",
 				"context",
 				"sandboxTerminal",
+				"ssh",
 			],
 		],
 	]);
@@ -155,6 +156,7 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 			"requests",
 			"sandboxTerminal",
 			"specs",
+			"ssh",
 		],
 	);
 	expect(unplaced.every(isUnplacedRailEntry)).toBe(true);

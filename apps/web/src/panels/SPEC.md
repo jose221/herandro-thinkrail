@@ -58,7 +58,11 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
 - **`MemoryPane`** samples `system.resources` only while visible, keeps a local 120-point chart, and
   persists checkpoints/analysis host-side. Running sandbox environments appear as cgroup cards, their
   in-container process rows, and a third chart line once the host reports protocol v152. Termination is
-  confirmed and never targets the host.
+  termination is confirmed and never targets the host.
+- **`SshPane`** gates on `SSH_PROTOCOL_VERSION` (v155) and exposes host management, loopback-bound
+  port-forwarding bridges / SOCKS5 proxies, a user command console, and an audit log over `ssh.*`
+  methods. Passwords and passphrases are write-only inputs stored in the host's OS keychain; reads
+  expose only `hasSecret`, never credentials.
 - **`GitPane`** uses `git.control.status/branches/log/diff/stage/unstage/commit/fetch/pull/push` and
   branch switching in a list/detail layout: history or changes on one side, and the selected commit
   (metadata, per-file switcher, and the selected file's colored patch) or the selected change's colored

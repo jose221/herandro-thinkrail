@@ -149,6 +149,12 @@ import type {
 	SessionStateRecord,
 	SettledRemovalResult,
 	SpecGraphSnapshot,
+	SshAuditEntry,
+	SshExecResult,
+	SshHost,
+	SshHostInput,
+	SshTestResult,
+	SshTunnelStatus,
 	SubagentCatalogEntry,
 	SubagentCompletionDetails,
 	SubagentOverride,
@@ -262,7 +268,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 154;
+export const PROTOCOL_VERSION = 155;
+export const SSH_PROTOCOL_VERSION = 155;
 export const SANDBOX_METRICS_PROTOCOL_VERSION = 152;
 export const SANDBOX_PROTOCOL_VERSION = 153;
 export const SANDBOX_TERMINAL_PROTOCOL_VERSION = 154;
@@ -893,6 +900,16 @@ export const WS_METHODS = {
 	httpRequestSavedList: "http.request.saved.list",
 	httpRequestSavedSave: "http.request.saved.save",
 	httpRequestSavedDelete: "http.request.saved.delete",
+	sshHostList: "ssh.host.list",
+	sshHostSave: "ssh.host.save",
+	sshHostDelete: "ssh.host.delete",
+	sshHostTest: "ssh.host.test",
+	sshExec: "ssh.exec",
+	sshTunnelStatus: "ssh.tunnel.status",
+	sshTunnelStart: "ssh.tunnel.start",
+	sshTunnelStop: "ssh.tunnel.stop",
+	sshAudit: "ssh.audit",
+	sshAuditClear: "ssh.audit.clear",
 	systemResources: "system.resources",
 	systemResourcesCheckpoint: "system.resources.checkpoint",
 	systemResourcesCheckpoints: "system.resources.checkpoints",
@@ -2425,6 +2442,19 @@ export interface WsMethodMap {
 		params: { workspaceId: string; id: string };
 		result: Ack;
 	};
+	"ssh.host.list": { params: Record<string, never>; result: SshHost[] };
+	"ssh.host.save": { params: { host: SshHostInput }; result: SshHost };
+	"ssh.host.delete": { params: { id: string }; result: Ack };
+	"ssh.host.test": { params: { id: string }; result: SshTestResult };
+	"ssh.exec": {
+		params: { id: string; command: string; timeoutMs?: number };
+		result: SshExecResult;
+	};
+	"ssh.tunnel.status": { params: Record<string, never>; result: SshTunnelStatus[] };
+	"ssh.tunnel.start": { params: { id: string }; result: SshTunnelStatus };
+	"ssh.tunnel.stop": { params: { id: string }; result: SshTunnelStatus };
+	"ssh.audit": { params: { limit?: number }; result: SshAuditEntry[] };
+	"ssh.audit.clear": { params: Record<string, never>; result: Ack };
 	"system.resources": {
 		params: { workspaceId?: string };
 		result: SystemResourceSnapshot;

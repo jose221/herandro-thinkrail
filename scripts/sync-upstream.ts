@@ -15,10 +15,12 @@ const FORK_PRESERVED_PATHS = [
 	"packages/server/src/debug/",
 	"packages/server/src/android/",
 	"packages/server/src/browser/",
+	"packages/server/src/ssh/",
 	"apps/web/src/panels/DebugPane.tsx",
 	"apps/web/src/panels/RunDebugBar.tsx",
 	"apps/web/src/panels/AndroidEmulatorPane.tsx",
 	"apps/web/src/panels/BrowserPane.tsx",
+	"apps/web/src/panels/SshPane.tsx",
 ];
 
 function run(
