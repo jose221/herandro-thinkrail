@@ -24,15 +24,15 @@
 		"Orbitron Variable", "Orbitron", "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont,
 		"Segoe UI", sans-serif;
 
-	/* dark (the app's default) */
-	--chrome: #171719;
-	--container-workspace-bg: #09090b;
-	--container-header-bg: #18181b;
-	--elevated: #2b2d30;
-	--hover: #393b40;
-	--input: #272830;
-	--border: #2b2d30;
-	--border2: #43454a;
+	/* dark (minimalist carbon) */
+	--chrome: #111317;
+	--container-workspace-bg: #0b0c0e;
+	--container-header-bg: #13161b;
+	--elevated: #1c2028;
+	--hover: #272c36;
+	--input: #191d24;
+	--border: #232730;
+	--border2: #353c48;
 	--text: #dfe1e5;
 	--muted: #a8adb5;
 	--hint: #71757c;
@@ -828,8 +828,14 @@ a.tree-row:hover {
 /* ── Hero (README.md) ───────────────────────────────────────────────────── */
 
 .hero {
+	position: relative;
 	padding-top: clamp(48px, 10vh, 110px);
 	padding-bottom: clamp(48px, 9vh, 100px);
+	background: radial-gradient(
+		ellipse 75% 45% at 50% 0%,
+		color-mix(in srgb, var(--accent) 8%, transparent),
+		transparent 70%
+	);
 }
 
 .hero-kicker {
@@ -1485,8 +1491,16 @@ a.hero-download-other:hover {
 }
 
 .feature-card {
-	border-radius: 4px;
-	padding: 16px 18px;
+	border-radius: 6px;
+	padding: 18px 20px;
+	transition:
+		border-color var(--transition-fast),
+		background-color var(--transition-fast);
+}
+
+.feature-card:hover {
+	border-color: color-mix(in srgb, var(--accent) 36%, var(--border2));
+	background: color-mix(in srgb, var(--elevated) 55%, var(--container-workspace-bg));
 }
 
 .feature-card h3 {

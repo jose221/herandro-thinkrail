@@ -16,17 +16,17 @@ const STROKES: ReadonlyArray<{
 	className: string;
 }> = [
 	{
-		d: "M0 20 H312",
+		d: "M20 0 V449.2 M20 224 H110",
 		join: "miter",
 		width: 40,
-		clip: "tHorizontal",
+		clip: "hLeftBar",
 		className: "motion-safe:animate-loader-t-bar",
 	},
 	{
-		d: "M0 90 H130 V449.5",
+		d: "M130 0 V449.2",
 		join: "miter",
 		width: 40,
-		clip: "tVertical",
+		clip: "hRight",
 		className: "motion-safe:animate-loader-t-stem",
 	},
 	{

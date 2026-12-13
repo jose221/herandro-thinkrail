@@ -36,6 +36,7 @@ import { useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import { FallbackChips, FontPicker } from "./FontPicker";
 import {
+	BUNDLED_EXTRA_FONTS,
 	customFamilies,
 	displayFamily,
 	fallbackFontOptions,
@@ -195,7 +196,7 @@ function useFontCatalog() {
 		facesRevision,
 		probe,
 		installed,
-		options: fontOptions({ faces, custom, installed, probe }),
+		options: fontOptions({ faces, custom, installed, probe, bundledExtras: BUNDLED_EXTRA_FONTS }),
 		renders: (family: string) => custom.has(family) || probe(family).renders,
 		readInstalled,
 	};

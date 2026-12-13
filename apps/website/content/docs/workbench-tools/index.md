@@ -1,45 +1,52 @@
 ---
-title: "Debug, Emulador Android, Browser y Agentes ACP"
+title: "Debug, Android Emulator, Browser, SSH & ACP Agents"
 slug: workbench-tools
 order: 3
-description: "Cómo se activan, configuran y operan (por ti o por la IA) el debugger multi-framework, el emulador Android, el navegador integrado y los agentes ACP."
+description: "How to enable, configure, and operate the multi-framework debugger, Android emulator, integrated browser, credential-free SSH broker, and ACP agents."
 ---
 
-ThinkRail incluye herramientas nativas de ejecución, depuración, móvil y web directamente en el workbench. Aquí se detalla qué está activo siempre, qué se inicia bajo demanda y cómo configurarlo.
+Herandro ThinkRail includes native run, debug, mobile, web, and remote-server tools directly in the workbench. Here is what stays active by default, what starts on demand, and how to configure each tool.
 
-## 1. Run & Debug Zero-Config Multi-Framework
+## 1. Zero-Config Multi-Framework Run & Debug
 
-- **Estado:** Siempre activo por defecto en todos los proyectos (no requiere configuración manual).
-- **Detección automática:** Escanea tu workspace y detecta Go, React, Vite, Python, .NET Core, PHP (Xdebug), Rust y Java/Gradle. Si tu proyecto combina varios (por ejemplo, backend en Go + frontend en React/Vite + app Android), sintetiza automáticamente una opción compuesta **`All: ...`** en la barra superior.
-- **Panel de Depuración:**
-  - Barra lateral **redimensionable** (arrastra el divisor) para **Breakpoints** y **Call Stack**.
-  - Pestañas de **Variables**, **Watch** y **Consola** REPL interactiva.
-- **Control desde la IA:** El agente cuenta con tools dedicadas (`debug_state`, `debug_run`, `debug_start`, `debug_stop`, `debug_restart`, `debug_add_breakpoint`, `debug_toggle_breakpoint`, `debug_remove_breakpoint`, `debug_continue`, `debug_pause`, `debug_step`, `debug_stack_trace`, `debug_variables`, `debug_evaluate`) sincronizadas en vivo con la barra superior y el editor.
+- **Status:** Always active by default in every project (no manual setup required).
+- **Auto-detection:** Scans your workspace for Go, React, Vite, Python, .NET Core, PHP (Xdebug), Rust, and Java/Gradle. When a project combines multiple stacks (for example, a Go backend + React/Vite frontend + Android app), it automatically synthesizes a compound **`All: ...`** target in the top bar.
+- **Debug Pane:**
+  - **Resizable** sidebar (drag the divider) for **Breakpoints** and **Call Stack**.
+  - Interactive **Variables**, **Watch**, and **Console** REPL tabs.
+- **AI Control:** The agent has dedicated tools (`debug_state`, `debug_run`, `debug_start`, `debug_stop`, `debug_restart`, `debug_add_breakpoint`, `debug_toggle_breakpoint`, `debug_remove_breakpoint`, `debug_continue`, `debug_pause`, `debug_step`, `debug_stack_trace`, `debug_variables`, `debug_evaluate`) synced live with the top bar and editor.
 
-## 2. Emulador Android
+## 2. Android Emulator
 
-- **Activación:** Bajo demanda desde el panel **Emulador** en la barra lateral derecha (o cuando la IA invoca `android_emulator_start`). Utiliza el Android SDK y los AVDs ya instalados en tu equipo, y se detiene automáticamente tras **5 minutos de inactividad**.
-- **Configuración (se guarda automáticamente):**
-  - **AVD:** Elige cualquier dispositivo virtual instalado.
-  - **Modo de rendimiento:** `Bajos recursos` (`eco`), `Eficiente` (`balanced`, por defecto) o `Rendimiento` (`performance` con `-gpu host` y refresco rápido). Puedes cambiarlo en vivo sin reiniciar.
-  - **Pantalla:** `Embebida` dentro del panel o `Ventana nativa GPU` en macOS para máxima fluidez sin compresión.
-  - **Puerto (`adb reverse`):** Reenvía puertos locales (por ejemplo `8081` para Metro o `5173` para Vite) con un clic.
-- **Interacción y Logcat:**
-  - Toca, desliza y **escribe directamente con tu teclado** sobre la pantalla embebida (`Enter`, `Backspace`, `Escape` → `back`).
-  - Consola **Logcat en vivo** en la parte inferior con filtros (`ALL`, `V`, `D`, `I`, `W`, `E`), búsqueda, auto-scroll y botón **Preguntar a la IA**.
-  - La IA dispone de `android_emulator_ui_hierarchy` (`uiautomator dump`) para leer coordenadas exactas antes de hacer tap, además de `android_emulator_reverse`, `android_emulator_clear_logs`, `android_emulator_launch_app` y `android_emulator_current_activity`.
+- **Activation:** On demand from the **Emulator** panel in the right sidebar (or when the AI calls `android_emulator_start`). Uses your existing Android SDK and AVDs, and stops automatically after **30 minutes of inactivity** by default (configurable in the floating settings modal).
+- **Settings (persisted automatically):**
+  - **AVD:** Pick any installed virtual device.
+  - **Performance mode:** `Low resources` (`eco`), `Efficient` (`balanced`, default), or `Performance` (`-gpu host` with fast refresh). Switch live without restarting.
+  - **Display:** `Embedded` inside the panel, or `Native GPU Window` on macOS for zero-compression fluency.
+  - **Port forwarding (`adb reverse`):** Forward local dev ports (such as `8081` for Metro or `5173` for Vite) in one click.
+- **Interaction & Logcat:**
+  - Tap, swipe, and **type directly with your physical keyboard** on the embedded screen (`Enter`, `Backspace`, `Escape` → `back`).
+  - Live **Logcat** console at the bottom with level filters (`ALL`, `V`, `D`, `I`, `W`, `E`), search, auto-scroll, and **Ask AI**.
+  - The AI can use `android_emulator_ui_hierarchy` (`uiautomator dump`) to inspect exact coordinates before tapping, plus `android_emulator_reverse`, `android_emulator_clear_logs`, `android_emulator_launch_app`, and `android_emulator_current_activity`.
 
-## 3. Browser Integrado
+## 3. Integrated Browser
 
-- **Estado:** Siempre disponible en la barra lateral derecha (**Browser**).
-- **Uso:** Abre URLs locales (`http://localhost:...`) o remotas junto a tu código y debugger para validar cambios visuales, consola y peticiones sin cambiar de ventana. La IA puede navegar e inspeccionarlo mediante las tools `browser_*`.
+- **Status:** Always available from the right sidebar (**Browser**).
+- **Usage:** Open local (`http://localhost:...`) or remote URLs alongside your code and debugger to inspect visual changes, console logs, and network requests without leaving the workbench. The AI can drive and inspect it via `browser_*` tools, and you can pop it out into a dedicated window or fullscreen modal.
 
-## 4. Agentes ACP (Antigravity, Droid y compatibles)
+## 4. ACP Agents (Antigravity, Droid & compatible)
 
-- **Estado:** Opcional; se configura en **Settings → Agentes ACP**.
-- **Cómo configurarlo:**
-  1. Usa el formulario visual o el editor JSON para **Añadir**, **Editar**, **Habilitar/Deshabilitar** o **Eliminar** clientes ACP.
-  2. Haz clic en **Probar comando** para verificar el adaptador.
-  3. Haz clic en **Iniciar sesión**: ThinkRail muestra la **URL de autenticación OAuth** y códigos de verificación en vivo dentro de la misma ventana.
-  4. Usa **Listar modelos** para descubrir los modelos que expone el adaptador y **Cerrar sesión** cuando necesites revocar credenciales.
-- **Aislamiento:** Los chats ACP mantienen sus propias sesiones, historial y selector de modelos separados de `pi`.
+- **Status:** Optional; configured in **Settings → ACP**.
+- **Setup:**
+  1. Use the visual form or JSON editor to **Add**, **Edit**, **Enable/Disable**, or **Remove** ACP clients.
+  2. Click **Test command** to verify the adapter.
+  3. Click **Sign in**: ThinkRail displays live **OAuth authentication URLs** and verification codes inline.
+  4. Use **List models** to discover models exposed by the adapter and **Sign out** when you need to revoke credentials.
+- **Isolation:** ACP chats keep their own sessions, transcripts, and model picker separate from `pi`.
+
+## 5. Credential-Free SSH Broker & Local Tunnels
+
+- **Status:** Available from the **SSH** panel in the right sidebar.
+- **Zero-credential AI access:** Store host passwords or key passphrases write-only in your OS Keychain (`thinkrail-ssh`). The AI sees only host **aliases** and redacted output (`[REDACTED]`), never raw IPs, passwords, or private keys.
+- **Per-host policies:** Gate every `ssh_exec` call with `readonly` (strict allow-list), `ask` (interactive approval prompt), or `auto`, with a full JSONL audit log.
+- **Loopback tunnels:** Launch auto-reconnecting `-L` port forwards and `-D` SOCKS5 proxies bound strictly to `127.0.0.1`.

@@ -1,97 +1,97 @@
 ---
-title: "Sandbox de seguridad opcional"
+title: "Optional security sandbox"
 slug: sandbox
 order: 4
-description: "Cómo funciona el sandbox, qué corre dentro, cómo activarlo y configurarlo, y qué queda fuera en esta versión."
+description: "How the sandbox works, what runs inside it, how to enable and configure it, and what stays on the host."
 ---
 
-ThinkRail puede ejecutar el trabajo de un proyecto dentro de un contenedor endurecido. Es **opcional**: si no lo activas, la app se comporta como siempre y no arranca contenedores, no consume CPU/RAM extra y no crea entornos.
+Herandro ThinkRail can run a project's work inside a hardened container. It is **optional**: if you do not enable it, the app behaves as usual — no containers are started, no extra CPU or RAM is consumed, and no environments are created.
 
-## ¿Ya viene integrado?
+## Is it built in?
 
-Sí. La app incluye la interfaz, el ciclo de vida, el motor Docker, el proxy de red, el ingress y las definiciones de las imágenes. **No incluye Docker**: necesitas Docker Desktop (macOS/Windows) o un motor Docker compatible en Linux, corriendo antes de activar el sandbox.
+Yes. The app includes the UI, lifecycle management, Docker engine integration, network allowlist proxy, ingress proxy, and image definitions. **Docker itself is not bundled**: you need Docker Desktop (macOS/Windows) or a compatible Docker engine on Linux running before enabling the sandbox.
 
-La primera vez que uses un entorno, ThinkRail construye automáticamente estas imágenes locales:
+The first time you use an environment, ThinkRail automatically builds these local images:
 
-- `thinkrail/sandbox-base:3` — el contenedor del proyecto.
-- `thinkrail-sandbox-proxy:1` — el proxy de egreso con allowlist.
-- `thinkrail-sandbox-ingress:2` — el proxy de entrada para dev servers y el inspector.
-- `thinkrail-sandbox-tcp:1` — el puente loopback para adaptadores DAP y el navegador.
-- `thinkrail-sandbox-browser:1` — Chromium headless aislado para el panel Navegador.
+- `thinkrail/sandbox-base:3` — the project container.
+- `thinkrail-sandbox-proxy:1` — the egress proxy with domain allowlisting.
+- `thinkrail-sandbox-ingress:2` — the ingress proxy for dev servers and the inspector.
+- `thinkrail-sandbox-tcp:1` — the loopback bridge for DAP debuggers and the embedded browser.
+- `thinkrail-sandbox-browser:1` — isolated headless Chromium for the Browser panel.
 
-La primera construcción necesita red para descargar la imagen base de Bun y los paquetes del sistema; después queda en caché. No hay que clonar el repositorio ni ejecutar `docker build` a mano.
+The initial build requires network access to pull the Bun base image and system packages; subsequent runs use the local cache. There is no need to clone the repository or run `docker build` manually.
 
-## Activar y configurar
+## Enable and configure
 
-1. Abre **Settings → Sandbox**.
-2. Activa **Habilitar sandbox**. Si Docker no está corriendo, la tarjeta del motor lo dice y el sandbox no arranca: no hay fallback silencioso al host.
-3. Elige el **modo por defecto**:
-   - `project` — un entorno por proyecto, compartido por sus worktrees. Es el recomendado.
-   - `workspace` — un entorno por workspace, para repos no confiables o aislamiento máximo.
-   - `stack` — reservado para varios proyectos que necesitan hablarse; hoy comparte el registro pero no crea una red multi-proyecto.
+1. Open **Settings → Sandbox**.
+2. Turn on **Enable sandbox**. If Docker is not running, the engine card reports it and the sandbox will not start — there is no silent fallback to the host.
+3. Choose the **default mode**:
+   - `project` — one environment per project, shared across its worktrees (recommended).
+   - `workspace` — one environment per workspace, for untrusted repositories or maximum isolation.
+   - `stack` — reserved for multi-project setups that need to communicate; currently shares the registry without creating a multi-project network.
    - `off` — no sandbox.
-4. Ajusta **recursos** (CPU, RAM, PIDs, disco) si tu equipo lo necesita. Los valores por defecto son razonables para desarrollo.
-5. Revisa la **allowlist de red**. En modo `allowlist`, el contenedor solo sale a los hosts permitidos (npm, GitHub, PyPI, Go, crates.io, Google OAuth y lo que agregues); la LAN, el host y las IPs privadas quedan bloqueadas. `none` es para trabajo offline y `full` es un puente directo, no recomendado.
+4. Adjust **resources** (CPU, RAM, PIDs, disk) if needed. The defaults are tuned for everyday development.
+5. Review the **network allowlist**. In `allowlist` mode, the container can only reach permitted hosts (npm, GitHub, PyPI, Go, crates.io, Google OAuth, plus any hosts you add); LAN, host, and private IPs are blocked. `none` is for offline work, and `full` is a direct bridge (not recommended).
 
-Los cambios de red y recursos se aplican al reiniciar el entorno.
+Network and resource changes take effect when the environment restarts.
 
-## Crear un workspace dentro del sandbox
+## Creating a workspace inside the sandbox
 
-En el diálogo **New Workspace**, con el sandbox activo, aparece **Run in sandbox** para worktrees. Activado, el workspace nace con un override que lo manda al sandbox aunque el proyecto esté en `off`; desactivado, queda explícitamente en el host. El valor inicial sigue el modo por defecto configurado.
+In the **New Workspace** dialog, when the sandbox is enabled, a **Run in sandbox** toggle appears for worktrees. When checked, the workspace is created with an override that runs it in the sandbox even if the project default is `off`; when unchecked, it stays explicitly on the host. The initial value follows your configured default mode.
 
-Al crear el workspace, el entorno arranca de forma perezosa en el primer uso. No se crea un contenedor por chat ni por pestaña.
+Once created, the environment starts lazily on first use. No container is created per chat or per tab.
 
-## Qué corre dentro
+## What runs inside
 
-- El shell del agente, las tools de archivos, instalaciones de paquetes, builds y tests.
-- Los targets de **Run**, incluidos los compuestos.
-- La **terminal** (PTY real dentro del contenedor, con resize).
-- Los servidores **MCP stdio**.
-- Las **mitades server de extensiones instaladas**: tools, comandos, hooks, sesiones, `workspaceFiles`, settings, UI, hooks interactivos/artefactos y factorías hijas.
-- Los **LSP** cuando el entorno está corriendo; si el servidor no existe en el contenedor, la navegación cae al índice en memoria.
-- **DAP con adaptador stdio** y el **V8 Inspector** de Node/Bun. El Inspector se conecta por el ingress del entorno; no se publica un puerto directo.
-- Los comandos Git del shell del agente pasan por un broker del host; los scripts y la terminal usan un sidecar Git por entorno. Para remotos HTTPS, el host entrega al sidecar las credenciales que ya tiene configuradas, en un archivo de solo lectura que el contenedor del agente no ve. Para SSH, solo el sidecar recibe el socket de tu agente (nunca `~/.ssh`) y habla por el proxy de egreso. El `.git` del contenedor del agente queda de solo lectura.
+- The agent shell, file tools, package installs, builds, and tests.
+- **Run** targets, including compound targets.
+- The **terminal** (a real PTY inside the container, with resize support).
+- **Stdio MCP** servers.
+- **Server halves of installed extensions**: tools, commands, hooks, sessions, `workspaceFiles`, settings, UI, interactive/artifact hooks, and child factories.
+- **LSP** servers while the environment is running; if a server binary is missing in the container, navigation falls back to the in-memory symbol index.
+- **Stdio DAP adapters** and the Node/Bun **V8 Inspector**. The Inspector connects through the environment's ingress proxy; no port is published directly.
+- Git commands from the agent shell go through a host broker; scripts and the terminal use a per-environment Git sidecar. For HTTPS remotes, the host provides existing credentials in a read-only file that the agent container never sees. For SSH, only the sidecar receives your SSH agent socket (never `~/.ssh`) and connects through the egress proxy. The agent container's `.git` directory remains read-only.
 
-## Qué queda en el host
+## What stays on the host
 
-- `pi`, las llamadas al modelo y las API keys. Las claves nunca entran al contenedor.
-- Los servidores **MCP HTTP** y su OAuth/headers. La UI los marca como **Host bridge**.
-- Las mitades server de las extensiones **integradas** (built-in).
-- El navegador integrado y el emulador Android: son puentes explícitos al host, no están aislados. No los uses con código que no confías.
-- Los adaptadores DAP que abren un puerto TCP corren dentro y el host los alcanza por un puente loopback; PHP DBGp (Xdebug llama de vuelta al IDE) sigue fallando cerrado.
+- `pi`, model API calls, and API keys. Credentials never enter the container.
+- **HTTP MCP** servers and their OAuth/headers (labeled **Host bridge** in the UI).
+- Server halves of **built-in** extensions.
+- The integrated Browser and Android Emulator: they are explicit host bridges and are not isolated. Do not use them with untrusted code.
+- TCP-based DAP adapters run inside and are reached by the host over a loopback bridge; PHP DBGp (where Xdebug dials back to the IDE) fails closed.
 
-## Terminal del sandbox
+## Sandbox terminal
 
-El botón **Terminal del sandbox** del topbar (y el del riel derecho) abre una terminal propia, separada de la terminal normal:
+The **Sandbox terminal** button in the topbar (and on the right rail) opens a dedicated terminal separate from the host terminal:
 
-- Muestra el entorno del workspace activo y cambia con él.
-- Si no hay un sandbox corriendo, muestra **No hay un sandbox corriendo para este workspace** y un botón **Iniciar sandbox**; no arranca nada solo.
-- Si el sandbox está apagado para ese workspace, muestra el aviso y el acceso a Settings → Sandbox.
-- Los comandos se ejecutan **solo dentro del contenedor**; no tocan la terminal del host.
-- El shell corre como tu uid/gid y usa el prompt `sandbox@…`.
+- Targets the active workspace's environment and follows workspace switches.
+- If no sandbox is running, it shows **No sandbox running for this workspace** with a **Start sandbox** button — it never starts one silently.
+- If the sandbox is disabled for that workspace, it shows a notice with a link to **Settings → Sandbox**.
+- Commands execute **only inside the container** and never touch the host shell.
+- The shell runs with your host UID/GID and uses the `sandbox@…` prompt.
 
-## Ciclo de vida y recursos
+## Lifecycle and resources
 
-- **Lazy start:** el entorno arranca con el primer uso.
-- **Auto-stop:** se detiene tras el tiempo de inactividad configurado; un entorno detenido no consume CPU/RAM.
-- **Max runtime:** límite opcional de vida del entorno.
-- **Disco:** el volumen home tiene una cuota blanda. Si se excede, el entorno se detiene y el error queda visible.
-- **Huérfanos:** al arrancar y en el ciclo de inactividad se eliminan contenedores, redes y volúmenes del sandbox que ya no pertenecen a ningún entorno registrado.
-- **Memory monitor:** muestra memoria, CPU, PIDs, red, disco y procesos del contenedor, atribuidos al workspace. Los checkpoints incluyen `sandboxBytes`.
-- **Topbar:** indica el estado (off/ready/starting/running/stopped/error) y permite arrancar, detener o abrir Settings.
+- **Lazy start:** the environment boots on first use.
+- **Auto-stop:** stops after the configured idle timeout; a stopped environment uses zero CPU or RAM.
+- **Max runtime:** optional maximum lifetime cap for an environment.
+- **Disk:** the home volume has a soft quota. If exceeded, the environment stops and surfaces the error.
+- **Orphan cleanup:** on startup and during idle sweeps, containers, networks, and volumes that no longer belong to any registered environment are pruned.
+- **Memory monitor:** displays container memory, CPU, PIDs, network, disk, and processes attributed to the workspace. Checkpoints include `sandboxBytes`.
+- **Topbar:** displays live status (`off` / `ready` / `starting` / `running` / `stopped` / `error`) and lets you start, stop, or open Settings.
 
-## Seguridad y límites
+## Security and boundaries
 
-El sandbox reduce el impacto de dependencias y scripts no confiables, pero no es una frontera multi-tenant ni protege contra un kernel o hipervisor comprometido. El contenedor corre sin capabilities, con `no-new-privileges`, root de solo lectura, `/tmp` acotado y límites de CPU/RAM/PIDs. Usa tu uid/gid de host (o `1000:1000` si no se puede determinar) para que los worktrees montados sigan siendo escribibles en Linux. El home real, `~/.thinkrail`, `~/.ssh`, `~/.aws`, el keychain y otros proyectos no se montan. El socket del agente SSH solo se monta en el sidecar Git, que es código de confianza; el contenedor del agente no lo ve.
+The sandbox limits the blast radius of untrusted dependencies and scripts, though it is not a multi-tenant boundary and does not protect against a compromised kernel or hypervisor. Containers run with no Linux capabilities, `no-new-privileges`, a read-only root filesystem, bounded `/tmp`, and CPU/RAM/PID limits. They run with your host UID/GID (or `1000:1000` if unavailable) so mounted worktrees remain writable on Linux. Your real home directory, `~/.thinkrail`, `~/.ssh`, `~/.aws`, the OS keychain, and other projects are never mounted. The SSH agent socket is mounted only into the trusted Git sidecar, never the agent container.
 
-Para un repositorio realmente no confiable, usa el modo `workspace`, revisa la allowlist y evita el navegador/emulador del host.
+For truly untrusted repositories, use `workspace` mode, review the network allowlist, and avoid the host Browser and Emulator bridges.
 
-## Problemas comunes
+## Troubleshooting
 
-- **“Docker is not running”**: abre Docker Desktop y vuelve a intentar.
-- **La primera construcción tarda**: es normal; descarga la imagen base y paquetes. Las siguientes veces usa caché.
-- **No hay salida a un host**: agrégalo a la allowlist y reinicia el entorno.
-- **Quieres saber qué intentó salir**: en Settings → Sandbox → Entornos, usa **Ver solicitudes bloqueadas** para leer las líneas `DENY` del proxy de egreso.
-- **Un dev server no abre**: usa el puerto que muestra el topbar (`p<puerto>.localhost:<ingress>`) o la ruta `/p/<puerto>/`.
-- **El debug falla cerrado**: el tipo de proyecto usa DBGp/TCP; configura un `adapterCommand` DAP stdio o desactiva el sandbox para ese debug.
-- **Disco lleno**: el entorno se detiene al pasar la cuota; limpia el workspace o sube `diskMb` y vuelve a arrancar.
+- **"Docker is not running"**: start Docker Desktop or the Docker daemon and retry.
+- **First build is slow**: expected on first use while pulling the base image and packages; later builds use the cache.
+- **Cannot reach a host**: add it to the network allowlist and restart the environment.
+- **See what was blocked**: in **Settings → Sandbox → Environments**, open **View blocked requests** to inspect `DENY` entries from the egress proxy.
+- **A dev server won't open**: use the ingress URL shown in the topbar (`p<port>.localhost:<ingress>`) or the `/p/<port>/` path.
+- **Debug fails closed**: the project uses DBGp/TCP; configure a stdio DAP `adapterCommand` or disable the sandbox for that debug target.
+- **Disk quota exceeded**: the environment stops when the quota is reached; clean up the workspace or raise `diskMb` and restart.

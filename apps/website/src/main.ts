@@ -111,7 +111,7 @@ const TERMINAL_LOGO: readonly string[] = [
 	"           T–––R  ^–––5  :––––:            R––––:  ~–––––^",
 ];
 
-const GITHUB_URL = "https://github.com/JetBrains/thinkrail";
+const GITHUB_URL = "https://github.com/jose221/herandro-thinkrail";
 const INSTALL_TARGET: Record<InstallPlatform, string> = {
 	macos: "macos-arm64",
 	linux: "linux",
@@ -618,7 +618,7 @@ if (mockElements.length > 0) {
 
 	const cta = document.createElement("div");
 	cta.className = "mock-tooltip-cta";
-	cta.innerHTML = `<a class="btn" href="https://github.com/JetBrains/thinkrail" target="_blank" rel="noopener noreferrer">
+	cta.innerHTML = `<a class="btn" href="https://github.com/jose221/herandro-thinkrail" target="_blank" rel="noopener noreferrer">
 		<svg class="i i-fill" aria-hidden="true"><use href="#i-github" /></svg>
 		Open on GitHub
 	</a>`;

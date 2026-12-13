@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { UserFontsSnapshot } from "@thinkrail/contracts";
 import {
+	BUNDLED_EXTRA_FONTS,
 	choiceKey,
 	customFamilies,
 	displayFamily,
@@ -117,4 +118,29 @@ test("refs resolve to display names, keys and role defaults", () => {
 	expect(choiceKey(null, "code")).toBe("builtin:code");
 	expect(isRoleDefault({ builtin: "code" }, "code")).toBe(true);
 	expect(isRoleDefault({ builtin: "code" }, "interface")).toBe(false);
+});
+
+test("bundledExtras appear as builtin options and filter cleanly by role", () => {
+	const withExtras = fontOptions({
+		faces,
+		custom: new Map(),
+		installed: { status: "idle" },
+		probe: () => ({ renders: false, monospace: false }),
+		bundledExtras: BUNDLED_EXTRA_FONTS,
+	});
+	expect(withExtras.filter((o) => o.source === "builtin").map((o) => o.label)).toEqual([
+		"Geist",
+		"JetBrains Mono",
+		"Fira Code",
+		"Geist Mono",
+		"Source Code Pro",
+		"Inter",
+		"Plus Jakarta Sans",
+	]);
+	expect(mainFontOptions(withExtras, "code", true).map((o) => o.label)).toEqual([
+		"JetBrains Mono",
+		"Fira Code",
+		"Geist Mono",
+		"Source Code Pro",
+	]);
 });

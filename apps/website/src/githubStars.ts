@@ -1,4 +1,4 @@
-const repositoryApiUrl = "https://api.github.com/repos/JetBrains/thinkrail";
+const repositoryApiUrl = "https://api.github.com/repos/jose221/herandro-thinkrail";
 
 export function formatStarCount(stars: number): string {
 	return stars >= 1000 ? `${(stars / 1000).toFixed(1)}k` : String(stars);

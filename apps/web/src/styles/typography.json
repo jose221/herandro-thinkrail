@@ -16,7 +16,14 @@
 				"sans-serif"
 			],
 			"kind": "proportional",
-			"selfHosted": ["@fontsource-variable/geist", "@fontsource-variable/geist/wght-italic.css"],
+			"selfHosted": [
+				"@fontsource-variable/geist",
+				"@fontsource-variable/geist/wght-italic.css",
+				"@fontsource-variable/inter",
+				"@fontsource-variable/inter/wght-italic.css",
+				"@fontsource-variable/plus-jakarta-sans",
+				"@fontsource-variable/plus-jakarta-sans/wght-italic.css"
+			],
 			"userSelectable": true
 		},
 		"code": {
@@ -64,7 +71,12 @@
 			"kind": "monospace",
 			"selfHosted": [
 				"@fontsource-variable/jetbrains-mono",
-				"@fontsource-variable/jetbrains-mono/wght-italic.css"
+				"@fontsource-variable/jetbrains-mono/wght-italic.css",
+				"@fontsource-variable/fira-code",
+				"@fontsource-variable/geist-mono",
+				"@fontsource-variable/geist-mono/wght-italic.css",
+				"@fontsource-variable/source-code-pro",
+				"@fontsource-variable/source-code-pro/wght-italic.css"
 			],
 			"userSelectable": true,
 			"ligatures": "none"

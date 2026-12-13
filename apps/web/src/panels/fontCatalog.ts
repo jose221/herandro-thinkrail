@@ -58,16 +58,32 @@ export function customFamilies(snapshot: UserFontsSnapshot | null): Map<string, 
 	return families;
 }
 
+export interface BundledExtraFont {
+	family: string;
+	label: string;
+	monospace: boolean;
+}
+
+export const BUNDLED_EXTRA_FONTS: readonly BundledExtraFont[] = [
+	{ family: "Fira Code Variable", label: "Fira Code", monospace: true },
+	{ family: "Geist Mono Variable", label: "Geist Mono", monospace: true },
+	{ family: "Source Code Pro Variable", label: "Source Code Pro", monospace: true },
+	{ family: "Inter Variable", label: "Inter", monospace: false },
+	{ family: "Plus Jakarta Sans Variable", label: "Plus Jakarta Sans", monospace: false },
+];
+
 export function fontOptions({
 	faces,
 	custom,
 	installed,
 	probe,
+	bundledExtras = [],
 }: {
 	faces: BundledFaces;
 	custom: ReadonlyMap<string, CustomFamily>;
 	installed: InstalledFonts;
 	probe: (family: string) => FontProbe;
+	bundledExtras?: readonly BundledExtraFont[];
 }): FontOption[] {
 	const builtin: FontOption[] = FONT_ROLES.map((role) => ({
 		key: fontFamilyRefKey({ builtin: role }),
@@ -79,6 +95,19 @@ export function fontOptions({
 		defaultFor: role,
 		renders: true,
 	}));
+	const takenBuiltin = new Set(builtin.map((option) => option.family));
+	const extraBuiltin: FontOption[] = bundledExtras
+		.filter((extra) => !takenBuiltin.has(extra.family) && !custom.has(extra.family))
+		.map((extra) => ({
+			key: fontFamilyRefKey({ name: extra.family }),
+			ref: { name: extra.family },
+			family: extra.family,
+			label: extra.label,
+			source: "builtin",
+			monospace: extra.monospace,
+			defaultFor: null,
+			renders: true,
+		}));
 	const customOptions: FontOption[] = [...custom].map(([family, { monospace }]) => ({
 		key: fontFamilyRefKey({ name: family }),
 		ref: { name: family },
@@ -89,7 +118,11 @@ export function fontOptions({
 		defaultFor: null,
 		renders: true,
 	}));
-	const taken = new Set([...builtin.map((option) => option.family), ...custom.keys()]);
+	const taken = new Set([
+		...builtin.map((option) => option.family),
+		...extraBuiltin.map((option) => option.family),
+		...custom.keys(),
+	]);
 	const system: FontOption[] =
 		installed.status === "ready"
 			? installed.families
@@ -108,7 +141,7 @@ export function fontOptions({
 						};
 					})
 			: [];
-	return [...builtin, ...customOptions.sort(byLabel), ...system];
+	return [...builtin, ...extraBuiltin, ...customOptions.sort(byLabel), ...system];
 }
 
 export function mainFontOptions(
