@@ -89,6 +89,8 @@ For latest version, see the [Releases page](https://github.com/JetBrains/thinkra
 
 - **Optional execution sandbox.** Turn it on in Settings → Sandbox to run a project's agent shell, terminal, file tools, package installs, builds, tests and Run targets inside a hardened container with CPU/RAM/PID limits. It starts lazily, stops from the topbar, and a stopped environment uses no CPU or RAM. Egress goes through an allowlist proxy and the requests it refuses are visible in Settings, dev servers open through the ingress proxy, and the Memory monitor shows the container's cgroup usage and processes. Stdio MCP servers and installed extensions' server halves run inside; so do LSP, stdio DAP debugging, the V8 Inspector and a separate **Sandbox terminal** that only runs commands in the environment and follows the current workspace. HTTP MCP servers, built-in extensions, PHP DBGp adapters and the Android emulator stay on the host. TCP DAP adapters and the embedded browser run inside through loopback bridges; Chromium lives in its own sandbox sidecar. The images are built automatically on first use. Git commands go through a host broker from the agent shell and a per-environment broker sidecar from container scripts, while the agent container's `.git` stays read-only. The sidecar gets the host's HTTPS credentials and SSH agent socket; the agent container sees neither.
 
+- **Credential-Free SSH Broker & Local Tunnels.** Let the agent inspect or operate remote servers by alias without ever seeing passwords, passphrases, or private keys. Secrets stay write-only in the OS Keychain, per-host policies (`readonly`, `ask`, `auto`) gate every command, stdout/stderr are automatically redacted and audited, and auto-reconnecting port-forwarding bridges (`-L`) and SOCKS5 proxies (`-D`) bind strictly to `127.0.0.1`.
+
 - **Your `pi` setup.** ThinkRail reads your existing `pi` configuration (`~/.pi/agent`). To use another one (for example, a personal `~/.pi/agent-personal`), or to pass extra environment variables to the agent, terminals and MCP servers, set them in Settings → Environment. The configuration becomes active on the next start. Settings → Models also holds `pi`'s prompt-cache warming (off, only while a run is active, or also between runs); ThinkRail keeps it to active runs unless you choose otherwise, so idle chats don't spend in the background.
 
 - **Your own model servers.** Go to Settings → Providers → Custom servers and connect a company LLM gateway or a model running on your own machine. Any OpenAI-compatible server fits: LiteLLM, sglang, vLLM, Ollama, LM Studio, or llama.cpp.
@@ -108,6 +110,57 @@ For latest version, see the [Releases page](https://github.com/JetBrains/thinkra
   <img src=".github/readme-assets/specs-light.png" alt="The Specs tool, opened from the right edge rail, listing the project's spec tree while the product goal spec is rendered in the editor" width="900">
 </picture>
 *The project's spec graph as a tree (on the right), with the spec itself rendered alongside in the center.*
+
+## Credential-Free SSH Broker & Local Tunnels
+
+ThinkRail keeps `~/.ssh` and server passwords out of the sandbox. The AI agent only sees configured host **aliases** and redacted command output, while the ThinkRail host brokers every SSH session and local tunnel:
+
+```mermaid
+flowchart TD
+    subgraph UI["1. UI Layer (apps/web)"]
+        Pane["SshPane (Hosts & Tunnels, Console, Audit)"]
+        Confirm["Interactive Approval Prompt (ctx.ui.confirm)"]
+    end
+
+    subgraph Agent["2. Agent Layer (packages/server/src/agent)"]
+        Tools["ssh_list_hosts / ssh_exec / ssh_tunnel_*"]
+        Skill["Bundled Skill (packages/server/skills/ssh)"]
+    end
+
+    subgraph Broker["3. Host Broker Layer (packages/server/src/ssh)"]
+        Policy["Policy Engine (readonly / ask / auto)"]
+        Runner["Bounded Runner (SSH_ASKPASS + ForwardAgent=no)"]
+        Redactor["Output Redactor & Audit Log (audit.jsonl)"]
+        Tunnels["Loopback Tunnel Supervisor (127.0.0.1)"]
+    end
+
+    subgraph OS["4. OS & Remote Layer"]
+        Keychain["OS Keychain (macOS security / Linux secret-tool)"]
+        Known["Pinned Host Keys (known_hosts)"]
+        VPS["Remote VPS / Server"]
+        LocalApp["Local Apps / DB Clients (127.0.0.1:port / SOCKS5)"]
+    end
+
+    Pane -- "WS v155 (ssh.*)" --> Broker
+    Skill -. guides .-> Tools
+    Tools -- "alias + command" --> Policy
+    Policy -- "ask policy" --> Confirm
+    Confirm -- "approved" --> Runner
+    Policy -- "readonly / auto" --> Runner
+    Runner -- "reads secret via stdin/env" --> Keychain
+    Runner -- "verifies fingerprint" --> Known
+    Runner -- "ssh (no ForwardAgent)" --> VPS
+    VPS -- "stdout / stderr" --> Redactor
+    Redactor -- "redacted + bounded output" --> Tools
+    Tunnels -- "reads secret" --> Keychain
+    Tunnels -- "-L / -D loopback only" --> VPS
+    LocalApp -- "connects locally" --> Tunnels
+```
+
+- **UI Layer (`apps/web/src/panels/SshPane.tsx`):** manages hosts (`password`, `key`, `agent`), write-only secrets (`hasSecret` only over the wire), loopback bridges, a user console, and the audit log.
+- **Agent Layer (`packages/server/src/agent/sshTools.ts`):** exposes `ssh_list_hosts`, `ssh_exec`, `ssh_tunnel_status`, `ssh_tunnel_start`, and `ssh_tunnel_stop`, guided by `packages/server/skills/ssh/SKILL.md`.
+- **Host Broker Layer (`packages/server/src/ssh/`):** enforces `readonly` allow-lists (no `;`, `&&`, `>`, `$()`, `..`), `ask` interactive confirmation, or `auto`; passes secrets only via a private `SSH_ASKPASS` helper (`TR_SSH_SECRET`), redacts sensitive patterns, and supervises `-L` / `-D` tunnels with exponential backoff.
+- **OS & Remote Layer:** stores secrets in the OS Keychain (`thinkrail-ssh`), pins `SHA256` host-key fingerprints on first connect, and binds all bridges strictly to `127.0.0.1`.
 
 ## Installation details
 
