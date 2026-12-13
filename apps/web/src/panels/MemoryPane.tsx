@@ -266,7 +266,7 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 				/>
 			</header>
 
-			<div className="min-h-0 min-w-0 flex-1 overflow-auto p-panel-inset">
+			<div className="@container min-h-0 min-w-0 flex-1 overflow-auto p-panel-inset">
 				{!supported ? (
 					<p className="text-text-muted tr-text-ui">
 						{protocolVersion === null ? t("memory.loading") : t("memory.hostTooOld")}
@@ -283,7 +283,7 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 							</p>
 						) : null}
 
-						<div className="grid min-w-0 grid-cols-2 gap-x-16 gap-y-8 lg:grid-cols-4">
+						<div className="grid min-w-0 grid-cols-2 gap-x-16 gap-y-12 @lg:grid-cols-4">
 							<div className="flex min-w-0 flex-col gap-2">
 								<p className="tr-text-eyebrow text-text-muted">{t("memory.hostRss")}</p>
 								<p className="tr-title-compact text-text-default">{mb(snapshot.host.rssBytes)}</p>
@@ -307,7 +307,7 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 						{sandboxMetrics && sandboxes.length > 0 ? (
 							<section data-testid="memory-sandboxes" className="flex min-w-0 flex-col gap-8">
 								<h3 className="tr-text-eyebrow text-text-muted">{t("memory.sandboxes")}</h3>
-								<div className="grid min-w-0 gap-8 lg:grid-cols-2">
+								<div className="grid min-w-0 gap-8 @3xl:grid-cols-2">
 									{sandboxes.map((sandbox: SandboxUsage) => (
 										<article
 											key={sandbox.environmentId}
@@ -326,7 +326,7 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 													<dt className="tr-text-eyebrow text-text-muted">
 														{t("memory.sandboxMemory")}
 													</dt>
-													<dd className="tr-code-text text-text-default">
+													<dd className="tr-code-text whitespace-nowrap text-text-default">
 														{t("memory.sandboxMemoryValue", {
 															used: mb(sandbox.cgroup.memoryBytes),
 															limit: mb(sandbox.cgroup.memoryLimitBytes),
@@ -337,7 +337,7 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 													<dt className="tr-text-eyebrow text-text-muted">
 														{t("memory.sandboxCpu")}
 													</dt>
-													<dd className="tr-code-text text-text-default">
+													<dd className="tr-code-text whitespace-nowrap text-text-default">
 														{sandbox.cgroup.cpuPercent.toFixed(1)}%
 													</dd>
 												</div>
@@ -345,24 +345,26 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 													<dt className="tr-text-eyebrow text-text-muted">
 														{t("memory.sandboxPids")}
 													</dt>
-													<dd className="tr-code-text text-text-default">{sandbox.cgroup.pids}</dd>
+													<dd className="tr-code-text whitespace-nowrap text-text-default">
+														{sandbox.cgroup.pids}
+													</dd>
 												</div>
-												<div className="flex min-w-0 flex-col gap-2">
+												<div className="col-span-2 flex min-w-0 flex-col gap-2">
 													<dt className="tr-text-eyebrow text-text-muted">
 														{t("memory.sandboxNetwork")}
 													</dt>
-													<dd className="tr-code-text text-text-default">
+													<dd className="tr-code-text whitespace-nowrap text-text-default">
 														{t("memory.sandboxNetworkValue", {
 															rx: mb(sandbox.cgroup.networkRxBytes),
 															tx: mb(sandbox.cgroup.networkTxBytes),
 														})}
 													</dd>
 												</div>
-												<div className="flex min-w-0 flex-col gap-2">
+												<div className="col-span-2 flex min-w-0 flex-col gap-2">
 													<dt className="tr-text-eyebrow text-text-muted">
 														{t("memory.sandboxDisk")}
 													</dt>
-													<dd className="tr-code-text text-text-default">
+													<dd className="tr-code-text whitespace-nowrap text-text-default">
 														{t("memory.sandboxDiskValue", {
 															read: mb(sandbox.cgroup.blockReadBytes),
 															write: mb(sandbox.cgroup.blockWriteBytes),
@@ -386,14 +388,16 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 																<span className="min-w-0 flex-1 truncate text-text-default">
 																	{entry.name}
 																</span>
-																<span className="shrink-0 tr-code-text">{entry.pid}</span>
-																<span className="shrink-0">
+																<span className="shrink-0 tabular-nums whitespace-nowrap tr-code-text">
+																	{entry.pid}
+																</span>
+																<span className="shrink-0 whitespace-nowrap">
 																	{t(SANDBOX_PROCESS_KIND_KEYS[entry.kind])}
 																</span>
-																<span className="shrink-0 text-right tr-code-text">
+																<span className="shrink-0 whitespace-nowrap text-right tabular-nums tr-code-text">
 																	{mb(entry.rssBytes)}
 																</span>
-																<span className="shrink-0 text-right tr-code-text">
+																<span className="shrink-0 whitespace-nowrap text-right tabular-nums tr-code-text">
 																	{entry.cpuPercent.toFixed(1)}%
 																</span>
 															</li>

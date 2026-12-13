@@ -1114,10 +1114,10 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 				</div>
 			</header>
 
-			<div className="min-h-0 min-w-0 flex-1 overflow-auto p-12">
+			<div className="@container min-h-0 min-w-0 flex-1 overflow-auto p-12">
 				<div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-12">
 					<section className="flex min-w-0 flex-col gap-8" aria-label={t("androidEmulator.title")}>
-						<div className="flex min-w-0 flex-col gap-8 sm:flex-row sm:items-end">
+						<div className="flex min-w-0 flex-col gap-8 @lg:flex-row @lg:items-end">
 							<label className="flex min-w-0 flex-1 flex-col gap-4">
 								<span className="text-text-muted tr-text-metadata">{t("androidEmulator.avd")}</span>
 								<select
@@ -1135,7 +1135,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 									))}
 								</select>
 							</label>
-							<div className="flex shrink-0 flex-wrap items-center gap-8">
+							<div className="grid grid-cols-2 gap-8 @lg:flex @lg:shrink-0 @lg:items-center">
 								<Button
 									type="button"
 									variant="primary"
