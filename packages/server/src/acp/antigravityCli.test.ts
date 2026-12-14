@@ -2,11 +2,9 @@ import { expect, test } from "bun:test";
 import { parseAntigravityLoginStatus, parseAntigravityUsage } from "./index";
 
 test("parseAntigravityLoginStatus extracts email and plan", () => {
-	expect(
-		parseAntigravityLoginStatus("Signed in as angelitho220@gmail.com (Google OAuth).\n"),
-	).toEqual({
+	expect(parseAntigravityLoginStatus("Signed in as user@example.com (Google OAuth).\n")).toEqual({
 		authenticated: true,
-		accountLabel: "angelitho220@gmail.com",
+		accountLabel: "user@example.com",
 		accountPlan: "Google OAuth",
 	});
 	expect(parseAntigravityLoginStatus("Not signed in.\n")).toEqual({ authenticated: false });

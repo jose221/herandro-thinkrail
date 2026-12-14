@@ -26,7 +26,7 @@ const SANDBOX: SandboxUsage = {
 
 const PS = [
 	"    1     0   6688   0.9 10:43:56 /sbin/launchd    /sbin/launchd",
-	"  161   133  37696   0.0    07:22 /Users/joseangel node /tmp/app/server.js --port 3000",
+	"  161   133  37696   0.0    07:22 /Users/dev node /tmp/app/server.js --port 3000",
 	"  320     1   9552   0.4 10:43:39 /opt/homebrew/bin/bun bun run dev",
 ].join("\n");
 

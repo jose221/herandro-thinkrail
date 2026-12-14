@@ -4,6 +4,7 @@
  * worktree. Run with `bun sandbox/engine-smoke.ts` while Docker is running.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SANDBOX_RESOURCES } from "@thinkrail/contracts";
 import { DockerSandboxEngine } from "../packages/server/src/sandbox/engine";
@@ -95,8 +96,8 @@ try {
 		[
 			"set -eu",
 			"id -u",
-			"test ! -e /Users/joseangelalvaradogonzalez/.ssh",
-			"test ! -e /Users/joseangelalvaradogonzalez/.thinkrail",
+			`test ! -e '${join(homedir(), ".ssh")}'`,
+			`test ! -e '${join(homedir(), ".thinkrail")}'`,
 			"test ! -e /var/run/docker.sock",
 			"cat inside.txt",
 			"echo worktree-ok > write-check.txt",
