@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
 	DEFAULT_SANDBOX_SETTINGS,
 	type SandboxEngineStatus,
+	type SandboxState,
 	type SandboxUsage,
 } from "@thinkrail/contracts";
 import { SandboxBashOperations } from "./bash";
@@ -67,10 +68,10 @@ class FakeEngine implements SandboxEngine {
 	async orphans() {
 		return this.orphanIds;
 	}
-	async inspect() {
+	async inspect(): Promise<{ running: boolean; state: SandboxState; detail?: string }> {
 		return {
 			running: this.running,
-			state: this.running ? ("running" as const) : ("stopped" as const),
+			state: this.running ? "running" : "stopped",
 		};
 	}
 	async user() {
@@ -512,4 +513,32 @@ test("start and ensureEnvironment auto-start a stopped Docker daemon when availa
 	});
 	expect(startCalls).toBe(1);
 	expect(env?.state).toBe("running");
+});
+
+test("start and ensureEnvironment recreate the container when the previous container no longer exists", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+
+	const first = await manager.ensureEnvironment(target);
+	if (!first) throw new Error("expected first environment");
+	expect(engine.created).toHaveLength(1);
+
+	const origInspect = engine.inspect.bind(engine);
+	let missing = true;
+	engine.inspect = async () =>
+		missing
+			? { running: false, state: "error" as const, detail: "No such container" }
+			: origInspect();
+
+	const origCreate = engine.create.bind(engine);
+	engine.create = async (spec) => {
+		missing = false;
+		return origCreate(spec);
+	};
+
+	const restarted = await manager.start(first.id, target);
+	expect(restarted.state).toBe("running");
+	expect(engine.removed).toContain(`tr-sandbox-${first.id}`);
+	expect(engine.started).toHaveLength(0);
+	expect(engine.created).toHaveLength(2);
 });

@@ -2284,9 +2284,8 @@ const handlers: WsHandlers = {
 		const manager = sandboxManager();
 		if (params.environmentId) {
 			const environment = manager.environment(params.environmentId);
-			const target = environment.workspaceIds[0]
-				? sandboxTargetForWorkspace(environment.workspaceIds[0])
-				: null;
+			const target =
+				environment.workspaceIds.map((id) => sandboxTargetForWorkspace(id)).find(Boolean) ?? null;
 			await manager.start(params.environmentId, target ?? undefined);
 		} else if (params.workspaceId) {
 			const target = sandboxTargetForWorkspace(params.workspaceId);

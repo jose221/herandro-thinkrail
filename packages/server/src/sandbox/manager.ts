@@ -667,6 +667,27 @@ export class SandboxManager {
 			this.store.upsertEnvironment(running);
 			return running;
 		}
+		if (inspected.state === "error") {
+			const known = target ?? this.targets.get(environment.id);
+			if (known) {
+				await this.remove(environment.id).catch(() => {
+					this.store.removeEnvironment(environment.id);
+				});
+				const recreated = await this.createEnvironment(known, environment.mode);
+				const mergedWorkspaces = [
+					...new Set([...recreated.workspaceIds, ...environment.workspaceIds]),
+				];
+				if (mergedWorkspaces.length !== recreated.workspaceIds.length) {
+					const updated = { ...recreated, workspaceIds: mergedWorkspaces };
+					this.store.upsertEnvironment(updated);
+					return updated;
+				}
+				return recreated;
+			}
+			throw new Error(
+				"This sandbox container no longer exists. Remove it from Settings › Sandbox and run a command in your workspace to recreate it.",
+			);
+		}
 		await this.engine.start(containerName(environment.id));
 		const ingressPort = await this.engine
 			.ingressPort(`tr-sandbox-ingress-${environment.id}`)
