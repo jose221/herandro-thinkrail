@@ -2274,6 +2274,8 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"sandbox.status": () => sandboxManager().status(),
+	"sandbox.engine.install": () => sandboxManager().installEngine(),
+	"sandbox.engine.start": () => sandboxManager().startEngineDaemon(),
 	"sandbox.settings.update": async (params) => {
 		sandboxManager().updateSettings(params);
 		return sandboxManager().status();

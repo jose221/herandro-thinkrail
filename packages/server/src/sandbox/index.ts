@@ -1,5 +1,13 @@
 export { SandboxBashOperations } from "./bash";
 export {
+	augmentedDockerPath,
+	buildDockerEngineStatus,
+	currentPlatform,
+	dockerSpawnEnv,
+	inspectDockerMetadata,
+	resolveDockerBinary,
+} from "./dockerSetup";
+export {
 	__testing as __sandboxEngineTesting,
 	DockerSandboxEngine,
 	type SandboxContainerSpec,

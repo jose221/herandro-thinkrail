@@ -1,10 +1,11 @@
 import { spawn } from "bun-pty";
+import { augmentedDockerPath, resolveDockerBinary } from "./dockerSetup";
 import type { SandboxManager, SandboxTarget } from "./manager";
 import { sandboxContainerName } from "./manager";
 
 function dockerEnv(): Record<string, string> {
 	const env: Record<string, string> = {
-		PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+		PATH: augmentedDockerPath(process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"),
 	};
 	for (const name of [
 		"HOME",
@@ -42,7 +43,7 @@ export async function sandboxTerminalPty(
 	manager.touch(environment.id);
 	const user = await manager.user(environment.id);
 	return spawn(
-		"docker",
+		resolveDockerBinary() ?? "docker",
 		[
 			"exec",
 			"-it",

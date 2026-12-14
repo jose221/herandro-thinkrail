@@ -200,6 +200,7 @@ import type {
 } from "./piProtocol";
 import type {
 	SandboxDenials,
+	SandboxEngineActionResult,
 	SandboxEnvironment,
 	SandboxMode,
 	SandboxSettings,
@@ -923,6 +924,8 @@ export const WS_METHODS = {
 	systemResourcesAnalyze: "system.resources.analyze",
 	systemProcessKill: "system.process.kill",
 	sandboxStatus: "sandbox.status",
+	sandboxEngineInstall: "sandbox.engine.install",
+	sandboxEngineStart: "sandbox.engine.start",
 	sandboxSettingsUpdate: "sandbox.settings.update",
 	sandboxStart: "sandbox.start",
 	sandboxStop: "sandbox.stop",
@@ -2504,6 +2507,14 @@ export interface WsMethodMap {
 		result: Ack;
 	};
 	"sandbox.status": { params: Record<string, never>; result: SandboxStatus };
+	"sandbox.engine.install": {
+		params: Record<string, never>;
+		result: SandboxEngineActionResult;
+	};
+	"sandbox.engine.start": {
+		params: Record<string, never>;
+		result: SandboxEngineActionResult;
+	};
 	"sandbox.settings.update": {
 		params: Partial<SandboxSettings>;
 		result: SandboxStatus;

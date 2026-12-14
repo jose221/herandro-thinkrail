@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import type {
 	SandboxDenials,
+	SandboxEngineActionResult,
 	SandboxEnvironment,
 	SandboxMode,
 	SandboxSettings,
@@ -10,6 +11,7 @@ import type {
 	SandboxUsage,
 } from "@thinkrail/contracts";
 import { DEFAULT_SANDBOX_ALLOW } from "@thinkrail/contracts";
+import { installDockerEngine, startDockerEngineDaemon } from "./dockerSetup";
 import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
 import type { SandboxGitBroker } from "./gitBroker";
 import { sandboxUser } from "./identity";
@@ -96,6 +98,24 @@ export class SandboxManager {
 			}),
 		);
 		return { settings: this.store.settings(), engine, environments };
+	}
+
+	async installEngine(): Promise<SandboxEngineActionResult> {
+		const outcome = await installDockerEngine();
+		return {
+			ok: outcome.ok,
+			output: outcome.output,
+			status: await this.status(),
+		};
+	}
+
+	async startEngineDaemon(): Promise<SandboxEngineActionResult> {
+		const outcome = await startDockerEngineDaemon();
+		return {
+			ok: outcome.ok,
+			output: outcome.output,
+			status: await this.status(),
+		};
 	}
 
 	settings(): SandboxSettings {

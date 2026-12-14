@@ -1,6 +1,20 @@
-import { RiAddLine, RiCloseLine, RiFileListLine, RiPlayLine, RiStopLine } from "@remixicon/react";
+import {
+	RiAddLine,
+	RiCloseLine,
+	RiDeleteBinLine,
+	RiDownloadLine,
+	RiExternalLinkLine,
+	RiFileListLine,
+	RiGlobalLine,
+	RiPlayLine,
+	RiRefreshLine,
+	RiShieldCheckLine,
+	RiStopLine,
+	RiTerminalLine,
+} from "@remixicon/react";
 import {
 	SANDBOX_PROTOCOL_VERSION,
+	type SandboxEnginePlatform,
 	type SandboxEnvironment,
 	type SandboxMode,
 	type SandboxSettings as SandboxSettingsData,
@@ -16,7 +30,6 @@ import {
 	SETTINGS_INPUT,
 	SettingsChoice,
 	type SettingsChoiceOption,
-	SettingsGroup,
 	SettingsNotice,
 	SettingsPage,
 	SettingsRow,
@@ -42,6 +55,12 @@ const STATE_LABELS: Record<SandboxEnvironment["state"], MessageKey> = {
 	error: "settings.sandbox.state.error",
 };
 
+const PLATFORM_LABELS: Record<SandboxEnginePlatform, MessageKey> = {
+	darwin: "settings.sandbox.engine.os.darwin",
+	win32: "settings.sandbox.engine.os.win32",
+	linux: "settings.sandbox.engine.os.linux",
+};
+
 export function SandboxSettings() {
 	const t = useT();
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
@@ -50,6 +69,7 @@ export function SandboxSettings() {
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
+	const [engineOutput, setEngineOutput] = useState<string | null>(null);
 	const [denialsBusy, setDenialsBusy] = useState<string | null>(null);
 	const [denials, setDenials] = useState<Record<string, string[]>>({});
 	const [domain, setDomain] = useState("");
@@ -59,6 +79,7 @@ export function SandboxSettings() {
 			setLoading(false);
 			return;
 		}
+		setLoading(true);
 		getTransport()
 			.request("sandbox.status", {})
 			.then(
@@ -103,6 +124,50 @@ export function SandboxSettings() {
 			.finally(() => setBusy(null));
 	};
 
+	const handleEngineAction = (action: "install" | "start") => {
+		const busyKey = action === "install" ? "engine-install" : "engine-start";
+		setBusy(busyKey);
+		setEngineOutput(null);
+		getTransport()
+			.request(action === "install" ? "sandbox.engine.install" : "sandbox.engine.start", {})
+			.then(
+				(res) => {
+					setStatus(res.status);
+					if (res.output) setEngineOutput(res.output);
+					if (res.ok && res.status.engine.available) {
+						toast.success(
+							t(
+								action === "install"
+									? "settings.sandbox.engine.installedToast"
+									: "settings.sandbox.engine.startedToast",
+							),
+						);
+					} else if (!res.ok) {
+						toast.error(
+							t(
+								action === "install"
+									? "settings.sandbox.engine.installFailed"
+									: "settings.sandbox.engine.startFailed",
+							),
+						);
+					}
+				},
+				(error: unknown) => {
+					const message = errorText(error);
+					setEngineOutput(message);
+					toast.error(
+						message,
+						t(
+							action === "install"
+								? "settings.sandbox.engine.installFailed"
+								: "settings.sandbox.engine.startFailed",
+						),
+					);
+				},
+			)
+			.finally(() => setBusy(null));
+	};
+
 	const setEnabled = (enabled: boolean) => update({ enabled });
 	const setMode = (mode: SandboxMode) => {
 		if (mode !== status?.settings.defaultMode) update({ defaultMode: mode });
@@ -128,14 +193,20 @@ export function SandboxSettings() {
 		});
 	};
 
-	const run = (environment: SandboxEnvironment, action: "start" | "stop") => {
+	const run = (environment: SandboxEnvironment, action: "start" | "stop" | "remove") => {
 		setBusy(environment.id);
-		const startParams =
-			environment.state === "error" && environment.workspaceIds[0]
-				? { workspaceId: environment.workspaceIds[0] }
-				: { environmentId: environment.id };
-		getTransport()
-			.request(action === "start" ? "sandbox.start" : "sandbox.stop", startParams)
+		const req =
+			action === "start"
+				? getTransport().request(
+						"sandbox.start",
+						environment.state === "error" && environment.workspaceIds[0]
+							? { workspaceId: environment.workspaceIds[0] }
+							: { environmentId: environment.id },
+					)
+				: action === "stop"
+					? getTransport().request("sandbox.stop", { environmentId: environment.id })
+					: getTransport().request("sandbox.remove", { environmentId: environment.id });
+		req
 			.then(
 				() => load(),
 				(error: unknown) => {
@@ -164,6 +235,17 @@ export function SandboxSettings() {
 		label: t(MODE_LABELS[mode]),
 	}));
 
+	const engine = status?.engine;
+	const engineState = engine?.state ?? (engine?.available ? "ready" : "missing");
+	const engineDescription = engine
+		? engine.available
+			? t("settings.sandbox.engine.ready", { version: engine.version ?? "—" })
+			: engineState === "daemon-stopped"
+				? t("settings.sandbox.engine.daemonStopped")
+				: (engine.detail ?? t("settings.sandbox.engine.missing"))
+		: "";
+	const engineBusy = busy === "engine-install" || busy === "engine-start";
+
 	return (
 		<SettingsPage
 			testId="settings-sandbox"
@@ -189,241 +271,406 @@ export function SandboxSettings() {
 					{t("settings.sandbox.loadFailed")}
 				</SettingsNotice>
 			) : null}
-			{status ? (
-				<>
-					<SettingsGroup title={t("settings.sandbox.engine.title")} scope="device">
-						<SettingsRow
-							label={t("settings.sandbox.engine.label")}
-							description={
-								status.engine.available
-									? t("settings.sandbox.engine.ready", {
-											version: status.engine.version ?? "—",
-										})
-									: (status.engine.detail ?? t("settings.sandbox.engine.missing"))
-							}
-							control={
-								<span
-									data-testid="sandbox-engine-status"
-									className={
-										status.engine.available
-											? "text-feedback-success tr-text-metadata"
-											: "text-feedback-warning tr-text-metadata"
-									}
+			{status && engine ? (
+				<div className="flex flex-col gap-16">
+					<section className="flex flex-col gap-12 rounded-md border border-border-default bg-control-bg p-16">
+						<div className="flex flex-col gap-12 sm:flex-row sm:items-start sm:justify-between">
+							<div className="flex min-w-0 flex-1 flex-col gap-6">
+								<div className="flex flex-wrap items-center gap-8">
+									<span className="tr-title-compact text-text-default">
+										{t("settings.sandbox.engine.label")}
+									</span>
+									<span
+										data-testid="sandbox-engine-status"
+										className={
+											engine.available
+												? "inline-flex items-center gap-4 rounded-sm border border-feedback-success bg-feedback-success-subtle px-8 py-2 tr-text-metadata text-feedback-success"
+												: engineState === "daemon-stopped"
+													? "inline-flex items-center gap-4 rounded-sm border border-feedback-info bg-feedback-info-subtle px-8 py-2 tr-text-metadata text-feedback-info"
+													: "inline-flex items-center gap-4 rounded-sm border border-feedback-warning bg-feedback-warning-subtle px-8 py-2 tr-text-metadata text-feedback-warning"
+										}
+									>
+										{engine.available ? (
+											<RiShieldCheckLine className="size-12 shrink-0" aria-hidden="true" />
+										) : null}
+										{engine.available
+											? t("settings.sandbox.engine.available")
+											: engineState === "daemon-stopped"
+												? t("settings.sandbox.engine.daemonStoppedBadge")
+												: t("settings.sandbox.engine.unavailable")}
+									</span>
+									{engine.platform ? (
+										<span className="inline-flex items-center rounded-sm border border-border-default bg-container-content-bg px-8 py-2 tr-text-metadata text-text-muted">
+											{t(PLATFORM_LABELS[engine.platform])}
+										</span>
+									) : null}
+									{engine.installMethodLabel && !engine.available ? (
+										<span className="inline-flex items-center rounded-sm border border-border-default bg-container-content-bg px-8 py-2 tr-text-metadata text-text-subtle">
+											{engine.installMethodLabel}
+										</span>
+									) : null}
+								</div>
+								<p className="m-0 tr-text-metadata text-text-muted">{engineDescription}</p>
+							</div>
+
+							<div className="flex shrink-0 flex-wrap items-center gap-8">
+								{!engine.available && engineState === "missing" && engine.canInstall !== false ? (
+									<Button
+										variant="primary"
+										size="m"
+										iconLeft={RiDownloadLine}
+										disabled={busy !== null}
+										onClick={() => handleEngineAction("install")}
+									>
+										{busy === "engine-install"
+											? t("settings.sandbox.engine.installing")
+											: t("settings.sandbox.engine.install")}
+									</Button>
+								) : null}
+								{!engine.available &&
+								engineState === "daemon-stopped" &&
+								engine.canStartDaemon !== false ? (
+									<Button
+										variant="primary"
+										size="m"
+										iconLeft={RiPlayLine}
+										disabled={busy !== null}
+										onClick={() => handleEngineAction("start")}
+									>
+										{busy === "engine-start"
+											? t("settings.sandbox.engine.starting")
+											: t("settings.sandbox.engine.start")}
+									</Button>
+								) : null}
+								{!engine.available && engine.downloadUrl ? (
+									<a
+										href={engine.downloadUrl}
+										target="_blank"
+										rel="noopener noreferrer"
+										className="inline-flex h-28 items-center gap-6 rounded-sm border border-control-border-default bg-control-bg px-12 tr-text-ui text-text-default hover:bg-control-bg-hovered"
+									>
+										<span>{t("settings.sandbox.engine.download")}</span>
+										<RiExternalLinkLine className="size-14 shrink-0" aria-hidden="true" />
+									</a>
+								) : null}
+								<Button
+									variant="outline"
+									size="m"
+									iconLeft={RiRefreshLine}
+									disabled={loading || engineBusy}
+									onClick={load}
 								>
-									{status.engine.available
-										? t("settings.sandbox.engine.available")
-										: t("settings.sandbox.engine.unavailable")}
-								</span>
-							}
-						/>
-						<SettingsRow
-							label={t("settings.sandbox.enable.label")}
-							description={t("settings.sandbox.enable.description")}
-							control={
-								<Switch
-									checked={status.settings.enabled}
-									label={t("settings.sandbox.enable.label")}
-									disabled={!status.engine.available || busy === "settings"}
-									onCheckedChange={setEnabled}
-									testId="sandbox-enable"
-								/>
-							}
-						/>
-						<SettingsRow
-							label={t("settings.sandbox.mode.label")}
-							description={t("settings.sandbox.mode.description")}
-							control={
-								<SettingsChoice
+									{t("settings.sandbox.engine.refresh")}
+								</Button>
+							</div>
+						</div>
+
+						{engine.binaryPath || engine.installCommand ? (
+							<div className="flex min-w-0 items-center gap-8 rounded-sm border border-border-default bg-container-content-bg px-12 py-8 text-text-muted">
+								<RiTerminalLine className="size-14 shrink-0 text-text-subtle" aria-hidden="true" />
+								<code
+									className="min-w-0 flex-1 truncate tr-code-text-small"
+									title={engine.binaryPath ?? engine.installCommand}
+								>
+									{engine.binaryPath ?? engine.installCommand}
+								</code>
+							</div>
+						) : null}
+
+						{engineOutput ? (
+							<pre className="m-0 max-h-160 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border-default bg-container-content-bg p-12 tr-code-text-small text-text-muted">
+								{engineOutput}
+							</pre>
+						) : null}
+					</section>
+
+					<section className="flex flex-col gap-12 rounded-md border border-border-default bg-control-bg p-16">
+						<div className="flex items-center justify-between gap-8">
+							<span className="tr-title-compact text-text-default">
+								{t("settings.sandbox.policy.title")}
+							</span>
+						</div>
+						<div className="flex flex-col gap-12 border-t border-border-muted pt-12">
+							<SettingsRow
+								label={t("settings.sandbox.enable.label")}
+								description={t("settings.sandbox.enable.description")}
+								control={
+									<Switch
+										checked={status.settings.enabled}
+										label={t("settings.sandbox.enable.label")}
+										disabled={!engine.available || busy === "settings"}
+										onCheckedChange={setEnabled}
+										testId="sandbox-enable"
+									/>
+								}
+							/>
+							{!engine.available ? (
+								<p className="m-0 tr-text-metadata text-text-subtle">
+									{t("settings.sandbox.engine.requiresDockerHint")}
+								</p>
+							) : null}
+							<div className="border-t border-border-muted pt-12">
+								<SettingsRow
 									label={t("settings.sandbox.mode.label")}
-									options={modeOptions}
-									value={status.settings.defaultMode}
-									onSelect={setMode}
-									disabled={!status.settings.enabled || busy === "settings"}
-									testId="sandbox-default-mode"
-								/>
-							}
-						/>
-					</SettingsGroup>
-
-					<SettingsGroup title={t("settings.sandbox.network.title")} scope="device">
-						<SettingsRow
-							label={t("settings.sandbox.network.mode")}
-							description={t("settings.sandbox.network.modeDescription")}
-							control={
-								<SettingsChoice
-									label={t("settings.sandbox.network.mode")}
-									options={[
-										{ id: "allowlist", label: t("settings.sandbox.network.allowlist") },
-										{ id: "none", label: t("settings.sandbox.network.none") },
-									]}
-									value={status.settings.network.mode === "none" ? "none" : "allowlist"}
-									onSelect={(mode) => update({ network: { ...status.settings.network, mode } })}
-									testId="sandbox-network-mode"
-								/>
-							}
-						/>
-						<SettingsRow
-							layout="stacked"
-							label={t("settings.sandbox.network.allow.label")}
-							description={t("settings.sandbox.network.allow.description")}
-							control={
-								<span className="flex flex-col gap-8">
-									<span className="flex flex-wrap gap-4">
-										{status.settings.network.allow.length === 0 ? (
-											<span className="tr-text-metadata text-text-muted">
-												{t("settings.sandbox.network.allow.empty")}
-											</span>
-										) : (
-											status.settings.network.allow.map((entry) => (
-												<span
-													key={entry}
-													className="inline-flex items-center gap-4 rounded-xs border border-border-default px-8 py-2 tr-code-text text-text-default"
-												>
-													{entry}
-													<IconButton
-														variant="ghost"
-														size="s"
-														icon={RiCloseLine}
-														label={t("settings.sandbox.network.allow.remove", { domain: entry })}
-														tooltip={t("settings.sandbox.network.allow.remove", { domain: entry })}
-														onClick={() => removeDomain(entry)}
-													/>
-												</span>
-											))
-										)}
-									</span>
-									<span className="flex items-center gap-4">
-										<input
-											type="text"
-											value={domain}
-											placeholder={t("settings.sandbox.network.allow.placeholder")}
-											aria-label={t("settings.sandbox.network.allow.placeholder")}
-											onChange={(event) => setDomain(event.target.value)}
-											onKeyDown={(event) => {
-												if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) {
-													event.preventDefault();
-													addDomain();
-												}
-											}}
-											className={SETTINGS_INPUT}
+									description={t("settings.sandbox.mode.description")}
+									control={
+										<SettingsChoice
+											label={t("settings.sandbox.mode.label")}
+											options={modeOptions}
+											value={status.settings.defaultMode}
+											onSelect={setMode}
+											disabled={!status.settings.enabled || busy === "settings"}
+											testId="sandbox-default-mode"
 										/>
-										<Button
-											variant="outline"
-											size="s"
-											iconLeft={RiAddLine}
-											disabled={domain.trim().length === 0}
-											onClick={addDomain}
-										>
-											{t("settings.sandbox.network.allow.add")}
-										</Button>
-									</span>
-									<p className="tr-text-metadata text-text-muted">
-										{t("settings.sandbox.network.allow.restartHint")}
-									</p>
-								</span>
-							}
-						/>
-					</SettingsGroup>
+									}
+								/>
+							</div>
+						</div>
+					</section>
 
-					<SettingsNotice
-						variant="neutral"
-						rowId="sandbox-host-bridges"
-						testId="sandbox-host-bridges"
-					>
+					<section className="flex flex-col gap-12 rounded-md border border-border-default bg-control-bg p-16">
+						<div className="flex flex-wrap items-center justify-between gap-8">
+							<div className="flex items-center gap-8">
+								<RiGlobalLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
+								<span className="tr-title-compact text-text-default">
+									{t("settings.sandbox.network.title")}
+								</span>
+							</div>
+							<span className="rounded-sm border border-border-default bg-container-content-bg px-8 py-2 tr-text-metadata text-text-muted">
+								{t("settings.sandbox.network.allow.count", {
+									count: status.settings.network.allow.length,
+								})}
+							</span>
+						</div>
+
+						<div className="border-t border-border-muted pt-12">
+							<SettingsRow
+								label={t("settings.sandbox.network.mode")}
+								description={t("settings.sandbox.network.modeDescription")}
+								control={
+									<SettingsChoice
+										label={t("settings.sandbox.network.mode")}
+										options={[
+											{ id: "allowlist", label: t("settings.sandbox.network.allowlist") },
+											{ id: "none", label: t("settings.sandbox.network.none") },
+										]}
+										value={status.settings.network.mode === "none" ? "none" : "allowlist"}
+										onSelect={(mode) => update({ network: { ...status.settings.network, mode } })}
+										testId="sandbox-network-mode"
+									/>
+								}
+							/>
+						</div>
+
+						<div className="flex flex-col gap-8 border-t border-border-muted pt-12">
+							<div className="flex flex-col gap-2">
+								<span className="tr-text-ui text-text-default">
+									{t("settings.sandbox.network.allow.label")}
+								</span>
+								<p className="m-0 tr-text-metadata text-text-muted">
+									{t("settings.sandbox.network.allow.description")}
+								</p>
+							</div>
+
+							<div className="flex flex-wrap gap-6 rounded-sm border border-border-default bg-container-content-bg p-12">
+								{status.settings.network.allow.length === 0 ? (
+									<span className="tr-text-metadata text-text-muted">
+										{t("settings.sandbox.network.allow.empty")}
+									</span>
+								) : (
+									status.settings.network.allow.map((entry) => (
+										<span
+											key={entry}
+											className="inline-flex items-center gap-4 rounded-sm border border-border-default bg-control-bg px-8 py-2 tr-code-text-small text-text-default"
+										>
+											{entry}
+											<IconButton
+												variant="ghost"
+												size="s"
+												icon={RiCloseLine}
+												label={t("settings.sandbox.network.allow.remove", { domain: entry })}
+												tooltip={t("settings.sandbox.network.allow.remove", { domain: entry })}
+												onClick={() => removeDomain(entry)}
+											/>
+										</span>
+									))
+								)}
+							</div>
+
+							<div className="flex items-center gap-8">
+								<input
+									type="text"
+									value={domain}
+									placeholder={t("settings.sandbox.network.allow.placeholder")}
+									aria-label={t("settings.sandbox.network.allow.placeholder")}
+									onChange={(event) => setDomain(event.target.value)}
+									onKeyDown={(event) => {
+										if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) {
+											event.preventDefault();
+											addDomain();
+										}
+									}}
+									className={SETTINGS_INPUT}
+								/>
+								<Button
+									variant="outline"
+									size="m"
+									iconLeft={RiAddLine}
+									disabled={domain.trim().length === 0}
+									onClick={addDomain}
+								>
+									{t("settings.sandbox.network.allow.add")}
+								</Button>
+							</div>
+							<p className="m-0 tr-text-metadata text-text-subtle">
+								{t("settings.sandbox.network.allow.restartHint")}
+							</p>
+						</div>
+					</section>
+
+					<SettingsNotice variant="info" rowId="sandbox-host-bridges" testId="sandbox-host-bridges">
 						{t("settings.sandbox.hostBridges")}
 					</SettingsNotice>
 
-					<SettingsGroup title={t("settings.sandbox.environments.title")} scope="device">
+					<section className="flex flex-col gap-12 rounded-md border border-border-default bg-control-bg p-16">
+						<div className="flex items-center justify-between gap-8">
+							<span className="tr-title-compact text-text-default">
+								{t("settings.sandbox.environments.title")}
+							</span>
+							<span className="rounded-sm border border-border-default bg-container-content-bg px-8 py-2 tr-text-metadata text-text-muted">
+								{t("settings.sandbox.environments.count", {
+									count: status.environments.length,
+								})}
+							</span>
+						</div>
+
 						{status.environments.length === 0 ? (
-							<SettingsNotice
-								variant="neutral"
-								rowId="sandbox-no-environments"
-								testId="sandbox-no-environments"
+							<div
+								data-testid="sandbox-no-environments"
+								className="rounded-sm border border-border-default bg-container-content-bg px-16 py-16 tr-text-metadata text-text-muted"
 							>
 								{t("settings.sandbox.environments.empty")}
-							</SettingsNotice>
+							</div>
 						) : (
-							status.environments.map((environment) => (
-								<SettingsRow
-									key={environment.id}
-									label={environment.name}
-									description={
-										`${t(MODE_LABELS[environment.mode])} · ${t(STATE_LABELS[environment.state])}` +
-										(environment.ingressPort
-											? ` · ${t("settings.sandbox.ingress", { port: environment.ingressPort })}`
-											: "")
-									}
-									testId={`sandbox-environment-${environment.id}`}
-									control={
-										<span className="flex items-center gap-4">
-											{environment.state === "running" || environment.state === "idle" ? (
-												<IconButton
-													variant="ghost"
-													size="s"
-													icon={RiFileListLine}
-													label={t("settings.sandbox.denials.action")}
-													tooltip={t("settings.sandbox.denials.action")}
-													disabled={denialsBusy === environment.id}
-													onClick={() => loadDenials(environment)}
-												/>
-											) : null}
-											{environment.state === "running" ? (
-												<IconButton
-													variant="ghost"
-													size="s"
-													icon={RiStopLine}
-													label={t("settings.sandbox.stop")}
-													tooltip={t("settings.sandbox.stop")}
-													disabled={busy === environment.id}
-													onClick={() => run(environment, "stop")}
-												/>
-											) : (
-												<IconButton
-													variant="ghost"
-													size="s"
-													icon={RiPlayLine}
-													label={t("settings.sandbox.start")}
-													tooltip={t("settings.sandbox.start")}
-													disabled={busy === environment.id}
-													onClick={() => run(environment, "start")}
-												/>
-											)}
-										</span>
-									}
-								/>
-							))
-						)}
-					</SettingsGroup>
+							<div className="flex flex-col gap-8">
+								{status.environments.map((environment) => {
+									const lines = denials[environment.id];
+									const active = environment.state === "running" || environment.state === "idle";
+									return (
+										<div
+											key={environment.id}
+											data-testid={`sandbox-environment-${environment.id}`}
+											className="flex flex-col gap-8 rounded-sm border border-border-default bg-container-content-bg p-12"
+										>
+											<div className="flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between">
+												<div className="flex min-w-0 flex-1 flex-col gap-4">
+													<div className="flex flex-wrap items-center gap-8">
+														<span className="tr-text-ui text-text-default">{environment.name}</span>
+														<span
+															className={
+																active
+																	? "rounded-sm border border-feedback-success bg-feedback-success-subtle px-6 py-2 tr-text-metadata text-feedback-success"
+																	: environment.state === "error"
+																		? "rounded-sm border border-feedback-error bg-feedback-error-subtle px-6 py-2 tr-text-metadata text-feedback-error"
+																		: "rounded-sm border border-border-default bg-control-bg px-6 py-2 tr-text-metadata text-text-muted"
+															}
+														>
+															{t(STATE_LABELS[environment.state])}
+														</span>
+														<span className="rounded-sm border border-border-default bg-control-bg px-6 py-2 tr-text-metadata text-text-subtle">
+															{t(MODE_LABELS[environment.mode])}
+														</span>
+														{environment.ingressPort ? (
+															<span className="rounded-sm border border-border-default bg-control-bg px-6 py-2 tr-code-text-small text-text-muted">
+																{t("settings.sandbox.ingress", { port: environment.ingressPort })}
+															</span>
+														) : null}
+													</div>
+													{environment.lastError ? (
+														<p className="m-0 tr-text-metadata text-feedback-error">
+															{environment.lastError}
+														</p>
+													) : null}
+												</div>
 
-					{status.environments.map((environment) => {
-						const lines = denials[environment.id];
-						if (!lines) return null;
-						return (
-							<SettingsNotice
-								key={`denials-${environment.id}`}
-								variant={lines.length > 0 ? "warning" : "neutral"}
-								rowId={`sandbox-denials-${environment.id}`}
-								testId={`sandbox-denials-${environment.id}`}
-							>
-								<span className="flex flex-col gap-2">
-									<span>{t("settings.sandbox.denials.title", { name: environment.name })}</span>
-									{lines.length === 0 ? (
-										<span>{t("settings.sandbox.denials.empty")}</span>
-									) : (
-										lines.map((line, index) => (
-											<code
-												key={`${index}-${line}`}
-												className="break-all tr-text-metadata text-text-muted"
-											>
-												{line}
-											</code>
-										))
-									)}
-								</span>
-							</SettingsNotice>
-						);
-					})}
-				</>
+												<div className="flex shrink-0 items-center gap-4">
+													{active ? (
+														<IconButton
+															variant="ghost"
+															size="s"
+															icon={RiFileListLine}
+															label={t("settings.sandbox.denials.action")}
+															tooltip={t("settings.sandbox.denials.action")}
+															disabled={denialsBusy === environment.id}
+															onClick={() => loadDenials(environment)}
+														/>
+													) : null}
+													{environment.state === "running" ? (
+														<IconButton
+															variant="ghost"
+															size="s"
+															icon={RiStopLine}
+															label={t("settings.sandbox.stop")}
+															tooltip={t("settings.sandbox.stop")}
+															disabled={busy === environment.id}
+															onClick={() => run(environment, "stop")}
+														/>
+													) : (
+														<>
+															<IconButton
+																variant="ghost"
+																size="s"
+																icon={RiPlayLine}
+																label={t("settings.sandbox.start")}
+																tooltip={t("settings.sandbox.start")}
+																disabled={busy === environment.id}
+																onClick={() => run(environment, "start")}
+															/>
+															<IconButton
+																variant="ghost"
+																size="s"
+																icon={RiDeleteBinLine}
+																label={t("settings.sandbox.remove")}
+																tooltip={t("settings.sandbox.remove")}
+																disabled={busy === environment.id}
+																onClick={() => run(environment, "remove")}
+															/>
+														</>
+													)}
+												</div>
+											</div>
+
+											{lines ? (
+												<div
+													data-testid={`sandbox-denials-${environment.id}`}
+													className="flex flex-col gap-4 rounded-sm border border-border-default bg-control-bg p-8"
+												>
+													<span className="tr-text-metadata text-text-default">
+														{t("settings.sandbox.denials.title", { name: environment.name })}
+													</span>
+													{lines.length === 0 ? (
+														<span className="tr-text-metadata text-text-muted">
+															{t("settings.sandbox.denials.empty")}
+														</span>
+													) : (
+														lines.map((line, index) => (
+															<code
+																key={`${index}-${line}`}
+																className="break-all tr-code-text-small text-text-muted"
+															>
+																{line}
+															</code>
+														))
+													)}
+												</div>
+											) : null}
+										</div>
+									);
+								})}
+							</div>
+						)}
+					</section>
+				</div>
 			) : null}
 		</SettingsPage>
 	);

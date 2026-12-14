@@ -8,6 +8,7 @@ import type {
 	SandboxState,
 	SandboxUsage,
 } from "@thinkrail/contracts";
+import { buildDockerEngineStatus, dockerSpawnEnv, resolveDockerBinary } from "./dockerSetup";
 import { type SandboxIdentity, sandboxIdentity, sandboxUser } from "./identity";
 import { SANDBOX_IMAGE_DEFINITIONS } from "./images";
 
@@ -130,8 +131,10 @@ interface CommandResult {
 
 async function command(args: string[], timeoutMs = 15_000): Promise<CommandResult> {
 	let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
+	const resolvedArgs =
+		args[0] === "docker" ? [resolveDockerBinary() ?? "docker", ...args.slice(1)] : args;
 	try {
-		proc = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
+		proc = Bun.spawn(resolvedArgs, { stdout: "pipe", stderr: "pipe", env: dockerSpawnEnv() });
 	} catch (error) {
 		return {
 			ok: false,
@@ -263,15 +266,26 @@ export class DockerSandboxEngine implements SandboxEngine {
 	}
 
 	async status(): Promise<SandboxEngineStatus> {
+		const binaryPath = resolveDockerBinary();
 		const result = await command(["docker", "version", "--format", "{{.Server.Version}}"]);
 		if (!result.ok) {
-			return {
-				kind: this.kind,
-				available: false,
-				detail: result.stderr || "Docker is not running.",
-			};
+			return buildDockerEngineStatus(
+				{
+					kind: this.kind,
+					available: false,
+					detail:
+						result.stderr ||
+						(binaryPath
+							? "Docker daemon is not running."
+							: 'Executable not found in $PATH: "docker"'),
+				},
+				binaryPath,
+			);
 		}
-		return { kind: this.kind, available: true, version: result.stdout };
+		return buildDockerEngineStatus(
+			{ kind: this.kind, available: true, version: result.stdout },
+			binaryPath,
+		);
 	}
 
 	async ensureImage(image: string): Promise<void> {
@@ -758,7 +772,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 		]);
 		const proc = Bun.spawn(
 			[
-				"docker",
+				resolveDockerBinary() ?? "docker",
 				"exec",
 				"-i",
 				"--workdir",
@@ -771,7 +785,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"-lc",
 				command,
 			],
-			{ stdout: "pipe", stderr: "pipe" },
+			{ stdout: "pipe", stderr: "pipe", env: dockerSpawnEnv() },
 		);
 		let killed = false;
 		const kill = () => {
@@ -806,7 +820,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 		]);
 		const proc = Bun.spawn(
 			[
-				"docker",
+				resolveDockerBinary() ?? "docker",
 				"exec",
 				"-i",
 				"--workdir",
@@ -817,7 +831,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 				name,
 				...command,
 			],
-			{ stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+			{ stdin: "pipe", stdout: "pipe", stderr: "pipe", env: dockerSpawnEnv() },
 		);
 		options.signal?.addEventListener("abort", () => proc.kill(), { once: true });
 		return {

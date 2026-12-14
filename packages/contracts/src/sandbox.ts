@@ -73,17 +73,35 @@ export interface SandboxEnvironment {
 	lastError?: string;
 }
 
+export type SandboxEnginePlatform = "darwin" | "win32" | "linux";
+
+export type SandboxEngineInstallState = "ready" | "daemon-stopped" | "missing";
+
 export interface SandboxEngineStatus {
 	kind: SandboxEngineKind;
 	available: boolean;
 	version?: string;
 	detail?: string;
+	platform?: SandboxEnginePlatform;
+	binaryPath?: string;
+	state?: SandboxEngineInstallState;
+	installCommand?: string;
+	installMethodLabel?: string;
+	canInstall?: boolean;
+	canStartDaemon?: boolean;
+	downloadUrl?: string;
 }
 
 export interface SandboxStatus {
 	settings: SandboxSettings;
 	engine: SandboxEngineStatus;
 	environments: SandboxEnvironment[];
+}
+
+export interface SandboxEngineActionResult {
+	ok: boolean;
+	status: SandboxStatus;
+	output: string;
 }
 
 /** Egress requests the environment's allowlist proxy refused, newest last. */

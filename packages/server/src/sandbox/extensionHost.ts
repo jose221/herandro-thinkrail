@@ -9,6 +9,7 @@ import type {
 	ServerExtension,
 } from "@thinkrail/extension-api/server";
 import { Type } from "typebox";
+import { dockerSpawnEnv, resolveDockerBinary } from "./dockerSetup";
 import { buildExtensionWorker } from "./extensionWorker";
 
 type ToolDefinition = Parameters<ExtensionAPI["registerTool"]>[0];
@@ -100,7 +101,7 @@ function startClient(
 	]);
 	const proc = Bun.spawn(
 		[
-			"docker",
+			resolveDockerBinary() ?? "docker",
 			"run",
 			"-i",
 			"--rm",
@@ -127,7 +128,7 @@ function startClient(
 			image,
 			"/tmp/worker.mjs",
 		],
-		{ stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+		{ stdin: "pipe", stdout: "pipe", stderr: "pipe", env: dockerSpawnEnv() },
 	);
 	let sequence = 0;
 	let buffer = "";
@@ -253,7 +254,11 @@ function startClient(
 			},
 			stop() {
 				proc.kill();
-				Bun.spawnSync(["docker", "rm", "-f", name], { stdout: "ignore", stderr: "ignore" });
+				Bun.spawnSync([resolveDockerBinary() ?? "docker", "rm", "-f", name], {
+					stdout: "ignore",
+					stderr: "ignore",
+					env: dockerSpawnEnv(),
+				});
 			},
 		},
 	};
