@@ -17,6 +17,7 @@ import {
 	RiUploadLine,
 } from "@remixicon/react";
 import {
+	GIT_CONTROL_LIMITS,
 	type GitCommitChecks,
 	type GitControlBranches,
 	type GitControlCommitFile,
@@ -45,6 +46,7 @@ import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PatchView, parsePatch } from "./GitPatch";
 import { startGitAutoRefresh } from "./gitAutoRefresh";
+import { chunkPaths, toggleFileSelection } from "./gitFileSelection";
 import { openDiffInTab } from "./openTabs";
 
 const COMMIT_PROMPT_STORAGE_KEY = "thinkrail:git:commit-prompt";
@@ -178,6 +180,8 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [branchFilter, setBranchFilter] = useState("");
 	const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
 	const [selectedStashRef, setSelectedStashRef] = useState<string | null>(null);
+	const [checkedStaged, setCheckedStaged] = useState<string[]>([]);
+	const [checkedUnstaged, setCheckedUnstaged] = useState<string[]>([]);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [failed, setFailed] = useState(false);
@@ -195,6 +199,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const visibleRef = useRef(visible);
 	const statusRef = useRef(status);
 	const nudgeTimerRef = useRef<number | null>(null);
+	const lastStagedAnchorRef = useRef<number | null>(null);
+	const lastUnstagedAnchorRef = useRef<number | null>(null);
+	const pendingShiftRef = useRef(false);
 
 	const load = useCallback(
 		async (options: { fetchFirst?: boolean; silent?: boolean } = {}) => {
@@ -350,16 +357,33 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		setBusy(null);
 	};
 
+	const batchControl = async (
+		method: "git.control.stage" | "git.control.unstage" | "git.control.discard",
+		paths: readonly string[],
+	): Promise<GitControlStatus | null> => {
+		let nextStatus: GitControlStatus | null = null;
+		for (const chunk of chunkPaths(paths, GIT_CONTROL_LIMITS.paths)) {
+			nextStatus = await getTransport().request(method, { workspaceId, paths: chunk });
+		}
+		return nextStatus;
+	};
+
 	const stage = (paths: string[]) =>
 		run("stage", async () => {
-			setStatus(await getTransport().request("git.control.stage", { workspaceId, paths }));
+			const nextStatus = await batchControl("git.control.stage", paths);
+			if (nextStatus) setStatus(nextStatus);
+			const acted = new Set(paths);
+			setCheckedUnstaged((prev) => prev.filter((path) => !acted.has(path)));
 			setSelectedFile(null);
 			setDiff(null);
 		});
 
 	const unstage = (paths: string[]) =>
 		run("unstage", async () => {
-			setStatus(await getTransport().request("git.control.unstage", { workspaceId, paths }));
+			const nextStatus = await batchControl("git.control.unstage", paths);
+			if (nextStatus) setStatus(nextStatus);
+			const acted = new Set(paths);
+			setCheckedStaged((prev) => prev.filter((path) => !acted.has(path)));
 			setSelectedFile(null);
 			setDiff(null);
 		});
@@ -407,10 +431,10 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const commitStaged = (andPush = false) =>
 		run(andPush ? "commit-push" : "commit", async () => {
 			if (autoStageOnCommit && staged.length === 0 && unstaged.length > 0) {
-				await getTransport().request("git.control.stage", {
-					workspaceId,
-					paths: unstaged.map((file) => file.path),
-				});
+				await batchControl(
+					"git.control.stage",
+					unstaged.map((file) => file.path),
+				);
 			}
 			const result = await getTransport().request("git.control.commit", {
 				workspaceId,
@@ -583,13 +607,17 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	};
 
 	const discardFiles = (paths: string[]) => {
+		if (paths.length === 0) return;
 		setConfirmAction({
 			title: t("git.discardTitle"),
 			description: t("git.discardConfirm", { count: paths.length }),
 			confirmLabel: t("git.discard"),
 			onConfirm: async () => {
 				await run("discard", async () => {
-					setStatus(await getTransport().request("git.control.discard", { workspaceId, paths }));
+					const nextStatus = await batchControl("git.control.discard", paths);
+					if (nextStatus) setStatus(nextStatus);
+					const acted = new Set(paths);
+					setCheckedUnstaged((prev) => prev.filter((path) => !acted.has(path)));
 					setSelectedFile(null);
 					setDiff(null);
 					toast.success(t("git.discarded"));
@@ -678,6 +706,12 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 	const staged = status?.files.filter((file) => file.staged) ?? [];
 	const unstaged = status?.files.filter((file) => !file.staged || file.unstaged) ?? [];
+	const stagedPathSet = new Set(staged.map((file) => file.path));
+	const unstagedPathSet = new Set(unstaged.map((file) => file.path));
+	const selectedStagedPaths = checkedStaged.filter((path) => stagedPathSet.has(path));
+	const selectedUnstagedPaths = checkedUnstaged.filter((path) => unstagedPathSet.has(path));
+	const selectedStagedSet = new Set(selectedStagedPaths);
+	const selectedUnstagedSet = new Set(selectedUnstagedPaths);
 	const filteredLog = useMemo(() => {
 		const query = filter.trim().toLowerCase();
 		if (query === "") return log;
@@ -1219,14 +1253,52 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 										) : (
 											<>
 												<section className="flex min-w-0 flex-col">
-													<div className="flex items-center gap-4 px-8 py-4">
+													<div className="flex flex-wrap items-center gap-4 px-8 py-4">
+														{staged.length > 0 ? (
+															<input
+																type="checkbox"
+																data-testid="git-staged-select-all"
+																aria-label={t("git.selectAllFiles")}
+																className="shrink-0 cursor-pointer"
+																checked={
+																	staged.length > 0 && selectedStagedPaths.length === staged.length
+																}
+																ref={(el) => {
+																	if (el) {
+																		el.indeterminate =
+																			selectedStagedPaths.length > 0 &&
+																			selectedStagedPaths.length < staged.length;
+																	}
+																}}
+																onChange={() => {
+																	setCheckedStaged(
+																		selectedStagedPaths.length === staged.length
+																			? []
+																			: staged.map((file) => file.path),
+																	);
+																	lastStagedAnchorRef.current = null;
+																}}
+															/>
+														) : null}
 														<h3 className="flex-1 tr-text-eyebrow text-text-muted">
 															{t("git.staged")} ({staged.length})
 														</h3>
-														{staged.length > 0 ? (
+														{selectedStagedPaths.length > 0 ? (
 															<Button
 																variant="ghost"
 																size="s"
+																iconLeft={RiSubtractLine}
+																data-testid="git-unstage-selected"
+																disabled={busy !== null}
+																onClick={() => void unstage(selectedStagedPaths)}
+															>
+																{t("git.unstageSelected", { count: selectedStagedPaths.length })}
+															</Button>
+														) : staged.length > 0 ? (
+															<Button
+																variant="ghost"
+																size="s"
+																data-testid="git-unstage-all"
 																disabled={busy !== null}
 																onClick={() => void unstage(staged.map((file) => file.path))}
 															>
@@ -1239,7 +1311,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															{t("git.noneStaged")}
 														</p>
 													) : (
-														staged.map((file) => (
+														staged.map((file, index) => (
 															<div
 																key={`staged:${file.path}`}
 																className={cn(
@@ -1249,6 +1321,29 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																		: "hover:bg-control-bg-hovered",
 																)}
 															>
+																<input
+																	type="checkbox"
+																	data-testid="git-staged-select"
+																	aria-label={t("git.selectFileCheckbox", { path: file.path })}
+																	className="shrink-0 cursor-pointer"
+																	checked={selectedStagedSet.has(file.path)}
+																	onClick={(event) => {
+																		pendingShiftRef.current = event.shiftKey;
+																	}}
+																	onChange={() => {
+																		const shiftKey = pendingShiftRef.current;
+																		pendingShiftRef.current = false;
+																		const res = toggleFileSelection(
+																			staged,
+																			selectedStagedPaths,
+																			index,
+																			lastStagedAnchorRef.current,
+																			shiftKey,
+																		);
+																		lastStagedAnchorRef.current = res.anchor;
+																		setCheckedStaged(res.next);
+																	}}
+																/>
 																<button
 																	type="button"
 																	className="flex min-w-0 flex-1 items-center gap-6 text-left"
@@ -1283,19 +1378,86 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 												</section>
 
 												<section className="flex min-w-0 flex-col border-border-default border-t">
-													<div className="flex items-center gap-4 px-8 py-4">
+													<div className="flex flex-wrap items-center gap-4 px-8 py-4">
+														{unstaged.length > 0 ? (
+															<input
+																type="checkbox"
+																data-testid="git-unstaged-select-all"
+																aria-label={t("git.selectAllFiles")}
+																className="shrink-0 cursor-pointer"
+																checked={
+																	unstaged.length > 0 &&
+																	selectedUnstagedPaths.length === unstaged.length
+																}
+																ref={(el) => {
+																	if (el) {
+																		el.indeterminate =
+																			selectedUnstagedPaths.length > 0 &&
+																			selectedUnstagedPaths.length < unstaged.length;
+																	}
+																}}
+																onChange={() => {
+																	setCheckedUnstaged(
+																		selectedUnstagedPaths.length === unstaged.length
+																			? []
+																			: unstaged.map((file) => file.path),
+																	);
+																	lastUnstagedAnchorRef.current = null;
+																}}
+															/>
+														) : null}
 														<h3 className="flex-1 tr-text-eyebrow text-text-muted">
 															{t("git.unstaged")} ({unstaged.length})
 														</h3>
-														{unstaged.length > 0 ? (
-															<Button
-																variant="ghost"
-																size="s"
-																disabled={busy !== null}
-																onClick={() => void stage(unstaged.map((file) => file.path))}
-															>
-																{t("git.stageAll")}
-															</Button>
+														{selectedUnstagedPaths.length > 0 ? (
+															<div className="flex items-center gap-2">
+																<Button
+																	variant="ghost"
+																	tone="danger"
+																	size="s"
+																	iconLeft={RiDeleteBin6Line}
+																	data-testid="git-discard-selected"
+																	disabled={busy !== null}
+																	onClick={() => discardFiles(selectedUnstagedPaths)}
+																>
+																	{t("git.discardSelected", {
+																		count: selectedUnstagedPaths.length,
+																	})}
+																</Button>
+																<Button
+																	variant="ghost"
+																	size="s"
+																	iconLeft={RiAddLine}
+																	data-testid="git-stage-selected"
+																	disabled={busy !== null}
+																	onClick={() => void stage(selectedUnstagedPaths)}
+																>
+																	{t("git.stageSelected", { count: selectedUnstagedPaths.length })}
+																</Button>
+															</div>
+														) : unstaged.length > 0 ? (
+															<div className="flex items-center gap-2">
+																<Button
+																	variant="ghost"
+																	tone="danger"
+																	size="s"
+																	iconLeft={RiDeleteBin6Line}
+																	data-testid="git-discard-all"
+																	disabled={busy !== null}
+																	onClick={() => discardFiles(unstaged.map((file) => file.path))}
+																>
+																	{t("git.discardAll")}
+																</Button>
+																<Button
+																	variant="ghost"
+																	size="s"
+																	data-testid="git-stage-all"
+																	disabled={busy !== null}
+																	onClick={() => void stage(unstaged.map((file) => file.path))}
+																>
+																	{t("git.stageAll")}
+																</Button>
+															</div>
 														) : null}
 													</div>
 													{unstaged.length === 0 ? (
@@ -1303,7 +1465,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															{t("git.noneUnstaged")}
 														</p>
 													) : (
-														unstaged.map((file) => (
+														unstaged.map((file, index) => (
 															<div
 																key={`unstaged:${file.path}`}
 																className={cn(
@@ -1313,6 +1475,29 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																		: "hover:bg-control-bg-hovered",
 																)}
 															>
+																<input
+																	type="checkbox"
+																	data-testid="git-unstaged-select"
+																	aria-label={t("git.selectFileCheckbox", { path: file.path })}
+																	className="shrink-0 cursor-pointer"
+																	checked={selectedUnstagedSet.has(file.path)}
+																	onClick={(event) => {
+																		pendingShiftRef.current = event.shiftKey;
+																	}}
+																	onChange={() => {
+																		const shiftKey = pendingShiftRef.current;
+																		pendingShiftRef.current = false;
+																		const res = toggleFileSelection(
+																			unstaged,
+																			selectedUnstagedPaths,
+																			index,
+																			lastUnstagedAnchorRef.current,
+																			shiftKey,
+																		);
+																		lastUnstagedAnchorRef.current = res.anchor;
+																		setCheckedUnstaged(res.next);
+																	}}
+																/>
 																<button
 																	type="button"
 																	className="flex min-w-0 flex-1 items-center gap-6 text-left"
@@ -1334,9 +1519,10 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																	</span>
 																</button>
 																<IconButton
-																	icon={RiArrowGoBackLine}
+																	icon={RiDeleteBin6Line}
 																	label={t("git.discard")}
 																	variant="ghost"
+																	tone="danger"
 																	size="s"
 																	disabled={busy !== null}
 																	onClick={() => discardFiles([file.path])}
