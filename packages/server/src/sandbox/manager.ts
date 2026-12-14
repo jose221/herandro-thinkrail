@@ -11,7 +11,11 @@ import type {
 	SandboxUsage,
 } from "@thinkrail/contracts";
 import { DEFAULT_SANDBOX_ALLOW } from "@thinkrail/contracts";
-import { installDockerEngine, startDockerEngineDaemon } from "./dockerSetup";
+import {
+	type DockerActionOutcome,
+	installDockerEngine,
+	startDockerEngineDaemon,
+} from "./dockerSetup";
 import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
 import type { SandboxGitBroker } from "./gitBroker";
 import { sandboxUser } from "./identity";
@@ -47,6 +51,7 @@ export interface SandboxManagerOptions {
 	now?: () => number;
 	id?: () => string;
 	gitBroker?: SandboxGitBroker;
+	startDaemon?: () => Promise<DockerActionOutcome>;
 }
 
 function containerName(environmentId: string): string {
@@ -74,6 +79,7 @@ export class SandboxManager {
 	private readonly gitBroker: SandboxGitBroker | undefined;
 	private readonly pending = new Map<string, Promise<SandboxEnvironment | null>>();
 	private readonly targets = new Map<string, SandboxTarget>();
+	private readonly startDaemon: () => Promise<DockerActionOutcome>;
 
 	constructor(options: SandboxManagerOptions) {
 		this.engine = options.engine;
@@ -82,6 +88,7 @@ export class SandboxManager {
 		this.now = options.now ?? Date.now;
 		this.id = options.id ?? randomUUID;
 		this.gitBroker = options.gitBroker;
+		this.startDaemon = options.startDaemon ?? startDockerEngineDaemon;
 	}
 
 	async status(): Promise<SandboxStatus> {
@@ -544,6 +551,7 @@ export class SandboxManager {
 		this.store.upsertEnvironment(environment);
 		this.targets.set(environment.id, target);
 		try {
+			await this.ensureEngineReady();
 			await this.engine.ensureImage(environment.image);
 			const endpoint = await this.gitBroker
 				?.ensure(environment.id, mountPathFor(target, mode))
@@ -618,10 +626,33 @@ export class SandboxManager {
 		}
 	}
 
+	private async ensureEngineReady(): Promise<void> {
+		const initial = await this.engine.status();
+		if (initial.available) return;
+		if (initial.state === "missing") {
+			throw new Error("Docker is not installed. Install Docker from Settings › Sandbox.");
+		}
+		if (initial.canStartDaemon) {
+			const started = await this.startDaemon();
+			const after = await this.engine.status();
+			if (after.available) return;
+			throw new Error(
+				started.output ||
+					after.detail ||
+					"Docker daemon could not be started. Open Docker Desktop / Colima and click Refresh.",
+			);
+		}
+		throw new Error(
+			initial.detail ||
+				"Docker daemon is not running. Start Docker in Settings › Sandbox and try again.",
+		);
+	}
+
 	private async startEnvironment(
 		environment: SandboxEnvironment,
 		target?: SandboxTarget,
 	): Promise<SandboxEnvironment> {
+		await this.ensureEngineReady();
 		if (this.gitBroker) {
 			const known = target ?? this.targets.get(environment.id);
 			if (known) {

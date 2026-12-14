@@ -5,6 +5,7 @@ import {
 	buildDockerEngineStatus,
 	currentPlatform,
 	inspectDockerMetadata,
+	resolveLiveDockerSocketHost,
 } from "./dockerSetup";
 
 describe("dockerSetup", () => {
@@ -63,5 +64,25 @@ describe("dockerSetup", () => {
 		);
 		expect(stopped.state).toBe("daemon-stopped");
 		expect(stopped.canInstall).toBe(true);
+	});
+
+	test("resolves alternate macOS Docker sockets (Colima / OrbStack) when desktop socket is absent", () => {
+		expect(
+			resolveLiveDockerSocketHost(
+				"darwin",
+				"/Users/client",
+				(p) => p === "/Users/client/.colima/default/docker.sock",
+			),
+		).toBe("unix:///Users/client/.colima/default/docker.sock");
+
+		expect(
+			resolveLiveDockerSocketHost(
+				"darwin",
+				"/Users/client",
+				(p) => p === "/Users/client/.orbstack/run/docker.sock",
+			),
+		).toBe("unix:///Users/client/.orbstack/run/docker.sock");
+
+		expect(resolveLiveDockerSocketHost("darwin", "/Users/client", () => false)).toBeUndefined();
 	});
 });

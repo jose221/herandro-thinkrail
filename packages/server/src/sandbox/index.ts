@@ -6,6 +6,8 @@ export {
 	dockerSpawnEnv,
 	inspectDockerMetadata,
 	resolveDockerBinary,
+	resolveDockerHost,
+	resolveLiveDockerSocketHost,
 } from "./dockerSetup";
 export {
 	__testing as __sandboxEngineTesting,

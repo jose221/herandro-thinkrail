@@ -2,7 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_SANDBOX_SETTINGS, type SandboxUsage } from "@thinkrail/contracts";
+import {
+	DEFAULT_SANDBOX_SETTINGS,
+	type SandboxEngineStatus,
+	type SandboxUsage,
+} from "@thinkrail/contracts";
 import { SandboxBashOperations } from "./bash";
 import {
 	__testing as __sandboxEngineTesting,
@@ -37,7 +41,7 @@ class FakeEngine implements SandboxEngine {
 	failUsage = false;
 	runAs = "1000:1000";
 
-	async status() {
+	async status(): Promise<SandboxEngineStatus> {
 		return { kind: this.kind, available: true, version: "test" };
 	}
 	async ensureImage() {
@@ -465,4 +469,47 @@ test("sandbox bash refuses a cwd outside the mounted workspace", async () => {
 	await expect(
 		ops.exec("cat /etc/passwd", "/projects/app/workspace-2", { onData: () => {} }),
 	).rejects.toThrow("escapes the workspace");
+});
+
+test("start and ensureEnvironment auto-start a stopped Docker daemon when available", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
+	dirs.push(dir);
+	const store = new SandboxStore(join(dir, "sandbox.json"));
+	store.updateSettings({ enabled: true });
+
+	let daemonStarted = false;
+	const engine = new FakeEngine();
+	engine.status = async () =>
+		daemonStarted
+			? { kind: "docker", available: true, version: "29.0.0", state: "ready" }
+			: {
+					kind: "docker",
+					available: false,
+					state: "daemon-stopped",
+					canStartDaemon: true,
+					detail: "Docker daemon stopped",
+				};
+
+	let startCalls = 0;
+	const manager = new SandboxManager({
+		engine,
+		store,
+		id: () => "env-wake",
+		startDaemon: async () => {
+			startCalls += 1;
+			daemonStarted = true;
+			return { ok: true, output: "started" };
+		},
+	});
+
+	const env = await manager.ensureEnvironment({
+		workspaceId: "ws-1",
+		projectId: "p-1",
+		projectName: "Project",
+		worktreePath: "/projects/app/workspace-1",
+		projectPath: "/projects/app",
+		kind: "managed",
+	});
+	expect(startCalls).toBe(1);
+	expect(env?.state).toBe("running");
 });

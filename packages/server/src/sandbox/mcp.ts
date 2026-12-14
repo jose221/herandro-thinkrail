@@ -9,7 +9,7 @@ import {
 	StdioTransport,
 	StreamableHttpTransport,
 } from "@earendil-works/pi-mcp";
-import { augmentedDockerPath, resolveDockerBinary } from "./dockerSetup";
+import { augmentedDockerPath, resolveDockerBinary, resolveDockerHost } from "./dockerSetup";
 import type { SandboxManager, SandboxTarget } from "./manager";
 import { sandboxContainerName } from "./manager";
 
@@ -139,8 +139,10 @@ class SandboxStdioTransport implements McpTransport {
 		const user = await this.manager.user(environment.id);
 		const env = resolveEnv(this.config.env, this.server);
 		const command = [this.config.command, ...(this.config.args ?? [])].map(shellQuote).join(" ");
+		const resolvedHost = resolveDockerHost();
 		const dockerEnv: Record<string, string> = {
 			PATH: augmentedDockerPath(process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"),
+			...(resolvedHost ? { DOCKER_HOST: resolvedHost } : {}),
 		};
 		for (const name of [
 			"HOME",

@@ -1,11 +1,13 @@
 import { spawn } from "bun-pty";
-import { augmentedDockerPath, resolveDockerBinary } from "./dockerSetup";
+import { augmentedDockerPath, resolveDockerBinary, resolveDockerHost } from "./dockerSetup";
 import type { SandboxManager, SandboxTarget } from "./manager";
 import { sandboxContainerName } from "./manager";
 
 function dockerEnv(): Record<string, string> {
+	const resolvedHost = resolveDockerHost();
 	const env: Record<string, string> = {
 		PATH: augmentedDockerPath(process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"),
+		...(resolvedHost ? { DOCKER_HOST: resolvedHost } : {}),
 	};
 	for (const name of [
 		"HOME",

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import type {
@@ -80,13 +80,57 @@ export function augmentedDockerPath(
 	return merged.join(delimiter);
 }
 
+function isUnixSocket(socketPath: string): boolean {
+	try {
+		return statSync(socketPath).isSocket();
+	} catch {
+		return false;
+	}
+}
+
+export function resolveLiveDockerSocketHost(
+	platform: SandboxEnginePlatform = currentPlatform(),
+	home = homedir(),
+	checkSocket: (path: string) => boolean = isUnixSocket,
+): string | undefined {
+	if (platform === "win32") return undefined;
+	const candidates =
+		platform === "darwin"
+			? [
+					join(home, ".docker", "run", "docker.sock"),
+					join(home, ".colima", "default", "docker.sock"),
+					join(home, ".colima", "docker.sock"),
+					join(home, ".orbstack", "run", "docker.sock"),
+					join(home, ".rd", "docker.sock"),
+					"/var/run/docker.sock",
+				]
+			: [
+					"/var/run/docker.sock",
+					join(home, ".docker", "desktop", "docker.sock"),
+					join(home, ".colima", "default", "docker.sock"),
+				];
+	for (const candidate of candidates) {
+		if (checkSocket(candidate)) return `unix://${candidate}`;
+	}
+	return undefined;
+}
+
+export function resolveDockerHost(
+	baseEnv: Record<string, string | undefined> = process.env,
+	platform: SandboxEnginePlatform = currentPlatform(),
+): string | undefined {
+	return baseEnv.DOCKER_HOST || resolveLiveDockerSocketHost(platform);
+}
+
 export function dockerSpawnEnv(
 	baseEnv: Record<string, string | undefined> = process.env,
 	platform: SandboxEnginePlatform = currentPlatform(),
 ): Record<string, string | undefined> {
+	const dockerHost = resolveDockerHost(baseEnv, platform);
 	return {
 		...baseEnv,
 		PATH: augmentedDockerPath(baseEnv.PATH ?? "", platform),
+		...(dockerHost ? { DOCKER_HOST: dockerHost } : {}),
 	};
 }
 
@@ -340,6 +384,10 @@ export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 			if (colima) {
 				const started = await runSetupCommand([colima, "start"], 180_000);
 				if (started.output) outputs.push(started.output);
+				const dockerBin = resolveDockerBinary();
+				if (dockerBin) {
+					await runSetupCommand([dockerBin, "context", "use", "colima"], 10_000);
+				}
 				const ready = await waitForDockerReady(20_000);
 				return { ok: ready, output: outputs.join("\n") };
 			}
@@ -418,6 +466,8 @@ async function installOnMacOs(): Promise<DockerActionOutcome> {
 			const colima = resolveCommand("colima", "darwin") ?? join(dirname(brew), "colima");
 			const startRes = await runSetupCommand([colima, "start"], 240_000, brewEnv);
 			if (startRes.output) outputs.push(startRes.output);
+			const dockerBin = resolveDockerBinary() ?? join(dirname(brew), "docker");
+			await runSetupCommand([dockerBin, "context", "use", "colima"], 10_000, brewEnv);
 			const ready = await waitForDockerReady(25_000);
 			return {
 				ok: ready,

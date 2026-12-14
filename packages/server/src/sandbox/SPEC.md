@@ -21,7 +21,8 @@ lazily on first use.
 - **Public surface (barrel):** `SandboxManager`, `DockerSandboxEngine`, `SandboxStore`,
   `defaultSandboxStore`, `sandboxContainerName`, `SandboxTarget`, `SandboxWorkspaceKind`, `SandboxEngine`,
   `SandboxContainerSpec`, `sandboxMcpTransport`, `parseGitCommand`, `gitBrokerRefusal`, `runGitBroker`,
-  `resolveDockerBinary`, `dockerSpawnEnv`, `augmentedDockerPath`, `inspectDockerMetadata`.
+  `resolveDockerBinary`, `dockerSpawnEnv`, `augmentedDockerPath`, `inspectDockerMetadata`,
+  `resolveDockerHost`, `resolveLiveDockerSocketHost`.
 - **Allowed deps:** `persistence` (`dataDir`), `contracts`, Node `fs`/`path`/`crypto`, `Bun.spawn`,
   the pi `BashOperations` and `McpTransportFactory` types, and the pi MCP transport runtime for the
   stdio bridge.
