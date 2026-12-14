@@ -15,6 +15,7 @@
 		"./focus": "./focus.ts",
 		"./folder-chains": "./folder-chains.ts",
 		"./fonts": "./fonts.ts",
+		"./input": "./input.tsx",
 		"./keyboard": "./keyboard.ts",
 		"./keycaps": "./keycaps.tsx",
 		"./local-keys": "./local-keys.tsx",

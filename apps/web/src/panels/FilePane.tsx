@@ -257,7 +257,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				<Toolbar
 					data-testid="resource-view-toggle"
 					aria-label={t("panels.filePane.resourceView")}
-					className="flex h-32 shrink-0 items-center gap-8 border-border-default border-b bg-container-header-bg px-12"
+					className="flex h-panel-header-row shrink-0 items-center justify-end gap-8 border-border-default border-b bg-container-header-bg px-12"
 				>
 					<div className="flex min-w-0 flex-1 items-center gap-6">
 						<FileTypeIcon path={tab.path} active className="size-14 shrink-0" />
