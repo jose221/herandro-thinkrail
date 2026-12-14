@@ -13,6 +13,7 @@ import {
 	randomId,
 	readLayoutNavigationClock,
 	readLayoutSelection,
+	resourceTabName,
 	terminalName,
 } from "../../lib";
 import type {
@@ -91,6 +92,7 @@ export const LAYOUT_TOOLS: readonly LayoutToolId[] = [
 	"git",
 	"debug",
 	"context",
+	"resources",
 	"sandboxTerminal",
 	"ssh",
 ];
@@ -109,6 +111,7 @@ export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
 	git: "right",
 	debug: "right",
 	context: "right",
+	resources: "right",
 	sandboxTerminal: "right",
 	ssh: "right",
 };
@@ -127,6 +130,7 @@ const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
 	git: "Git",
 	debug: "Debug",
 	context: "Context",
+	resources: "Resources",
 	sandboxTerminal: "Sandbox Terminal",
 	ssh: "SSH & Tunnels",
 };
@@ -145,6 +149,7 @@ const LAYOUT_TOOL_NAME_KEYS = {
 	git: "workbench.tool.git",
 	debug: "workbench.tool.debug",
 	context: "workbench.tool.context",
+	resources: "workbench.tool.resources",
 	sandboxTerminal: "workbench.tool.sandboxTerminal",
 	ssh: "workbench.tool.ssh",
 } as const satisfies Record<LayoutToolId, MessageKey>;
@@ -177,6 +182,8 @@ export function layoutTabName(
 			return tab.name || (isMessageKey(tab.titleKey) ? t(tab.titleKey) : tab.panel);
 		case "file":
 			return tab.name;
+		case "resource":
+			return resourceTabName(t, tab);
 	}
 }
 
@@ -741,7 +748,8 @@ export function moveTabToGroup(
 		movingTab.kind === "chat" ||
 		movingTab.kind === "acp-chat" ||
 		movingTab.kind === "document" ||
-		movingTab.kind === "extension"
+		movingTab.kind === "extension" ||
+		movingTab.kind === "resource"
 	) {
 		return { reason: t("workbench.layout.destinationGroupMissing") };
 	}
@@ -1357,17 +1365,18 @@ export function closePlacedResource(
 	return placed ? closeLayoutTab(document, placed.id) : { document };
 }
 
+export function layoutTabSessionId(tab: LayoutTab): string | null {
+	if (tab.kind === "chat" || tab.kind === "resource") return tab.sessionId;
+	return tab.kind === "document" && tab.documentKind === "todo-plan" ? tab.sourceId : null;
+}
+
 export function removeSessionLayoutTabs(
 	document: WorkspaceLayoutDocument,
 	sessionId: string,
 ): WorkspaceLayoutDocument {
 	const ids = collectAllGroups(document)
 		.flatMap((group) => group.tabs)
-		.filter(
-			(tab) =>
-				(tab.kind === "chat" && tab.sessionId === sessionId) ||
-				(tab.kind === "document" && tab.documentKind === "todo-plan" && tab.sourceId === sessionId),
-		)
+		.filter((tab) => layoutTabSessionId(tab) === sessionId)
 		.map((tab) => tab.id);
 	return ids.reduce(removeTabEverywhere, document);
 }

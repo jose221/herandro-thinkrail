@@ -1838,6 +1838,7 @@ export type LayoutToolId =
 	| "debug"
 	| "artifacts"
 	| "context"
+	| "resources"
 	| "sandboxTerminal"
 	| "ssh";
 
@@ -1855,6 +1856,7 @@ export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"debug",
 	"artifacts",
 	"context",
+	"resources",
 	"sandboxTerminal",
 	"ssh",
 ];

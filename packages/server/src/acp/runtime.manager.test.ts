@@ -517,6 +517,7 @@ test("uses ACP handshake, session identity, prompt updates, and isolated persist
 			available: true,
 			authenticated: true,
 			canLogout: false,
+			mcpHttpSupported: false,
 			authMethods: [],
 		});
 		expect(await manager.listClientModels("workspace", config.id)).toEqual([
@@ -875,6 +876,7 @@ test("supports ACP v2 auth, config options, permissions, message upserts, and re
 			available: true,
 			authenticated: true,
 			canLogout: true,
+			mcpHttpSupported: false,
 			agentTitle: "Fake ACP v2",
 			agentVersion: "test",
 			authMethods: [
@@ -1268,6 +1270,7 @@ test("discovers bounded auth methods and authenticates only agent-managed method
 			available: true,
 			authenticated: true,
 			canLogout: false,
+			mcpHttpSupported: false,
 			authMethods: [
 				{
 					id: "agent-login",

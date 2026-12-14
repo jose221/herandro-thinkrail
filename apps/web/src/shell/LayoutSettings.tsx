@@ -12,6 +12,7 @@ import {
 	LAYOUT_PLAN_PRESET_PROTOCOL_VERSION,
 	type LayoutPreset,
 	type LayoutToolId,
+	RESOURCES_TOOL_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { t as translate, useT } from "@thinkrail/locales/react";
@@ -94,6 +95,11 @@ const NEWER_HOST_TOOLS: readonly { tool: LayoutToolId; since: number; message: M
 		tool: "context",
 		since: CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
 		message: "workbench.layoutSettings.contextNeedsNewerHost",
+	},
+	{
+		tool: "resources",
+		since: RESOURCES_TOOL_PROTOCOL_VERSION,
+		message: "workbench.layoutSettings.resourcesNeedsNewerHost",
 	},
 ];
 

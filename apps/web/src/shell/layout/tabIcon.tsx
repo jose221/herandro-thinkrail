@@ -25,6 +25,10 @@ import {
 	RiLineChartFill,
 	RiLineChartLine,
 	RiListCheck3,
+	RiPlugFill,
+	RiPlugLine,
+	RiRobot2Fill,
+	RiRobot2Line,
 	RiSendPlaneFill,
 	RiSendPlaneLine,
 	RiServerFill,
@@ -34,6 +38,8 @@ import {
 	RiShieldCheckLine,
 	RiSmartphoneFill,
 	RiSmartphoneLine,
+	RiStackFill,
+	RiStackLine,
 	RiTaskFill,
 	RiTaskLine,
 	RiTerminalBoxFill,
@@ -65,6 +71,12 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 			return <RiListCheck3 className={cls} />;
 		case "extension":
 			return active ? <RiApps2Fill className={cls} /> : <RiApps2Line className={cls} />;
+		case "resource":
+			if (tab.resource === "subagent")
+				return active ? <RiRobot2Fill className={cls} /> : <RiRobot2Line className={cls} />;
+			if (tab.resource === "mcp")
+				return active ? <RiPlugFill className={cls} /> : <RiPlugLine className={cls} />;
+			return active ? <RiTerminalBoxFill className={cls} /> : <RiTerminalBoxLine className={cls} />;
 		case "terminal":
 			return active ? <RiTerminalBoxFill className={cls} /> : <RiTerminalBoxLine className={cls} />;
 		case "tool":
@@ -103,6 +115,8 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 					) : (
 						<RiDonutChartLine className={cls} />
 					);
+				case "resources":
+					return active ? <RiStackFill className={cls} /> : <RiStackLine className={cls} />;
 				case "sandboxTerminal":
 					return (
 						<span className="relative inline-flex">

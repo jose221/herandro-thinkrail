@@ -44,6 +44,10 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   adapters, browser and Android stay on the host. Images build automatically on first use.
   `.git` is read-only inside the agent container, while git commands go through a host broker (agent
   shell) or a per-environment sidecar (scripts).
+- **Settings › Languages & LSP** — built-in Tree-sitter AST syntax diagnostics and one-click
+  install/uninstall management for Language Server Protocol (LSP) servers (`kotlin-language-server`,
+  `jdtls`, `typescript-language-server`, `pyright`, `rust-analyzer`, `gopls`, Angular/Vue/Svelte, and
+  more) powering cross-file navigation, type diagnostics, and completions.
 
 ### Interface
 - **Settings › Appearance** — themes, light/dark/system mode, and (desktop app only) interface zoom,

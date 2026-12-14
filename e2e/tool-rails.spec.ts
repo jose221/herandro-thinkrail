@@ -248,6 +248,7 @@ test("rail clusters include unplaced tools, boundary drops create panes, and too
 		[
 			"tool-rail-plan",
 			"tool-rail-context",
+			"tool-rail-resources",
 			"tool-rail-review",
 			"tool-rail-requests",
 			"tool-rail-memory",
@@ -273,6 +274,7 @@ test("rail clusters include unplaced tools, boundary drops create panes, and too
 		[
 			"tool-rail-plan",
 			"tool-rail-context",
+			"tool-rail-resources",
 			"tool-rail-review",
 			"tool-rail-requests",
 			"tool-rail-memory",
@@ -294,6 +296,7 @@ test("rail clusters include unplaced tools, boundary drops create panes, and too
 		[
 			"tool-rail-plan",
 			"tool-rail-context",
+			"tool-rail-resources",
 			"tool-rail-review",
 			"tool-rail-files",
 			"tool-rail-requests",
@@ -322,7 +325,13 @@ test("rail clusters include unplaced tools, boundary drops create panes, and too
 			"tool-rail-git",
 		],
 		["empty-rail-group"],
-		["tool-rail-plan", "tool-rail-context", "tool-rail-requests", "tool-rail-memory"],
+		[
+			"tool-rail-plan",
+			"tool-rail-context",
+			"tool-rail-resources",
+			"tool-rail-requests",
+			"tool-rail-memory",
+		],
 		["tool-rail-review"],
 	]);
 	await expect(page.getByTestId("tool-rail-review")).toHaveClass(/text-text-subtle/);

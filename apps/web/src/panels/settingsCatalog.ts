@@ -502,6 +502,20 @@ export const SETTING = {
 		description: "settings.chat.messageOrderDescription",
 		keywords: ["oldest first", "newest first"],
 	},
+	composerCollapse: {
+		id: "composer-collapse",
+		section: SettingsSection.Chat,
+		label: "settings.chat.composerCollapse",
+		description: "settings.chat.composerCollapseDescription",
+		keywords: ["message box", "island", "compact", "collapse"],
+	},
+	resourcesCardEdge: {
+		id: "resources-card-edge",
+		section: SettingsSection.Chat,
+		label: "settings.chat.resourcesCardEdge",
+		description: "settings.chat.resourcesCardEdgeDescription",
+		keywords: ["resources", "background", "header", "bottom", "pin", "docked"],
+	},
 	composerSize: {
 		id: "composer-size",
 		section: SettingsSection.Chat,
@@ -729,6 +743,13 @@ export const SETTING = {
 		description: "settings.sandbox.enable.description",
 		keywords: ["sandbox", "container", "docker", "isolation", "security"],
 		requiresProtocolVersion: SANDBOX_PROTOCOL_VERSION,
+	},
+	codeLanguagesLsp: {
+		id: "code-languages-lsp",
+		section: SettingsSection.CodeLanguages,
+		label: "settings.codeLanguages.title",
+		description: "settings.codeLanguages.description",
+		keywords: ["lsp", "language server", "tree-sitter", "diagnostics", "autocomplete", "kotlin"],
 	},
 } as const satisfies Record<string, SettingEntry>;
 

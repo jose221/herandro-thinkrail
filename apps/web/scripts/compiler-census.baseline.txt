@@ -10,14 +10,15 @@
 ../../packages/resource-renderers/src/renderers/pdf/Diff.tsx PdfDiff
 ../../packages/resource-renderers/src/renderers/pdf/View.tsx PdfView
 ../../packages/resource-renderers/src/renderers/pdf/usePdfDocument.ts usePdfDocument
+../../packages/resource-renderers/src/support/MonacoEditor.tsx MonacoEditor
 ../../packages/resource-renderers/src/support/useScrollViewState.ts useScrollViewState
 ../../thinkrail-extensions/ask-user-question/web/AskUserQuestionCard.tsx AskUserQuestionCard
 src/chat/ChatTranscript.tsx useVirtualRows
 src/chat/Composer.tsx Composer
 src/chat/HistoryOverlay.tsx Highlight
-src/chat/resources/ResourcesInspector.tsx ResourcesInspector
 src/panels/AndroidEmulatorPane.tsx AndroidEmulatorPane
 src/panels/BrowserPane.tsx BrowserPane
+src/panels/CodeLanguagesSettings.tsx CodeLanguagesSettings
 src/panels/branches.ts useBranchList
 src/panels/useBranchStatus.ts useBranchStatus
 src/panels/useLiveTabContent.ts useLiveTabContent

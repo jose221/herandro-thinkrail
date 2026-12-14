@@ -51,6 +51,7 @@ describe("settingsNavGroups", () => {
 					SettingsSection.Extensions,
 					SettingsSection.Mcp,
 					SettingsSection.Templates,
+					SettingsSection.CodeLanguages,
 				],
 			],
 			[
@@ -91,6 +92,7 @@ describe("settingsNavGroups", () => {
 				SettingsSection.Templates,
 				SettingsSection.Environment,
 				SettingsSection.Sandbox,
+				SettingsSection.CodeLanguages,
 			],
 			[
 				SettingsSection.Appearance,

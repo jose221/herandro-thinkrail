@@ -86,7 +86,7 @@ export const BUILTIN_LAYOUT_PRESETS: readonly LayoutPreset[] = [
 			},
 			{
 				id: "balanced-right-bottom",
-				tools: ["plan", "context", "review", "requests", "memory", "debug", "ssh"],
+				tools: ["plan", "context", "resources", "review", "requests", "memory", "debug", "ssh"],
 			},
 		]),
 		bottom: bottom(true, [{ id: "balanced-bottom", tools: [] }]),
