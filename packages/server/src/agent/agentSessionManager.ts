@@ -241,11 +241,12 @@ interface Entry {
 	toolResponseWaiters: ToolResponseWaiters;
 	mcpHost: McpSessionHost;
 	extraUsageWarned: boolean;
-	unavailableSavedModel: SavedModelRef | undefined;
+	unavailableModel: UnavailableModel | undefined;
 	extraParams: ModelExtraParamValues;
 }
 
 type SavedModelRef = Pick<WireModel, "provider" | "id">;
+type UnavailableModel = SavedModelRef | "unoffered";
 
 const sessions = new Map<string, Entry>();
 let sessionLifecycleGeneration = 0;
@@ -1212,10 +1213,13 @@ function admitRun(entry: Entry): void {
 	if (entry.reloadRunning) {
 		throw new Error("The chat is reloading its resources — try again in a moment.");
 	}
-	const saved = entry.unavailableSavedModel;
-	if (saved) {
+	const unavailable = entry.unavailableModel;
+	if (unavailable === "unoffered") {
+		throw new Error("No model is selected for this chat. Choose a model to continue.");
+	}
+	if (unavailable) {
 		throw new Error(
-			`The chat's saved model ${saved.provider}/${saved.id} is unavailable. Choose a model to continue.`,
+			`The chat's saved model ${unavailable.provider}/${unavailable.id} is unavailable. Choose a model to continue.`,
 		);
 	}
 }
@@ -1410,7 +1414,7 @@ async function prepareSessionEntry(
 		toolResponseWaiters,
 		mcpHost,
 		extraUsageWarned: false,
-		unavailableSavedModel: undefined,
+		unavailableModel: undefined,
 		extraParams: {},
 	};
 	entry.commandHistory = archiveCommandHistory(
@@ -1561,7 +1565,7 @@ async function registerSession(
 	mcpHost: McpSessionHost,
 	lifecycleToken: WorkspaceLifecycleToken,
 	announceCreation = false,
-	unavailableSavedModel?: SavedModelRef,
+	unavailableModel?: UnavailableModel,
 	requestedExtraParams?: ModelExtraParamValues,
 ): Promise<CreateSessionResult> {
 	const prepared = await prepareSessionEntry(
@@ -1580,8 +1584,8 @@ async function registerSession(
 		abandonPreparedEntry(prepared.entry);
 		throw new Error(`Workspace is unavailable: ${workspaceId}`);
 	}
-	prepared.entry.unavailableSavedModel = unavailableSavedModel;
-	if (session.model && !unavailableSavedModel) {
+	prepared.entry.unavailableModel = unavailableModel;
+	if (session.model && !unavailableModel) {
 		const defs = getModelExtraParams(session.model.provider, session.model.id);
 		const sanitized = sanitizeExtraParamSelections(defs, requestedExtraParams);
 		prepared.entry.extraParams = sanitized;
@@ -1621,7 +1625,7 @@ async function registerSession(
 	void warnAnthropicExtraUsage(prepared.entry);
 	if (session.settingsManager.isProjectTrusted() !== piResourceTrustFor(workspaceId))
 		await requestSessionReload(session.sessionId);
-	return prepared.result;
+	return unavailableModel ? { ...prepared.result, model: null } : prepared.result;
 }
 
 export async function createSession(input: CreateSessionInput): Promise<CreateSessionResult> {
@@ -1791,6 +1795,14 @@ async function createParentSessionInternal(
 			),
 		});
 		session = result.session;
+		const chosenByPi = agentOptions.model ? undefined : session.model;
+		const unavailableModel: UnavailableModel | undefined =
+			unavailableSavedModel ??
+			(chosenByPi &&
+			generation.runtime.getModel(chosenByPi.provider, chosenByPi.id) &&
+			!settledAvailableModels(generation.runtime).some((model) => sameModel(model, chosenByPi))
+				? "unoffered"
+				: undefined);
 		return await registerSession(
 			session,
 			workspaceId,
@@ -1801,7 +1813,7 @@ async function createParentSessionInternal(
 			mcpHost,
 			lifecycleToken,
 			announceCreation,
-			unavailableSavedModel,
+			unavailableModel,
 			requestedExtraParams,
 		);
 	} catch (error) {
@@ -1864,7 +1876,7 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 		title: displayedSessionTitle(session.sessionName),
 		...entryFirstPrompt(entry),
 		model:
-			session.model && !entry.unavailableSavedModel
+			session.model && !entry.unavailableModel
 				? sessionWireModel(session.model, entry.generation, entry.extraParams)
 				: null,
 		thinkingLevel: session.thinkingLevel,
@@ -2535,6 +2547,16 @@ export async function respondToTool(
 		throw new Error(`${RESPONDABILITY_ERRORS.not_awaiting}: ${toolCallId}`);
 	}
 	const content = await describeToolResponse(verdict.toolName, verdict.args, response, interactive);
+	if (entry.unavailableModel) {
+		if (entry.reloadRunning) {
+			throw new Error("The chat is reloading its resources — try again in a moment.");
+		}
+		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
+			triggerTurn: false,
+		});
+		publishEntryState(entry);
+		return;
+	}
 	const release = admitPreflight(entry);
 	try {
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
@@ -2974,7 +2996,7 @@ export async function setSessionModel(sessionId: string, model: WireModel): Prom
 		entry.extraParams = sanitized;
 		const effective = withExtraParams(resolved, defs, sanitized);
 		await entry.session.setModel(effective);
-		entry.unavailableSavedModel = undefined;
+		entry.unavailableModel = undefined;
 		return sessionWireModel(effective, entry.generation, sanitized);
 	});
 }
@@ -2986,7 +3008,7 @@ export async function setSessionExtraParams(
 	const entry = mustGetEntry(sessionId);
 	return serializeModelWrite(entry, async () => {
 		const current = entry.session.model;
-		if (!current || entry.unavailableSavedModel) {
+		if (!current || entry.unavailableModel) {
 			throw new Error(`Session ${sessionId} has no active model`);
 		}
 		const base = resolveWireModel(entry.generation.runtime, current);
@@ -3083,9 +3105,9 @@ export function setSessionThinkingLevel(sessionId: string, level: ThinkingLevel)
 }
 
 export function getSessionStats(sessionId: string): SessionStats {
-	const session = mustGet(sessionId);
-	const stats = session.getSessionStats();
-	const { contextUsage } = stats;
+	const entry = mustGetEntry(sessionId);
+	const stats = entry.session.getSessionStats();
+	const contextUsage = entry.unavailableModel ? undefined : stats.contextUsage;
 	return {
 		sessionId: stats.sessionId,
 		totalMessages: stats.totalMessages,
@@ -3102,7 +3124,10 @@ export function getSessionStats(sessionId: string): SessionStats {
 }
 
 export function getContextBreakdown(sessionId: string): ContextBreakdown {
-	return contextBreakdownOf(sessionId, mustGet(sessionId));
+	const entry = mustGetEntry(sessionId);
+	return contextBreakdownOf(sessionId, entry.session, {
+		hideModel: entry.unavailableModel !== undefined,
+	});
 }
 
 function reconcileSubagentUsageInBackground(workspaceId: string, sessionId: string): void {
