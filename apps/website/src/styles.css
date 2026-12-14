@@ -1706,6 +1706,17 @@ html.anim .chat-demo [data-step].on {
 	color: var(--accent);
 }
 
+.install-heading-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.install-heading-row h2 {
+	margin: 0;
+}
+
 .desktop-download-list {
 	margin: 18px 0 10px;
 	border-top: 1px solid var(--border2);

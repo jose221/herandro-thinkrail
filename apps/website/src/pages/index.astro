@@ -4,8 +4,10 @@ import CliInstall from "../components/CliInstall.astro";
 import IdeShell from "../components/IdeShell.astro";
 import { heroDownloadTarget } from "../heroDownload";
 import { desktopInstallerPlatforms } from "../installCommands";
+import { getAppVersion } from "../releaseVersion";
 
 const heroDownload = heroDownloadTarget(undefined, undefined);
+const appVersion = getAppVersion();
 ---
 
 <!doctype html>
@@ -68,7 +70,7 @@ const heroDownload = heroDownloadTarget(undefined, undefined);
 								<span data-hero-download-label>{heroDownload.label}</span>
 							</a>
 							<a class="hero-download-other" href="#install">
-								Other platforms & CLI
+								v{appVersion} · Other platforms & CLI
 								<svg class="i" aria-hidden="true"><use href="#i-chevron-down" /></svg>
 							</a>
 						</div>
@@ -428,14 +430,17 @@ const heroDownload = heroDownloadTarget(undefined, undefined);
 
 				<section class="file-section" id="install" data-file="INSTALL.md">
 					<p class="file-comment">&lt;!-- INSTALL.md --&gt;</p>
-					<h2>Install</h2>
+					<div class="install-heading-row">
+						<h2>Install</h2>
+						<span class="spec-badge badge-accent" data-release-version={appVersion}>v{appVersion}</span>
+					</div>
 					<p>Choose your platform and start working.</p>
 					<div class="desktop-download-list">
 						{desktopInstallerPlatforms.map((installer) => (
 							<div class="desktop-download-row" data-desktop-platform={installer.id}>
 								<div class="desktop-download-row-label">
 									<strong class="desktop-download-platform">{installer.label}</strong>
-									<span class="desktop-download-compatibility">{installer.detail}</span>
+									<span class="desktop-download-compatibility">{installer.detail} · v{appVersion}</span>
 								</div>
 								<div class="desktop-download-row-actions">
 									{installer.downloads.map((download) => (
@@ -445,6 +450,7 @@ const heroDownload = heroDownloadTarget(undefined, undefined);
 							</div>
 						))}
 					</div>
+					<p class="install-linux-note">macOS (unsigned): if Gatekeeper blocks first launch after moving to <code>/Applications</code>, run <code>xattr -dr com.apple.quarantine /Applications/ThinkRail.app</code>.</p>
 					<p class="install-linux-note">Linux: extract the archive, run <code>./installer</code>, and check the <a href="https://github.com/jose221/herandro-thinkrail#install">native library requirements</a>.</p>
 					<h3 class="install-cli-heading">Browser UI via command line</h3>
 					<p class="browser-ui-note">Install the local launcher, then run <code>thinkrail</code> to open the browser UI.</p>

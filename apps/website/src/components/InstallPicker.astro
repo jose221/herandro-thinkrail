@@ -1,11 +1,13 @@
 ---
 import { desktopInstallerPlatforms, installCommands, windowsShellLabels } from "../installCommands";
+import { getAppVersion } from "../releaseVersion";
 
 interface Props {
 	idPrefix: string;
 }
 
 const { idPrefix } = Astro.props;
+const appVersion = getAppVersion();
 ---
 
 <div class:list={["install-picker", `install-picker-${idPrefix}`]} data-install-picker={idPrefix}>
@@ -38,7 +40,7 @@ const { idPrefix } = Astro.props;
 			>
 				<p class="install-fallback-heading">{label}</p>
 				<div class="desktop-install">
-					<span class="desktop-install-detail">{detail}</span>
+					<span class="desktop-install-detail">{detail} · v{appVersion}</span>
 					<div class="desktop-install-actions">
 						{downloads.map((download) => (
 							<a class="btn btn-primary desktop-download-link" href={download.href} aria-label={`${download.label} for ${label}: ${detail}`}>

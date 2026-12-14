@@ -558,6 +558,7 @@ export const SettingsSection = {
 	Text: "text",
 	Acp: "acp",
 	Sandbox: "sandbox",
+	CodeLanguages: "code-languages",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];
 

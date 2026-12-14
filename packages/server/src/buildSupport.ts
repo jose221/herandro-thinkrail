@@ -8,6 +8,7 @@ import {
 	STAGED_HOST_SKILLS_ROUTE,
 	stagedExtensionSkillRoute,
 } from "./extensions";
+import { TREE_SITTER_WASM_FILES } from "./lsp/treeSitterDiagnostics";
 
 export type DesktopRuntimeTarget =
 	| "darwin-arm64"
@@ -34,6 +35,8 @@ export interface BuildRuntimeSources {
 		readonly macos: string;
 		readonly windows: string;
 	};
+	readonly treeSitterCoreWasm: string;
+	readonly treeSitterGrammars: readonly string[];
 }
 
 const require = createRequire(import.meta.url);
@@ -67,6 +70,11 @@ export function resolveBuildRuntimeSources(): BuildRuntimeSources {
 		"release",
 	);
 	const trashLib = join(dirname(require.resolve("trash")), "lib");
+	const treeSitterCoreWasm = requiredPath(require.resolve("web-tree-sitter/tree-sitter.wasm"));
+	const treeSitterOutDir = join(dirname(require.resolve("tree-sitter-wasms/package.json")), "out");
+	const treeSitterGrammars = TREE_SITTER_WASM_FILES.map((file) =>
+		requiredPath(join(treeSitterOutDir, file)),
+	);
 	return {
 		extensions,
 		skillRoots,
@@ -81,5 +89,7 @@ export function resolveBuildRuntimeSources(): BuildRuntimeSources {
 			macos: requiredPath(join(trashLib, "macos-trash")),
 			windows: requiredPath(join(trashLib, "windows-trash.exe")),
 		},
+		treeSitterCoreWasm,
+		treeSitterGrammars,
 	};
 }

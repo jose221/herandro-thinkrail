@@ -133,6 +133,13 @@ for (const helper of Object.values(sources.trashHelpers)) {
 }
 if (process.platform !== "win32") chmodSync(join(runtimeDir, "macos-trash"), 0o755);
 
+const treeSitterDir = join(runtimeDir, "tree-sitter");
+mkdirSync(treeSitterDir, { recursive: true });
+copyFileSync(sources.treeSitterCoreWasm, join(treeSitterDir, "tree-sitter.wasm"));
+for (const grammar of sources.treeSitterGrammars) {
+	copyFileSync(grammar, join(treeSitterDir, basename(grammar)));
+}
+
 try {
 	writeFileSync(
 		generatedEntry,
@@ -140,6 +147,23 @@ try {
 import { bootHost, registerBundledRuntime, reportDesktopError } from "@thinkrail/server";
 
 export async function startDesktopHost(options) {
+  process.env.THINKRAIL_TREE_SITTER_DIR = options.runtimeDir + "/tree-sitter";
+  if (process.platform === "darwin") {
+    const home = process.env.HOME || "";
+    const extraDirs = [
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      "/Applications/Docker.app/Contents/Resources/bin",
+      home ? home + "/.bun/bin" : "",
+      home ? home + "/.local/bin" : "",
+      home ? home + "/.cargo/bin" : "",
+    ].filter(Boolean);
+    const current = (process.env.PATH || "").split(":").filter(Boolean);
+    for (const dir of extraDirs) {
+      if (!current.includes(dir)) current.push(dir);
+    }
+    process.env.PATH = current.join(":");
+  }
   await registerBundledRuntime({
     ${bundledRuntimeKeys.factories}: [${sources.extensions.map((_, index) => `factory${index}`).join(", ")}],
     ${bundledRuntimeKeys.skillsDir}: options.runtimeDir + "/skills",

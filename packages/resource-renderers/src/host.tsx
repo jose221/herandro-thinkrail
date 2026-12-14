@@ -1,6 +1,7 @@
 import type { Theme } from "@pierre/highlights";
 import type {
 	EditorCompletionItem,
+	EditorDiagnostic,
 	IdeHover,
 	IdeLocations,
 	ResourceMeta,
@@ -56,6 +57,16 @@ export interface ResourceCodeHost {
 		character: number;
 		triggerCharacter?: string;
 	}): Promise<EditorCompletionItem[]>;
+	diagnostics?(input: {
+		workspaceId: string;
+		path: string;
+		text: string;
+	}): Promise<EditorDiagnostic[]>;
+	subscribeDiagnostics?(
+		workspaceId: string,
+		path: string,
+		onDiagnostics: (diagnostics: EditorDiagnostic[]) => void,
+	): () => void;
 	definition?(input: ResourceCodePosition): Promise<IdeLocations>;
 	references?(
 		input: ResourceCodePosition & { includeDeclaration?: boolean },

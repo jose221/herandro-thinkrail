@@ -300,10 +300,15 @@ import { localesDir, readLocalLocales } from "../locales";
 import { logger } from "../log";
 import {
 	completeEditorCode,
+	diagnoseEditorCode,
 	editorHover,
 	findEditorDefinition,
 	findEditorImplementations,
 	findEditorReferences,
+	getRunningLspKeys,
+	installLspServer,
+	listLspCatalog,
+	uninstallLspServer,
 } from "../lsp";
 import {
 	commitChecks,
@@ -1338,6 +1343,20 @@ const handlers: WsHandlers = {
 			...(sandbox ? { sandbox } : {}),
 		});
 	},
+	"editor.diagnostics": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return [];
+		const sandbox = lspSandboxFor(p.workspaceId);
+		return diagnoseEditorCode({
+			workspaceRoot,
+			path: p.path,
+			text: p.text,
+			...(sandbox ? { sandbox } : {}),
+		});
+	},
+	"lsp.list": () => listLspCatalog(getRunningLspKeys()),
+	"lsp.install": (p) => installLspServer(p.id, getRunningLspKeys()),
+	"lsp.uninstall": (p) => uninstallLspServer(p.id, getRunningLspKeys()),
 	"ide.symbols": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return [];

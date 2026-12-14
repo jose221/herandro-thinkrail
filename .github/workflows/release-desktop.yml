@@ -107,6 +107,9 @@ jobs:
       - name: Stage release assets
         shell: bash
         run: |
+          if [ "${{ matrix.label }}" = "macos-arm64" ]; then
+            bash scripts/package-macos-dmg.sh
+          fi
           mkdir -p dist-release
           cp -r apps/desktop/artifacts/* dist-release/ || true
           if [ "${{ matrix.label }}" = "macos-arm64" ] && [ -f apps/desktop/artifacts/macos-arm64-ThinkRail.dmg ]; then

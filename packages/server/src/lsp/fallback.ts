@@ -50,6 +50,12 @@ const LANGUAGE_DEFAULTS: Record<
 		{ label: "HashMap", kind: KIND.Struct, detail: "std::collections::HashMap<K, V>" },
 		{ label: "Arc", kind: KIND.Struct, detail: "std::sync::Arc<T>" },
 		{ label: "Mutex", kind: KIND.Struct, detail: "std::sync::Mutex<T>" },
+		{ label: "tokio::spawn", kind: KIND.Function, detail: "Tokio async task" },
+		{ label: "axum::Router", kind: KIND.Struct, detail: "Axum web router" },
+		{ label: "axum::Json", kind: KIND.Struct, detail: "Axum JSON extractor" },
+		{ label: "serde::Serialize", kind: KIND.Interface, detail: "Serde derive" },
+		{ label: "serde::Deserialize", kind: KIND.Interface, detail: "Serde derive" },
+		{ label: "loco_rs::prelude", kind: KIND.Module, detail: "Loco (Laravel-style Rust)" },
 	],
 	python: [
 		{ label: "def", kind: KIND.Keyword },
@@ -67,6 +73,35 @@ const LANGUAGE_DEFAULTS: Record<
 		{ label: "Dict", kind: KIND.Interface, detail: "typing.Dict" },
 		{ label: "List", kind: KIND.Interface, detail: "typing.List" },
 		{ label: "Path", kind: KIND.Class, detail: "pathlib.Path" },
+		{ label: "FastAPI", kind: KIND.Class, detail: "fastapi.FastAPI" },
+		{ label: "APIRouter", kind: KIND.Class, detail: "fastapi.APIRouter" },
+		{ label: "Depends", kind: KIND.Function, detail: "fastapi.Depends" },
+		{ label: "HTTPException", kind: KIND.Class, detail: "fastapi.HTTPException" },
+		{ label: "BaseModel", kind: KIND.Class, detail: "pydantic.BaseModel" },
+		{ label: "Flask", kind: KIND.Class, detail: "flask.Flask" },
+		{ label: "jsonify", kind: KIND.Function, detail: "flask.jsonify" },
+		{ label: "models.Model", kind: KIND.Class, detail: "django.db.models.Model" },
+		{ label: "JsonResponse", kind: KIND.Class, detail: "django.http.JsonResponse" },
+	],
+	kotlin: [
+		{ label: "fun", kind: KIND.Keyword, detail: "Kotlin function" },
+		{ label: "suspend fun", kind: KIND.Snippet, detail: "Coroutine suspend function" },
+		{ label: "val", kind: KIND.Keyword },
+		{ label: "var", kind: KIND.Keyword },
+		{ label: "data class", kind: KIND.Keyword },
+		{ label: "sealed class", kind: KIND.Keyword },
+		{ label: "object", kind: KIND.Keyword },
+		{ label: "companion object", kind: KIND.Snippet },
+		{ label: "when", kind: KIND.Keyword },
+		{ label: "println", kind: KIND.Function, detail: "kotlin.io.println" },
+		{ label: "listOf", kind: KIND.Function, detail: "kotlin.collections.listOf" },
+		{ label: "mutableListOf", kind: KIND.Function, detail: "kotlin.collections.mutableListOf" },
+		{ label: "mapOf", kind: KIND.Function, detail: "kotlin.collections.mapOf" },
+		{ label: "Flow", kind: KIND.Interface, detail: "kotlinx.coroutines.flow.Flow" },
+		{ label: "StateFlow", kind: KIND.Interface, detail: "kotlinx.coroutines.flow.StateFlow" },
+		{ label: "@RestController", kind: KIND.Interface, detail: "Spring Boot REST controller" },
+		{ label: "@GetMapping", kind: KIND.Interface, detail: "Spring Boot GET mapping" },
+		{ label: "@PostMapping", kind: KIND.Interface, detail: "Spring Boot POST mapping" },
 	],
 	java: [
 		{ label: "public", kind: KIND.Keyword },
@@ -88,6 +123,44 @@ const LANGUAGE_DEFAULTS: Record<
 			detail: "java.util.concurrent.CompletableFuture",
 		},
 		{ label: "Override", kind: KIND.Interface, detail: "@Override" },
+		{ label: "@SpringBootApplication", kind: KIND.Interface, detail: "Spring Boot entry" },
+		{ label: "@RestController", kind: KIND.Interface, detail: "Spring Web REST controller" },
+		{ label: "@Service", kind: KIND.Interface, detail: "Spring Service bean" },
+		{ label: "@Repository", kind: KIND.Interface, detail: "Spring Data repository" },
+		{ label: "@Autowired", kind: KIND.Interface, detail: "Spring DI" },
+		{
+			label: "ResponseEntity",
+			kind: KIND.Class,
+			detail: "org.springframework.http.ResponseEntity",
+		},
+	],
+	php: [
+		{ label: "function", kind: KIND.Keyword },
+		{ label: "public function", kind: KIND.Snippet },
+		{ label: "namespace", kind: KIND.Keyword },
+		{ label: "use", kind: KIND.Keyword },
+		{ label: "class", kind: KIND.Keyword },
+		{ label: "return", kind: KIND.Keyword },
+		{ label: "Route::get", kind: KIND.Method, detail: "Laravel Router" },
+		{ label: "Route::post", kind: KIND.Method, detail: "Laravel Router" },
+		{ label: "Eloquent\\Model", kind: KIND.Class, detail: "Laravel Eloquent Model" },
+		{ label: "Request", kind: KIND.Class, detail: "Illuminate\\Http\\Request" },
+		{ label: "response()->json", kind: KIND.Function, detail: "Laravel JSON response" },
+		{ label: "Schema::create", kind: KIND.Method, detail: "Laravel Migration" },
+		{ label: "Artisan::command", kind: KIND.Method, detail: "Laravel Console" },
+		{ label: "collect", kind: KIND.Function, detail: "Laravel Collection helper" },
+		{ label: "dd", kind: KIND.Function, detail: "Dump and die" },
+	],
+	blade: [
+		{ label: "@extends", kind: KIND.Keyword, detail: "Blade layout inheritance" },
+		{ label: "@section", kind: KIND.Keyword, detail: "Blade section" },
+		{ label: "@endsection", kind: KIND.Keyword },
+		{ label: "@yield", kind: KIND.Keyword, detail: "Blade yield" },
+		{ label: "@if", kind: KIND.Keyword },
+		{ label: "@foreach", kind: KIND.Keyword },
+		{ label: "@csrf", kind: KIND.Keyword, detail: "Laravel CSRF token field" },
+		{ label: "@vite", kind: KIND.Keyword, detail: "Laravel Vite asset directive" },
+		{ label: "@include", kind: KIND.Keyword },
 	],
 	csharp: [
 		{ label: "namespace", kind: KIND.Keyword },
@@ -125,6 +198,11 @@ const LANGUAGE_DEFAULTS: Record<
 		{ label: "fmt.Println", kind: KIND.Function, detail: "fmt" },
 		{ label: "fmt.Errorf", kind: KIND.Function, detail: "fmt" },
 		{ label: "errors.New", kind: KIND.Function, detail: "errors" },
+		{ label: "http.HandlerFunc", kind: KIND.Interface, detail: "net/http" },
+		{ label: "gin.Context", kind: KIND.Struct, detail: "github.com/gin-gonic/gin" },
+		{ label: "fiber.Ctx", kind: KIND.Struct, detail: "github.com/gofiber/fiber/v2" },
+		{ label: "echo.Context", kind: KIND.Interface, detail: "github.com/labstack/echo/v4" },
+		{ label: "facades.Route", kind: KIND.Module, detail: "Goravel (Laravel-style Go)" },
 	],
 	typescript: [
 		{ label: "export", kind: KIND.Keyword },
@@ -136,6 +214,13 @@ const LANGUAGE_DEFAULTS: Record<
 		{ label: "Promise", kind: KIND.Class, detail: "ES2022" },
 		{ label: "Record", kind: KIND.Interface, detail: "TypeScript utility" },
 		{ label: "Partial", kind: KIND.Interface, detail: "TypeScript utility" },
+		{ label: "@Component", kind: KIND.Interface, detail: "@angular/core" },
+		{ label: "@Injectable", kind: KIND.Interface, detail: "@angular/core" },
+		{ label: "signal", kind: KIND.Function, detail: "@angular/core" },
+		{ label: "computed", kind: KIND.Function, detail: "@angular/core" },
+		{ label: "effect", kind: KIND.Function, detail: "@angular/core" },
+		{ label: "inject", kind: KIND.Function, detail: "@angular/core" },
+		{ label: "process.env", kind: KIND.Property, detail: "Node.js" },
 	],
 	javascript: [
 		{ label: "export", kind: KIND.Keyword },
@@ -144,14 +229,24 @@ const LANGUAGE_DEFAULTS: Record<
 		{ label: "await", kind: KIND.Keyword },
 		{ label: "Promise", kind: KIND.Class, detail: "ES2022" },
 		{ label: "console.log", kind: KIND.Method, detail: "Console" },
+		{ label: "process.env", kind: KIND.Property, detail: "Node.js" },
 	],
 	html: [
 		{ label: "div", kind: KIND.Keyword, detail: "HTML element" },
 		{ label: "section", kind: KIND.Keyword, detail: "HTML element" },
+		{ label: "main", kind: KIND.Keyword, detail: "HTML element" },
+		{ label: "header", kind: KIND.Keyword, detail: "HTML element" },
+		{ label: "footer", kind: KIND.Keyword, detail: "HTML element" },
+		{ label: "nav", kind: KIND.Keyword, detail: "HTML element" },
 		{ label: "button", kind: KIND.Keyword, detail: "HTML element" },
 		{ label: "input", kind: KIND.Keyword, detail: "HTML element" },
 		{ label: "form", kind: KIND.Keyword, detail: "HTML element" },
 		{ label: "script", kind: KIND.Keyword, detail: "HTML element" },
+		{ label: "link", kind: KIND.Keyword, detail: "HTML element" },
+		{ label: "*ngIf", kind: KIND.Property, detail: "Angular structural directive" },
+		{ label: "*ngFor", kind: KIND.Property, detail: "Angular structural directive" },
+		{ label: "@if", kind: KIND.Keyword, detail: "Angular control flow" },
+		{ label: "@for", kind: KIND.Keyword, detail: "Angular control flow" },
 	],
 	css: [
 		{ label: "display", kind: KIND.Property, detail: "CSS property" },
@@ -160,6 +255,17 @@ const LANGUAGE_DEFAULTS: Record<
 		{ label: "align-items", kind: KIND.Property, detail: "CSS property" },
 		{ label: "justify-content", kind: KIND.Property, detail: "CSS property" },
 		{ label: "gap", kind: KIND.Property, detail: "CSS property" },
+		{ label: "border-radius", kind: KIND.Property, detail: "CSS property" },
+		{ label: "background-color", kind: KIND.Property, detail: "CSS property" },
+	],
+	sql: [
+		{ label: "SELECT", kind: KIND.Keyword },
+		{ label: "FROM", kind: KIND.Keyword },
+		{ label: "WHERE", kind: KIND.Keyword },
+		{ label: "JOIN", kind: KIND.Keyword },
+		{ label: "INSERT INTO", kind: KIND.Keyword },
+		{ label: "UPDATE", kind: KIND.Keyword },
+		{ label: "CREATE TABLE", kind: KIND.Keyword },
 	],
 };
 
@@ -223,13 +329,29 @@ async function readWorkspaceLibraries(workspaceRoot: string): Promise<Map<string
 	}
 	const libsByLang = new Map<string, string[]>();
 
-	const [pkgRaw, cargoRaw, pyprojectRaw, reqRaw, goModRaw, pomRaw, entries] = await Promise.all([
+	const [
+		pkgRaw,
+		cargoRaw,
+		pyprojectRaw,
+		reqRaw,
+		envYmlRaw,
+		goModRaw,
+		pomRaw,
+		composerRaw,
+		gradleRaw,
+		gradleKtsRaw,
+		entries,
+	] = await Promise.all([
 		readIfExists(join(workspaceRoot, "package.json")),
 		readIfExists(join(workspaceRoot, "Cargo.toml")),
 		readIfExists(join(workspaceRoot, "pyproject.toml")),
 		readIfExists(join(workspaceRoot, "requirements.txt")),
+		readIfExists(join(workspaceRoot, "environment.yml")),
 		readIfExists(join(workspaceRoot, "go.mod")),
 		readIfExists(join(workspaceRoot, "pom.xml")),
+		readIfExists(join(workspaceRoot, "composer.json")),
+		readIfExists(join(workspaceRoot, "build.gradle")),
+		readIfExists(join(workspaceRoot, "build.gradle.kts")),
 		readdir(workspaceRoot).catch(() => [] as string[]),
 	]);
 
@@ -244,18 +366,51 @@ async function readWorkspaceLibraries(workspaceRoot: string): Promise<Map<string
 				...Object.keys(pkg.devDependencies ?? {}),
 			];
 			libsByLang.set("typescript", jsDeps);
+			libsByLang.set("typescriptreact", jsDeps);
 			libsByLang.set("javascript", jsDeps);
+			libsByLang.set("javascriptreact", jsDeps);
 		} catch {}
 	}
 	if (cargoRaw) libsByLang.set("rust", parseCargoDeps(cargoRaw));
 	const pyDeps = [
 		...(pyprojectRaw ? parsePythonDeps(pyprojectRaw) : []),
 		...(reqRaw ? parsePythonDeps(reqRaw) : []),
+		...(envYmlRaw
+			? [...envYmlRaw.matchAll(/^\s*-\s*([A-Za-z0-9_.-]+)/gm)]
+					.map((m) => m[1] ?? "")
+					.filter((name) => name && name !== "pip")
+			: []),
 	];
 	if (pyDeps.length > 0) libsByLang.set("python", [...new Set(pyDeps)]);
 	if (goModRaw) libsByLang.set("go", parseGoModDeps(goModRaw));
 	if (pomRaw) {
 		libsByLang.set("java", parseXmlTagValues(pomRaw, /<artifactId>([^<]+)<\/artifactId>/g));
+	}
+	if (composerRaw) {
+		try {
+			const composer = JSON.parse(composerRaw) as {
+				require?: Record<string, string>;
+				"require-dev"?: Record<string, string>;
+			};
+			const phpDeps = [
+				...Object.keys(composer.require ?? {}),
+				...Object.keys(composer["require-dev"] ?? {}),
+			];
+			libsByLang.set("php", phpDeps);
+			libsByLang.set("blade", phpDeps);
+		} catch {}
+	}
+	const gradleText = gradleKtsRaw ?? gradleRaw;
+	if (gradleText) {
+		const gradleDeps = [
+			...gradleText.matchAll(/["']([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+)(?::[^"']*)?["']/g),
+		]
+			.map((m) => m[1] ?? "")
+			.filter(Boolean);
+		if (gradleDeps.length > 0) {
+			libsByLang.set("kotlin", gradleDeps);
+			libsByLang.set("java", [...(libsByLang.get("java") ?? []), ...gradleDeps]);
+		}
 	}
 	for (const name of entries) {
 		if (extname(name).toLowerCase() === ".csproj") {

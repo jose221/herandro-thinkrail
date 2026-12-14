@@ -1,18 +1,38 @@
-import { existsSync } from "node:fs";
-import { extname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
 	EditorCompletionItem,
+	EditorDiagnostic,
+	EditorDiagnosticsPush,
 	IdeHover,
 	IdeLocations,
 	IdeNavigationSource,
 } from "@thinkrail/contracts";
 import { findWorkspaceDefinition, findWorkspaceUsages } from "../search";
+import { fallbackDiagnostics } from "./diagnosticsFallback";
 import { fallbackCompletions } from "./fallback";
 import { hoverToMarkdown, toHoverRange, toIdeLocations, wordAtPosition } from "./navigation";
+import { treeSitterDiagnostics } from "./treeSitterDiagnostics";
 
 const IDLE_TTL_MS = 5 * 60_000;
 const COMPLETION_TIMEOUT_MS = 2_500;
+type DiagnosticsPublisher = (push: EditorDiagnosticsPush) => void;
+let diagnosticsPublisher: DiagnosticsPublisher | null = null;
+
+export function setDiagnosticsPublisher(publisher: DiagnosticsPublisher | null): void {
+	diagnosticsPublisher = publisher;
+}
+
+export function getRunningLspKeys(): Set<string> {
+	const keys = new Set<string>();
+	for (const fullKey of processes.keys()) {
+		const parts = fullKey.split("::");
+		if (parts[1]) keys.add(parts[1]);
+	}
+	return keys;
+}
 const NAVIGATION_TIMEOUT_MS = 6_000;
 const INITIALIZE_TIMEOUT_MS = 45_000;
 const MAX_COMPLETION_ITEMS = 80;
@@ -22,7 +42,27 @@ interface LspSpec {
 	serverKey: string;
 	languageId: string;
 	candidates: readonly (readonly string[])[];
+	rootMarkers?: readonly string[];
 }
+
+const GRADLE_ROOT_MARKERS = [
+	"settings.gradle.kts",
+	"settings.gradle",
+	"pom.xml",
+	"build.gradle.kts",
+	"build.gradle",
+] as const;
+const TS_ROOT_MARKERS = ["tsconfig.json", "jsconfig.json", "package.json"] as const;
+const PYTHON_ROOT_MARKERS = [
+	"pyproject.toml",
+	"pyrightconfig.json",
+	"setup.py",
+	"requirements.txt",
+] as const;
+const RUST_ROOT_MARKERS = ["Cargo.toml"] as const;
+const GO_ROOT_MARKERS = ["go.mod"] as const;
+const PHP_ROOT_MARKERS = ["composer.json"] as const;
+const CLANG_ROOT_MARKERS = ["compile_commands.json", "CMakeLists.txt"] as const;
 
 /** A running sandbox environment whose container runs the language server. */
 export interface LspSandboxContext {
@@ -30,74 +70,136 @@ export interface LspSandboxContext {
 }
 
 const LANGUAGE_SPECS: Record<string, LspSpec> = {
-	".rs": { serverKey: "rust", languageId: "rust", candidates: [["rust-analyzer"]] },
+	".rs": {
+		serverKey: "rust",
+		languageId: "rust",
+		candidates: [["rust-analyzer"]],
+		rootMarkers: RUST_ROOT_MARKERS,
+	},
 	".ts": {
 		serverKey: "ts",
 		languageId: "typescript",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".tsx": {
 		serverKey: "ts",
 		languageId: "typescriptreact",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".mts": {
 		serverKey: "ts",
 		languageId: "typescript",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".cts": {
 		serverKey: "ts",
 		languageId: "typescript",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".js": {
 		serverKey: "ts",
 		languageId: "javascript",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".jsx": {
 		serverKey: "ts",
 		languageId: "javascriptreact",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".mjs": {
 		serverKey: "ts",
 		languageId: "javascript",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".cjs": {
 		serverKey: "ts",
 		languageId: "javascript",
 		candidates: [["typescript-language-server", "--stdio"]],
+		rootMarkers: TS_ROOT_MARKERS,
 	},
 	".py": {
 		serverKey: "python",
 		languageId: "python",
-		candidates: [["pyright-langserver", "--stdio"], ["pylsp"]],
+		candidates: [
+			["pyright-langserver", "--stdio"],
+			["basedpyright-langserver", "--stdio"],
+			["ruff", "server"],
+			["pylsp"],
+		],
+		rootMarkers: PYTHON_ROOT_MARKERS,
 	},
-	".java": { serverKey: "java", languageId: "java", candidates: [["jdtls"]] },
+	".java": {
+		serverKey: "java",
+		languageId: "java",
+		candidates: [["jdtls"]],
+		rootMarkers: GRADLE_ROOT_MARKERS,
+	},
 	".kt": {
 		serverKey: "kotlin",
 		languageId: "kotlin",
-		candidates: [["kotlin-language-server"], ["kotlin-lsp"]],
+		candidates: [["kotlin-lsp", "--stdio"], ["kotlin-language-server"]],
+		rootMarkers: GRADLE_ROOT_MARKERS,
 	},
 	".kts": {
 		serverKey: "kotlin",
 		languageId: "kotlin",
-		candidates: [["kotlin-language-server"], ["kotlin-lsp"]],
+		candidates: [["kotlin-lsp", "--stdio"], ["kotlin-language-server"]],
+		rootMarkers: GRADLE_ROOT_MARKERS,
+	},
+	".gradle": {
+		serverKey: "kotlin",
+		languageId: "gradle",
+		candidates: [["kotlin-language-server"]],
+		rootMarkers: GRADLE_ROOT_MARKERS,
 	},
 	".cs": {
 		serverKey: "csharp",
 		languageId: "csharp",
 		candidates: [["csharp-ls"], ["OmniSharp", "-lsp"]],
 	},
-	".go": { serverKey: "go", languageId: "go", candidates: [["gopls"]] },
-	".c": { serverKey: "clangd", languageId: "c", candidates: [["clangd"]] },
-	".cpp": { serverKey: "clangd", languageId: "cpp", candidates: [["clangd"]] },
-	".cc": { serverKey: "clangd", languageId: "cpp", candidates: [["clangd"]] },
-	".h": { serverKey: "clangd", languageId: "c", candidates: [["clangd"]] },
-	".hpp": { serverKey: "clangd", languageId: "cpp", candidates: [["clangd"]] },
+	".go": {
+		serverKey: "go",
+		languageId: "go",
+		candidates: [["gopls"]],
+		rootMarkers: GO_ROOT_MARKERS,
+	},
+	".c": {
+		serverKey: "clangd",
+		languageId: "c",
+		candidates: [["clangd"]],
+		rootMarkers: CLANG_ROOT_MARKERS,
+	},
+	".cpp": {
+		serverKey: "clangd",
+		languageId: "cpp",
+		candidates: [["clangd"]],
+		rootMarkers: CLANG_ROOT_MARKERS,
+	},
+	".cc": {
+		serverKey: "clangd",
+		languageId: "cpp",
+		candidates: [["clangd"]],
+		rootMarkers: CLANG_ROOT_MARKERS,
+	},
+	".h": {
+		serverKey: "clangd",
+		languageId: "c",
+		candidates: [["clangd"]],
+		rootMarkers: CLANG_ROOT_MARKERS,
+	},
+	".hpp": {
+		serverKey: "clangd",
+		languageId: "cpp",
+		candidates: [["clangd"]],
+		rootMarkers: CLANG_ROOT_MARKERS,
+	},
 	".swift": {
 		serverKey: "swift",
 		languageId: "swift",
@@ -111,7 +213,33 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 	".html": {
 		serverKey: "html",
 		languageId: "html",
-		candidates: [["vscode-html-language-server", "--stdio"]],
+		candidates: [
+			["vscode-html-language-server", "--stdio"],
+			["ngserver", "--stdio"],
+		],
+	},
+	".blade.php": {
+		serverKey: "php",
+		languageId: "blade",
+		candidates: [
+			["intelephense", "--stdio"],
+			["vscode-html-language-server", "--stdio"],
+		],
+	},
+	".vue": {
+		serverKey: "vue",
+		languageId: "vue",
+		candidates: [["vue-language-server", "--stdio"]],
+	},
+	".svelte": {
+		serverKey: "svelte",
+		languageId: "svelte",
+		candidates: [["svelteserver", "--stdio"]],
+	},
+	".astro": {
+		serverKey: "astro",
+		languageId: "astro",
+		candidates: [["astro-ls", "--stdio"]],
 	},
 	".css": {
 		serverKey: "css",
@@ -123,10 +251,40 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 		languageId: "scss",
 		candidates: [["vscode-css-language-server", "--stdio"]],
 	},
+	".less": {
+		serverKey: "css",
+		languageId: "less",
+		candidates: [["vscode-css-language-server", "--stdio"]],
+	},
 	".json": {
 		serverKey: "json",
 		languageId: "json",
 		candidates: [["vscode-json-language-server", "--stdio"]],
+	},
+	".yaml": {
+		serverKey: "yaml",
+		languageId: "yaml",
+		candidates: [["yaml-language-server", "--stdio"]],
+	},
+	".yml": {
+		serverKey: "yaml",
+		languageId: "yaml",
+		candidates: [["yaml-language-server", "--stdio"]],
+	},
+	".toml": {
+		serverKey: "toml",
+		languageId: "toml",
+		candidates: [["taplo", "lsp", "stdio"]],
+	},
+	".sql": {
+		serverKey: "sql",
+		languageId: "sql",
+		candidates: [["sqls"]],
+	},
+	".xml": {
+		serverKey: "xml",
+		languageId: "xml",
+		candidates: [["lemminx"], ["vscode-html-language-server", "--stdio"]],
 	},
 	".php": {
 		serverKey: "php",
@@ -135,14 +293,22 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 			["intelephense", "--stdio"],
 			["phpactor", "language-server"],
 		],
+		rootMarkers: PHP_ROOT_MARKERS,
 	},
 };
+
+function resolveLanguageSpec(filePath: string): LspSpec | undefined {
+	const lower = filePath.toLowerCase();
+	if (lower.endsWith(".blade.php")) return LANGUAGE_SPECS[".blade.php"];
+	return LANGUAGE_SPECS[extname(lower)];
+}
 
 function resolveCommand(
 	workspaceRoot: string,
 	spec: LspSpec,
 	sandbox: LspSandboxContext | undefined,
 ): string[] | null {
+	const bunBin = join(homedir(), ".bun", "bin");
 	for (const candidate of spec.candidates) {
 		const bin = candidate[0];
 		if (!bin) continue;
@@ -151,8 +317,138 @@ function resolveCommand(
 		if (sandbox) return [...candidate];
 		const resolved = Bun.which(bin);
 		if (resolved) return [resolved, ...candidate.slice(1)];
+		const globalBun = join(bunBin, bin);
+		if (existsSync(globalBun)) return [globalBun, ...candidate.slice(1)];
 	}
 	return null;
+}
+
+const JAVA_HOME_CANDIDATES = [
+	"/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
+	"/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
+	"/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home",
+	"/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
+	"/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
+] as const;
+
+const BROKEN_CLASSPATH_NOISE_CODES = new Set([
+	"UNRESOLVED_REFERENCE",
+	"UNRESOLVED_REFERENCE_WRONG_RECEIVER",
+	"UNREACHABLE_CODE",
+	"OVERLOAD_RESOLUTION_AMBIGUITY",
+	"NONE_APPLICABLE",
+	"TYPE_MISMATCH",
+	"VARIABLE_EXPECTED",
+	"NO_VALUE_FOR_PARAMETER",
+	"TOO_MANY_ARGUMENTS",
+	"INVISIBLE_MEMBER",
+	"CANT_INFER_TYPE_PARAMETER",
+]);
+
+export function sanitizeLspDiagnostics(diagnostics: EditorDiagnostic[]): EditorDiagnostic[] {
+	if (diagnostics.length === 0) return diagnostics;
+	const unresolvedCount = diagnostics.filter((d) => d.code === "UNRESOLVED_REFERENCE").length;
+	const hasCascadingErrorType = diagnostics.some(
+		(d) =>
+			d.code === "UNREACHABLE_CODE" ||
+			d.message.includes("[Error type:") ||
+			d.message.includes("cannot be resolved to a type"),
+	);
+	const isBrokenClasspath = unresolvedCount >= 3 || (unresolvedCount >= 1 && hasCascadingErrorType);
+	if (!isBrokenClasspath) return diagnostics;
+
+	return diagnostics.filter((d) => {
+		const isJvmDiag =
+			d.source === "kotlin" ||
+			d.source === "java" ||
+			(d.code !== undefined && BROKEN_CLASSPATH_NOISE_CODES.has(d.code));
+		if (!isJvmDiag) return true;
+		if (d.code === "SYNTAX") return true;
+		if (d.code && BROKEN_CLASSPATH_NOISE_CODES.has(d.code)) return false;
+		if (d.message.includes("[Error type:")) return false;
+		return true;
+	});
+}
+
+function readLocalPropertiesSdkDir(projectRoot: string): string | null {
+	const propsPath = join(projectRoot, "local.properties");
+	if (!existsSync(propsPath)) return null;
+	try {
+		const content = readFileSync(propsPath, "utf8");
+		for (const line of content.split(/\r?\n/)) {
+			const trimmed = line.trim();
+			if (trimmed.startsWith("#") || !trimmed.startsWith("sdk.dir=")) continue;
+			const raw = trimmed
+				.slice("sdk.dir=".length)
+				.trim()
+				.replace(/\\:/g, ":")
+				.replace(/\\\\/g, "\\");
+			if (raw && existsSync(raw)) return raw;
+		}
+	} catch {}
+	return null;
+}
+
+function buildLspEnv(
+	projectRoot: string,
+	workspaceRoot: string,
+): Record<string, string | undefined> {
+	const env: Record<string, string | undefined> = { ...process.env };
+	const home = homedir();
+
+	if (!env.JAVA_HOME) {
+		for (const candidate of JAVA_HOME_CANDIDATES) {
+			if (existsSync(candidate)) {
+				env.JAVA_HOME = candidate;
+				break;
+			}
+		}
+	}
+
+	if (!env.ANDROID_HOME || !env.ANDROID_SDK_ROOT) {
+		const androidCandidates = [
+			readLocalPropertiesSdkDir(projectRoot),
+			join(home, "Library", "Android", "sdk"),
+			join(home, "Android", "Sdk"),
+			"/opt/homebrew/share/android-commandlinetools",
+		];
+		for (const candidate of androidCandidates) {
+			if (candidate && existsSync(candidate)) {
+				if (!env.ANDROID_HOME) env.ANDROID_HOME = candidate;
+				if (!env.ANDROID_SDK_ROOT) env.ANDROID_SDK_ROOT = candidate;
+				break;
+			}
+		}
+	}
+
+	if (!env.GOPATH && existsSync(join(home, "go"))) {
+		env.GOPATH = join(home, "go");
+	}
+	if (!env.CARGO_HOME && existsSync(join(home, ".cargo"))) {
+		env.CARGO_HOME = join(home, ".cargo");
+	}
+	if (!env.RUSTUP_HOME && existsSync(join(home, ".rustup"))) {
+		env.RUSTUP_HOME = join(home, ".rustup");
+	}
+
+	const venvDirs = [".venv", "venv", ".conda", "env"];
+	const roots = projectRoot === workspaceRoot ? [projectRoot] : [projectRoot, workspaceRoot];
+	for (const root of roots) {
+		let found = false;
+		for (const venvName of venvDirs) {
+			const venvPath = join(root, venvName);
+			const venvBin = join(venvPath, "bin");
+			if (existsSync(join(venvBin, "python")) || existsSync(join(venvBin, "python3"))) {
+				if (!env.VIRTUAL_ENV) env.VIRTUAL_ENV = venvPath;
+				env.PATH = env.PATH ? `${venvBin}:${env.PATH}` : venvBin;
+				found = true;
+				break;
+			}
+		}
+		if (found) break;
+	}
+
+	return env;
 }
 
 export function lspSpawnCommand(
@@ -177,27 +473,35 @@ class LspProcess {
 	private readonly proc: ReturnType<typeof Bun.spawn>;
 	private readonly pending = new Map<number, PendingRpc>();
 	private readonly openDocs = new Map<string, number>();
+	private readonly diagnosticsByUri = new Map<string, EditorDiagnostic[]>();
+	private readonly diagnosticWaiters = new Map<string, Set<() => void>>();
+	private readonly docContent = new Map<string, { languageId: string; text: string }>();
 	private nextId = 1;
 	private buffer = Buffer.alloc(0);
+	private ready = false;
 	private readyPromise: Promise<void> | null = null;
 	private idleTimer: ReturnType<typeof setTimeout> | null = null;
 	private closed = false;
 	private readonly rootUri: string;
+	private readonly workspaceRoot: string;
 	private readonly sandbox: LspSandboxContext | undefined;
 	private readonly onDispose: () => void;
 
 	constructor(
 		cmd: string[],
 		rootUri: string,
+		workspaceRoot: string,
 		sandbox: LspSandboxContext | undefined,
 		onDispose: () => void,
 	) {
 		this.rootUri = rootUri;
+		this.workspaceRoot = workspaceRoot;
 		this.sandbox = sandbox;
 		this.onDispose = onDispose;
 		const cwd = new URL(rootUri).pathname;
 		this.proc = Bun.spawn(lspSpawnCommand(cmd, rootUri, sandbox), {
 			cwd,
+			...(sandbox ? {} : { env: buildLspEnv(cwd, workspaceRoot) }),
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "ignore",
@@ -254,7 +558,16 @@ class LspProcess {
 				result?: unknown;
 				error?: { message?: string };
 				method?: string;
+				params?: unknown;
 			};
+			if (
+				msg.method === "textDocument/publishDiagnostics" &&
+				msg.params &&
+				typeof msg.params === "object"
+			) {
+				this.handlePublishDiagnostics(msg.params as { uri?: unknown; diagnostics?: unknown[] });
+				return;
+			}
 			if (typeof msg.id !== "number") {
 				return;
 			}
@@ -265,6 +578,118 @@ class LspProcess {
 			if (msg.error) entry.reject(new Error(msg.error.message ?? "LSP error"));
 			else entry.resolve(msg.result);
 		} catch {}
+	}
+
+	private handlePublishDiagnostics(params: { uri?: unknown; diagnostics?: unknown[] }): void {
+		if (typeof params.uri !== "string" || !Array.isArray(params.diagnostics)) return;
+		const items: EditorDiagnostic[] = [];
+		for (const raw of params.diagnostics) {
+			if (!raw || typeof raw !== "object") continue;
+			const diag = raw as {
+				range?: {
+					start?: { line?: number; character?: number };
+					end?: { line?: number; character?: number };
+				};
+				message?: unknown;
+				severity?: number;
+				source?: unknown;
+				code?: unknown;
+			};
+			if (typeof diag.message !== "string") continue;
+			const startLine = Math.max(1, (diag.range?.start?.line ?? 0) + 1);
+			const startColumn = Math.max(1, (diag.range?.start?.character ?? 0) + 1);
+			const endLine = Math.max(startLine, (diag.range?.end?.line ?? 0) + 1);
+			const endColumn = Math.max(
+				startLine === endLine ? startColumn + 1 : 1,
+				(diag.range?.end?.character ?? 0) + 1,
+			);
+			const severity: EditorDiagnostic["severity"] =
+				diag.severity === 2
+					? "warning"
+					: diag.severity === 3
+						? "info"
+						: diag.severity === 4
+							? "hint"
+							: "error";
+			items.push({
+				startLine,
+				startColumn,
+				endLine,
+				endColumn,
+				message: diag.message,
+				severity,
+				...(typeof diag.source === "string" ? { source: diag.source } : {}),
+				...(typeof diag.code === "string" || typeof diag.code === "number"
+					? { code: String(diag.code) }
+					: {}),
+			});
+		}
+		const sanitized = sanitizeLspDiagnostics(items);
+		this.diagnosticsByUri.set(params.uri, sanitized);
+		const waiters = this.diagnosticWaiters.get(params.uri);
+		if (waiters) {
+			this.diagnosticWaiters.delete(params.uri);
+			for (const wake of waiters) wake();
+		}
+		if (diagnosticsPublisher && params.uri.startsWith("file://")) {
+			const publisher = diagnosticsPublisher;
+			const uri = params.uri;
+			try {
+				const abs = fileURLToPath(uri);
+				const rel = relative(this.workspaceRoot, abs).replace(/\\/g, "/");
+				if (rel && !rel.startsWith("..")) {
+					const doc = this.docContent.get(uri);
+					if (doc) {
+						void mergeWithTreeSitterSyntax(doc.languageId, doc.text, sanitized)
+							.then((merged) => {
+								if (this.closed || this.diagnosticsByUri.get(uri) !== sanitized) {
+									return;
+								}
+								publisher({
+									workspaceRoot: this.workspaceRoot,
+									path: rel,
+									diagnostics: merged,
+								});
+							})
+							.catch(() => {});
+					} else {
+						publisher({
+							workspaceRoot: this.workspaceRoot,
+							path: rel,
+							diagnostics: sanitized,
+						});
+					}
+				}
+			} catch {}
+		}
+	}
+
+	getCachedDiagnostics(uri: string): EditorDiagnostic[] | undefined {
+		return this.diagnosticsByUri.get(uri);
+	}
+
+	async waitForDiagnostics(uri: string, timeoutMs: number): Promise<EditorDiagnostic[]> {
+		return new Promise((resolve) => {
+			let settled = false;
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				const waiters = this.diagnosticWaiters.get(uri);
+				if (waiters) {
+					waiters.delete(finish);
+					if (waiters.size === 0) this.diagnosticWaiters.delete(uri);
+				}
+				resolve(this.diagnosticsByUri.get(uri) ?? []);
+			};
+			const timer = setTimeout(finish, timeoutMs);
+			let waiters = this.diagnosticWaiters.get(uri);
+			if (!waiters) {
+				waiters = new Set();
+				this.diagnosticWaiters.set(uri, waiters);
+			}
+			waiters.add(finish);
+		});
 	}
 
 	private writeFrame(payload: unknown): void {
@@ -328,14 +753,21 @@ class LspProcess {
 				INITIALIZE_TIMEOUT_MS,
 			);
 			this.notify("initialized", {});
+			this.ready = true;
 		})().catch((error: unknown) => {
+			this.ready = false;
 			this.readyPromise = null;
 			throw error;
 		});
 		return this.readyPromise;
 	}
 
+	isReady(): boolean {
+		return this.ready && !this.closed;
+	}
+
 	syncDocument(uri: string, languageId: string, text: string): void {
+		this.docContent.set(uri, { languageId, text });
 		const prevVersion = this.openDocs.get(uri);
 		if (prevVersion === undefined) {
 			this.openDocs.set(uri, 1);
@@ -414,6 +846,7 @@ class LspProcess {
 			entry.reject(new Error("LSP disposed"));
 		}
 		this.pending.clear();
+		this.docContent.clear();
 		try {
 			this.proc.kill();
 		} catch {}
@@ -443,22 +876,50 @@ function evictOldest(): void {
 	processes.get(oldestKey)?.dispose();
 }
 
+function resolveProjectRoot(
+	workspaceRoot: string,
+	filePath: string,
+	markers?: readonly string[],
+): string {
+	if (!markers || markers.length === 0) return workspaceRoot;
+	const rootNorm = resolve(workspaceRoot);
+	const absFile = resolve(rootNorm, filePath);
+	const startDir = dirname(absFile);
+	if (startDir !== rootNorm && !startDir.startsWith(`${rootNorm}/`)) {
+		return workspaceRoot;
+	}
+	for (const marker of markers) {
+		let dir = startDir;
+		while (true) {
+			if (existsSync(join(dir, marker))) {
+				return dir;
+			}
+			if (dir === rootNorm) break;
+			const parent = dirname(dir);
+			if (parent === dir) break;
+			dir = parent;
+		}
+	}
+	return workspaceRoot;
+}
+
 function getOrStartLsp(
 	workspaceRoot: string,
+	projectRoot: string,
 	spec: LspSpec,
 	sandbox: LspSandboxContext | undefined,
 ): LspProcess | null {
-	const key = `${workspaceRoot}::${spec.serverKey}::${sandbox?.container ?? "host"}`;
+	const key = `${projectRoot}::${spec.serverKey}::${sandbox?.container ?? "host"}`;
 	const existing = processes.get(key);
 	if (existing) {
 		touchProcess(key);
 		return existing;
 	}
-	const cmd = resolveCommand(workspaceRoot, spec, sandbox);
+	const cmd = resolveCommand(projectRoot, spec, sandbox);
 	if (!cmd) return null;
 	evictOldest();
-	const rootUri = pathToFileURL(workspaceRoot).toString();
-	const proc = new LspProcess(cmd, rootUri, sandbox, () => {
+	const rootUri = pathToFileURL(projectRoot).toString();
+	const proc = new LspProcess(cmd, rootUri, workspaceRoot, sandbox, () => {
 		if (processes.get(key) === proc) {
 			processes.delete(key);
 			startedAt.delete(key);
@@ -469,24 +930,19 @@ function getOrStartLsp(
 	return proc;
 }
 
-function specForPath(path: string): { spec: LspSpec; ext: string } | null {
-	const ext = extname(path).toLowerCase();
-	const spec = LANGUAGE_SPECS[ext];
-	return spec ? { spec, ext } : null;
-}
-
 async function withDocument(
 	input: NavigationInput,
 	run: (proc: LspProcess, uri: string, spec: LspSpec) => Promise<unknown>,
 ): Promise<unknown> {
-	const match = specForPath(input.path);
-	if (!match) return null;
-	const proc = getOrStartLsp(input.workspaceRoot, match.spec, input.sandbox);
+	const spec = resolveLanguageSpec(input.path);
+	if (!spec) return null;
+	const projectRoot = resolveProjectRoot(input.workspaceRoot, input.path, spec.rootMarkers);
+	const proc = getOrStartLsp(input.workspaceRoot, projectRoot, spec, input.sandbox);
 	if (!proc) return null;
 	await proc.ensureReady();
 	const fileUri = pathToFileURL(join(input.workspaceRoot, input.path)).toString();
-	proc.syncDocument(fileUri, match.spec.languageId, input.text);
-	return run(proc, fileUri, match.spec);
+	proc.syncDocument(fileUri, spec.languageId, input.text);
+	return run(proc, fileUri, spec);
 }
 
 export interface NavigationInput {
@@ -531,35 +987,107 @@ export async function completeEditorCode(input: {
 	triggerCharacter?: string;
 	sandbox?: LspSandboxContext;
 }): Promise<EditorCompletionItem[]> {
-	const ext = extname(input.path).toLowerCase();
-	const spec = LANGUAGE_SPECS[ext];
+	const spec = resolveLanguageSpec(input.path);
 	const languageId = spec?.languageId ?? "plaintext";
 
+	let lspItems: EditorCompletionItem[] = [];
 	if (spec) {
-		const proc = getOrStartLsp(input.workspaceRoot, spec, input.sandbox);
+		const projectRoot = resolveProjectRoot(input.workspaceRoot, input.path, spec.rootMarkers);
+		const proc = getOrStartLsp(input.workspaceRoot, projectRoot, spec, input.sandbox);
 		if (proc) {
 			try {
 				await proc.ensureReady();
 				const fileUri = pathToFileURL(join(input.workspaceRoot, input.path)).toString();
 				proc.syncDocument(fileUri, spec.languageId, input.text);
-				const items = await proc.complete(
+				lspItems = await proc.complete(
 					fileUri,
 					input.line,
 					input.character,
 					input.triggerCharacter,
 				);
-				if (items.length > 0) return items;
 			} catch {}
 		}
 	}
 
-	return fallbackCompletions({
+	const fallbackItems = await fallbackCompletions({
 		workspaceRoot: input.workspaceRoot,
 		languageId,
 		text: input.text,
 		line: input.line,
 		character: input.character,
 	});
+	if (lspItems.length === 0) return fallbackItems;
+	const seen = new Set(lspItems.map((item) => item.label));
+	const merged = [...lspItems];
+	for (const item of fallbackItems) {
+		if (merged.length >= MAX_COMPLETION_ITEMS) break;
+		if (seen.has(item.label)) continue;
+		seen.add(item.label);
+		merged.push(item);
+	}
+	return merged;
+}
+
+async function mergeWithTreeSitterSyntax(
+	languageId: string,
+	text: string,
+	lspDiags: EditorDiagnostic[],
+): Promise<EditorDiagnostic[]> {
+	const tsDiags = await treeSitterDiagnostics(languageId, text);
+	if (!tsDiags || tsDiags.length === 0) return lspDiags;
+	const existingLines = new Set(lspDiags.map((d) => d.startLine));
+	const merged = [...lspDiags];
+	for (const d of tsDiags) {
+		if (!existingLines.has(d.startLine)) {
+			merged.push(d);
+		}
+	}
+	return merged;
+}
+
+export async function diagnoseEditorCode(input: {
+	workspaceRoot: string;
+	path: string;
+	text: string;
+	sandbox?: LspSandboxContext;
+}): Promise<EditorDiagnostic[]> {
+	const spec = resolveLanguageSpec(input.path);
+	const languageId = spec?.languageId ?? "plaintext";
+
+	if (spec) {
+		const projectRoot = resolveProjectRoot(input.workspaceRoot, input.path, spec.rootMarkers);
+		const proc = getOrStartLsp(input.workspaceRoot, projectRoot, spec, input.sandbox);
+		if (proc) {
+			const fileUri = pathToFileURL(join(input.workspaceRoot, input.path)).toString();
+			if (proc.isReady()) {
+				try {
+					proc.syncDocument(fileUri, spec.languageId, input.text);
+					const lspDiags = await proc.waitForDiagnostics(fileUri, 300);
+					if (lspDiags.length > 0) {
+						return mergeWithTreeSitterSyntax(languageId, input.text, lspDiags);
+					}
+					const cached = proc.getCachedDiagnostics(fileUri);
+					if (cached && cached.length > 0) {
+						return mergeWithTreeSitterSyntax(languageId, input.text, cached);
+					}
+				} catch {}
+			} else {
+				void proc
+					.ensureReady()
+					.then(() => proc.syncDocument(fileUri, spec.languageId, input.text))
+					.catch(() => {});
+			}
+		}
+	}
+
+	const tsDiags = await treeSitterDiagnostics(languageId, input.text);
+	if (tsDiags !== null) {
+		if (languageId === "html" && tsDiags.length === 0) {
+			return fallbackDiagnostics(languageId, input.text);
+		}
+		return tsDiags;
+	}
+	return fallbackDiagnostics(languageId, input.text);
 }
 
 export async function findEditorDefinition(input: NavigationInput): Promise<IdeLocations> {

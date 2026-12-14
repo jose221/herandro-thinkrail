@@ -33,6 +33,7 @@ import { loadInAppSurvey, supportsExtensionSettings } from "@/transport";
 import { AcpSettings } from "./AcpSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ChatSettings } from "./ChatSettings";
+import { CodeLanguagesSettings } from "./CodeLanguagesSettings";
 import { EnvironmentSettings } from "./EnvironmentSettings";
 import { ExtensionsSettings } from "./ExtensionsSettings";
 import { FeedbackSettings } from "./FeedbackSettings";
@@ -95,6 +96,8 @@ function sectionContent(section: SettingsSection, injected: SectionContent): Rea
 			return <EnvironmentSettings />;
 		case SettingsSection.Sandbox:
 			return <SandboxSettings />;
+		case SettingsSection.CodeLanguages:
+			return <CodeLanguagesSettings />;
 		case SettingsSection.Extensions:
 			return <ExtensionsSettings />;
 		case SettingsSection.Skills:

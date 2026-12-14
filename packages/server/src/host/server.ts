@@ -178,7 +178,7 @@ import { ignoredPaths } from "../git";
 import { forgetImageSession, resetImages, serveImage, setImageSource } from "../images";
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
-import { stopAllLspServers } from "../lsp";
+import { setDiagnosticsPublisher, stopAllLspServers } from "../lsp";
 import { dataDir, loadWorkspaces } from "../persistence";
 import {
 	getProjects,
@@ -263,6 +263,11 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
+import {
+	ACP_MCP_ROUTE_PREFIX,
+	getOrCreateWorkspaceToken,
+	handleAcpMcpRequest,
+} from "./acpMcpBridge";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
@@ -620,6 +625,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (url.pathname === "/health") {
 				return new Response("ok");
 			}
+			if (url.pathname.startsWith(ACP_MCP_ROUTE_PREFIX)) {
+				return handleAcpMcpRequest(req, url.pathname);
+			}
 			if (url.pathname.startsWith(IMAGES_ROUTE)) {
 				return req.method === "GET" || req.method === "HEAD"
 					? serveImage(url.pathname)
@@ -734,6 +742,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				if (ws.data.protocolVersion >= TOOL_SYNC_PROTOCOL_VERSION) {
 					ws.subscribe(WS_CHANNELS.androidStatus);
 					ws.subscribe(WS_CHANNELS.toolReveal);
+					ws.subscribe(WS_CHANNELS.editorDiagnostics);
 				}
 				const hostPlatform: HostPlatform =
 					process.platform === "darwin" || process.platform === "win32"
@@ -880,6 +889,18 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		getClient: (id) => getConfig().acpClients.find((client) => client.id === id),
 		getStartTimeout: () => getConfig().acpStartTimeoutMs,
 		resolveWorkspaceCwd: (workspaceId) => getWorkspace(workspaceId).worktreePath,
+		resolveMcpServers: (workspaceId, cwd) => {
+			const boundPort = server.port ?? port;
+			const token = getOrCreateWorkspaceToken(workspaceId, cwd);
+			return [
+				{
+					type: "http",
+					name: "thinkrail",
+					url: `http://127.0.0.1:${boundPort}${ACP_MCP_ROUTE_PREFIX}${token}`,
+					headers: [],
+				},
+			];
+		},
 		publish: (event: AcpSessionEvent) => {
 			publishScoped(WS_CHANNELS.acpEvent, event);
 		},
@@ -1516,6 +1537,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 	setDebugPublisher((event) => {
 		publishScoped(WS_CHANNELS.debugEvent, event, { workspaceId: event.workspaceId });
+	});
+	setDiagnosticsPublisher((push) => {
+		publishScoped(WS_CHANNELS.editorDiagnostics, push);
 	});
 	setModelListingPublisher(publishProviderChanged);
 

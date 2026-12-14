@@ -30,7 +30,7 @@ import "monaco-editor/language/css/monaco.contribution.js";
 import "monaco-editor/language/html/monaco.contribution.js";
 import "monaco-editor/language/json/monaco.contribution.js";
 import "monaco-editor/language/typescript/monaco.contribution.js";
-import type { EditorCompletionItem } from "@thinkrail/contracts";
+import type { EditorCompletionItem, EditorDiagnostic } from "@thinkrail/contracts";
 import { fontsLoaded, fontsRevision, type ResolvedFont, resolveFont } from "@thinkrail/ui/fonts";
 import {
 	type ReadingCommand,
@@ -92,11 +92,11 @@ function registerLanguages(languages: readonly ResourceCodeLanguage[]): void {
 				...(language.filenames ? { filenames: [...language.filenames] } : {}),
 			});
 			registered.add(language.id);
+			monaco.languages.setLanguageConfiguration(language.id, {
+				brackets: BRACKETS,
+				colorizedBracketPairs: BRACKETS,
+			});
 		}
-		monaco.languages.setLanguageConfiguration(language.id, {
-			brackets: BRACKETS,
-			colorizedBracketPairs: BRACKETS,
-		});
 	}
 }
 
@@ -170,7 +170,7 @@ export function fileEditorOptions(
 			horizontalScrollbarSize: 6,
 			useShadows: false,
 		},
-		overviewRulerLanes: 0,
+		overviewRulerLanes: 2,
 		overviewRulerBorder: false,
 		hideCursorInOverviewRuler: true,
 		...(editable
@@ -433,6 +433,7 @@ function watchModels(tokens: EditorTokens): void {
 const LSP_COMPLETION_LANGUAGES = [
 	"rust",
 	"java",
+	"kotlin",
 	"csharp",
 	"python",
 	"typescript",
@@ -440,12 +441,69 @@ const LSP_COMPLETION_LANGUAGES = [
 	"html",
 	"css",
 	"scss",
+	"less",
 	"json",
 	"go",
 	"cpp",
 	"c",
 	"php",
+	"blade",
+	"vue",
+	"svelte",
+	"astro",
+	"sql",
+	"yaml",
+	"toml",
+	"xml",
+	"gradle",
+	"ruby",
+	"swift",
 ] as const;
+
+const DIAGNOSTICS_OWNER = "thinkrail-lsp";
+
+function toMarkerSeverity(severity: EditorDiagnostic["severity"]): monaco.MarkerSeverity {
+	switch (severity) {
+		case "error":
+			return monaco.MarkerSeverity.Error;
+		case "warning":
+			return monaco.MarkerSeverity.Warning;
+		case "info":
+			return monaco.MarkerSeverity.Info;
+		case "hint":
+			return monaco.MarkerSeverity.Hint;
+	}
+}
+
+export function applyModelDiagnostics(
+	model: editor.ITextModel,
+	diagnostics: readonly EditorDiagnostic[],
+): void {
+	if (model.isDisposed()) return;
+	monaco.editor.setModelMarkers(
+		model,
+		DIAGNOSTICS_OWNER,
+		diagnostics.map((d) => {
+			const startLineNumber = Math.max(1, d.startLine);
+			const startColumn = Math.max(1, d.startColumn);
+			const endLineNumber = Math.max(startLineNumber, d.endLine);
+			const endColumn =
+				endLineNumber === startLineNumber
+					? Math.max(startColumn + 1, d.endColumn)
+					: Math.max(1, d.endColumn);
+			return {
+				startLineNumber,
+				startColumn,
+				endLineNumber,
+				endColumn,
+				message: d.message,
+				severity: toMarkerSeverity(d.severity),
+				...(d.source ? { source: d.source } : {}),
+				...(d.code ? { code: d.code } : {}),
+			};
+		}),
+	);
+}
 
 function toMonacoKind(lspKind?: number): monaco.languages.CompletionItemKind {
 	const K = monaco.languages.CompletionItemKind;
@@ -488,7 +546,7 @@ function registerCodeCompletion(code: ResourceCodeHost): void {
 	]);
 	for (const id of ids) {
 		monaco.languages.registerCompletionItemProvider(id, {
-			triggerCharacters: [".", ":", ">", "/", '"', "'", "@", "<"],
+			triggerCharacters: [".", ":", ">", "/", '"', "'", "@", "<", "$", "-"],
 			async provideCompletionItems(model, position, context) {
 				const target = modelTargets.get(model.uri.toString());
 				if (!target) return { suggestions: [] };

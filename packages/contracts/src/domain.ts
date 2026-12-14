@@ -2318,6 +2318,13 @@ export type AcpSessionEvent =
 	| { type: "title"; sessionId: string; title: string }
 	| { type: "error"; sessionId: string; message: string };
 
+export interface AcpAccountQuota {
+	label: string;
+	window: string;
+	remaining: string;
+	resetsAt?: string;
+}
+
 export interface AcpClientCheckResult {
 	available: boolean;
 	issue?: "executable" | "handshake" | "protocol" | "timeout";
@@ -2325,6 +2332,9 @@ export interface AcpClientCheckResult {
 	canLogout?: boolean;
 	authenticated?: boolean;
 	accountLabel?: string;
+	accountPlan?: string;
+	accountQuotas?: AcpAccountQuota[];
+	mcpHttpSupported?: boolean;
 	agentTitle?: string;
 	agentVersion?: string;
 }
@@ -3418,6 +3428,39 @@ export interface EditorCompletionItem {
 	isSnippet?: boolean;
 	sortText?: string;
 	filterText?: string;
+}
+
+export interface EditorDiagnostic {
+	startLine: number;
+	startColumn: number;
+	endLine: number;
+	endColumn: number;
+	message: string;
+	severity: "error" | "warning" | "info" | "hint";
+	source?: string;
+	code?: string;
+}
+
+export interface EditorDiagnosticsPush {
+	workspaceRoot: string;
+	path: string;
+	diagnostics: EditorDiagnostic[];
+}
+
+export interface LspServerCatalogItem {
+	id: string;
+	name: string;
+	description: string;
+	languages: string[];
+	extensions: string[];
+	binary: string;
+	installed: boolean;
+	resolvedPath?: string;
+	running: boolean;
+	installerKind: "bun" | "brew" | "manual";
+	installCommand: string;
+	canInstall: boolean;
+	canUninstall: boolean;
 }
 
 export type DevServerFramework =

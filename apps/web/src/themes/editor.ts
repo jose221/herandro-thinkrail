@@ -95,6 +95,17 @@ export const THINKRAIL_MONACO_COLOR_VARIABLES = {
 	"scrollbarSlider.background": "--border-default",
 	"scrollbarSlider.hoverBackground": "--text-muted",
 	"scrollbarSlider.activeBackground": "--text-muted",
+	"editorError.foreground": "--feedback-error",
+	"editorWarning.foreground": "--feedback-warning",
+	"editorInfo.foreground": "--feedback-info",
+	"editorHint.foreground": "--text-muted",
+	"editorOverviewRuler.errorForeground": "--feedback-error",
+	"editorOverviewRuler.warningForeground": "--feedback-warning",
+	"editorOverviewRuler.infoForeground": "--feedback-info",
+	"editorMarkerNavigation.background": "--container-elevated-bg",
+	"editorMarkerNavigationError.background": "--feedback-error",
+	"editorMarkerNavigationWarning.background": "--feedback-warning",
+	"editorMarkerNavigationInfo.background": "--feedback-info",
 } as const;
 
 interface ResolveThinkrailEditorThemeOptions {

@@ -19,6 +19,7 @@ import * as AcpV2 from "@agentclientprotocol/sdk/experimental/v2";
 import {
 	ACP_START_TIMEOUT_MAX_MS,
 	ACP_START_TIMEOUT_MIN_MS,
+	type AcpAccountQuota,
 	type AcpAuthMethodSummary,
 	type AcpAuthStatusEvent,
 	type AcpAuthTerminalEvent,
@@ -172,9 +173,121 @@ interface AcpInitialization {
 	authMethods: RuntimeAuthMethod[];
 	canResumeSession: boolean;
 	canLogout: boolean;
+	supportsHttpMcp: boolean;
 	agentTitle?: string;
 	agentVersion?: string;
 	accountLabel?: string;
+}
+
+const CLI_ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+
+function stripAnsi(text: string): string {
+	return text.replace(CLI_ANSI_ESCAPE_RE, "").replace(/\r/g, "");
+}
+
+function isAgyCli(command: string): boolean {
+	const name = basename(command).toLowerCase();
+	return name === "agy" || name === "agy.exe";
+}
+
+export function parseAntigravityLoginStatus(output: string): {
+	authenticated: boolean;
+	accountLabel?: string;
+	accountPlan?: string;
+} {
+	const clean = stripAnsi(output);
+	const match = /Signed in as\s+([^\s(]+)\s*(?:\(([^)]+)\))?/i.exec(clean);
+	if (!match?.[1]) return { authenticated: false };
+	const plan = match[2]?.trim();
+	return {
+		authenticated: true,
+		accountLabel: match[1].trim(),
+		...(plan ? { accountPlan: plan } : {}),
+	};
+}
+
+export function parseAntigravityUsage(output: string): AcpAccountQuota[] {
+	const clean = stripAnsi(output);
+	const quotas: AcpAccountQuota[] = [];
+	for (const rawLine of clean.split("\n")) {
+		const line = rawLine.trim();
+		if (!line || /^quota:?$/i.test(line)) continue;
+		const match = /^(.+?)(?:\t+|\s{2,})(.+?)(?:\t+|\s{2,})(\d+%)(?:(?:\t+|\s{2,})(.+))?$/.exec(
+			line,
+		);
+		if (!match?.[1] || !match[2] || !match[3]) continue;
+		const resetsAt = match[4]?.trim();
+		quotas.push({
+			label: match[1].trim(),
+			window: match[2].trim(),
+			remaining: match[3].trim(),
+			...(resetsAt ? { resetsAt } : {}),
+		});
+	}
+	return quotas;
+}
+
+async function execCliText(
+	command: string,
+	args: readonly string[],
+	timeoutMs: number,
+): Promise<{ code: number; stdout: string }> {
+	return new Promise((resolvePromise) => {
+		let settled = false;
+		let stdout = "";
+		let child:
+			| ChildProcessByStdio<null, import("node:stream").Readable, import("node:stream").Readable>
+			| undefined;
+		const finish = (code: number) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolvePromise({ code, stdout });
+		};
+		const timer = setTimeout(() => {
+			try {
+				child?.kill("SIGKILL");
+			} catch {}
+			finish(-1);
+		}, timeoutMs);
+		try {
+			child = spawn(command, [...args], {
+				stdio: ["ignore", "pipe", "pipe"],
+				windowsHide: true,
+			});
+			child.stdout.setEncoding("utf8");
+			child.stdout.on("data", (chunk: string) => {
+				if (stdout.length < 32_768) stdout += chunk;
+			});
+			child.on("error", () => finish(-1));
+			child.on("close", (code) => finish(code ?? -1));
+		} catch {
+			finish(-1);
+		}
+	});
+}
+
+async function probeAntigravityCli(command: string): Promise<{
+	authenticated?: boolean;
+	accountLabel?: string;
+	accountPlan?: string;
+	accountQuotas?: AcpAccountQuota[];
+} | null> {
+	if (!isAgyCli(command)) return null;
+	const statusRes = await execCliText(command, ["login", "--status"], 4_000);
+	const status =
+		statusRes.code === 0 ? parseAntigravityLoginStatus(statusRes.stdout) : { authenticated: false };
+	if (!status.authenticated) {
+		return { authenticated: false };
+	}
+	const usageRes = await execCliText(command, ["usage"], 6_000);
+	const quotas = usageRes.code === 0 ? parseAntigravityUsage(usageRes.stdout) : [];
+	return {
+		authenticated: true,
+		...(status.accountLabel ? { accountLabel: status.accountLabel } : {}),
+		...(status.accountPlan ? { accountPlan: status.accountPlan } : {}),
+		...(quotas.length > 0 ? { accountQuotas: quotas } : {}),
+	};
 }
 
 function extractAccountLabel(value: unknown): string | undefined {
@@ -311,10 +424,18 @@ interface AuthTerminal {
 	killTimer?: ReturnType<typeof setTimeout>;
 }
 
+export interface AcpMcpHttpServer {
+	type: "http";
+	name: string;
+	url: string;
+	headers: Array<{ name: string; value: string }>;
+}
+
 export interface AcpSessionManagerOptions {
 	getClient: (id: string) => AcpClientConfig | undefined;
 	getStartTimeout?: () => number;
 	resolveWorkspaceCwd: (workspaceId: string) => string;
+	resolveMcpServers?: (workspaceId: string, cwd: string) => AcpMcpHttpServer[];
 	publish: (event: AcpSessionEvent) => void;
 	publishAuthTerminal: (clientKey: string, event: AcpAuthTerminalEvent) => boolean;
 	publishAuthEvent?: (clientKey: string, event: AcpAuthStatusEvent) => void;
@@ -1232,45 +1353,56 @@ export class AcpSessionManager {
 		let executableUnavailable = false;
 		let connection: ConnectedAcp | undefined;
 		try {
-			connection = await this.connectClient(config, process.cwd(), undefined, (error) => {
-				executableUnavailable ||= isExecutableUnavailable(error);
-			});
-			let authenticated: boolean | undefined;
-			let accountLabel = connection.initialized.accountLabel;
-			if (connection.initialized.authMethods.length === 0) {
-				authenticated = true;
-			} else {
-				try {
-					const probeSession =
-						connection.version === ACP_V1
-							? await this.requestWithTimeout(
-									connection.connection.agent.request(methods.agent.session.new, {
-										cwd: process.cwd(),
-										mcpServers: [],
-									}),
-									4000,
-								)
-							: await this.requestWithTimeout(
-									connection.connection.agent.request(AcpV2.methods.agent.session.new, {
-										cwd: process.cwd(),
-										mcpServers: [],
-									}),
-									4000,
-								);
+			const [conn, cliProbe] = await Promise.all([
+				this.connectClient(config, process.cwd(), undefined, (error) => {
+					executableUnavailable ||= isExecutableUnavailable(error);
+				}),
+				probeAntigravityCli(config.command),
+			]);
+			connection = conn;
+			let authenticated: boolean | undefined = cliProbe?.authenticated;
+			let accountLabel = cliProbe?.accountLabel ?? connection.initialized.accountLabel;
+			const accountPlan = cliProbe?.accountPlan;
+			const accountQuotas = cliProbe?.accountQuotas;
+			if (authenticated === undefined) {
+				if (connection.initialized.authMethods.length === 0) {
 					authenticated = true;
-					accountLabel = accountLabel ?? extractAccountLabel(probeSession);
-				} catch (probeError) {
-					if (isAcpAuthRequiredError(probeError)) {
-						authenticated = false;
+				} else {
+					try {
+						const probeSession =
+							connection.version === ACP_V1
+								? await this.requestWithTimeout(
+										connection.connection.agent.request(methods.agent.session.new, {
+											cwd: process.cwd(),
+											mcpServers: [],
+										}),
+										4000,
+									)
+								: await this.requestWithTimeout(
+										connection.connection.agent.request(AcpV2.methods.agent.session.new, {
+											cwd: process.cwd(),
+											mcpServers: [],
+										}),
+										4000,
+									);
+						authenticated = true;
+						accountLabel = accountLabel ?? extractAccountLabel(probeSession);
+					} catch (probeError) {
+						if (isAcpAuthRequiredError(probeError)) {
+							authenticated = false;
+						}
 					}
 				}
 			}
 			return {
 				available: true,
 				authMethods: authMethodSummaries(connection.initialized.authMethods),
-				canLogout: connection.initialized.canLogout,
+				canLogout: connection.initialized.canLogout || isAgyCli(config.command),
+				mcpHttpSupported: connection.initialized.supportsHttpMcp,
 				...(authenticated !== undefined ? { authenticated } : {}),
 				...(accountLabel ? { accountLabel } : {}),
+				...(accountPlan ? { accountPlan } : {}),
+				...(accountQuotas && accountQuotas.length > 0 ? { accountQuotas } : {}),
 				...(connection.initialized.agentTitle
 					? { agentTitle: connection.initialized.agentTitle }
 					: {}),
@@ -1429,6 +1561,10 @@ export class AcpSessionManager {
 					);
 					return { ok: true, supported: true };
 				} catch {
+					if (isAgyCli(config.command)) {
+						const res = await execCliText(config.command, ["logout"], 10_000);
+						if (res.code === 0) return { ok: true, supported: true };
+					}
 					return { ok: false, supported: false };
 				}
 			}
@@ -1438,6 +1574,10 @@ export class AcpSessionManager {
 			);
 			return { ok: true, supported: true };
 		} catch (error) {
+			if (isAgyCli(config.command)) {
+				const res = await execCliText(config.command, ["logout"], 10_000);
+				if (res.code === 0) return { ok: true, supported: true };
+			}
 			log.warn("ACP client logout failed", error);
 			throw new Error("ACP sign-out failed. Try again or sign out using the agent CLI.");
 		} finally {
@@ -1694,7 +1834,9 @@ export class AcpSessionManager {
 			this.records.set(sessionId, record);
 			try {
 				const { live, initialized } = await this.openSession(record, config, cwd);
-				const created = await this.createAgentSession(live.connection, cwd, timeoutMs);
+				const mcpServers =
+					this.options.resolveMcpServers?.(record.snapshot.summary.workspaceId, cwd) ?? [];
+				const created = await this.createAgentSession(live.connection, cwd, timeoutMs, mcpServers);
 				live.agentSessionId = created.sessionId;
 				record.agentSessionId = created.sessionId;
 				record.canLoadSession = initialized.canResumeSession;
@@ -1772,11 +1914,14 @@ export class AcpSessionManager {
 				throw new Error("This ACP agent no longer supports session restoration.");
 			}
 			live.v2StateUpdateReceived = false;
+			const mcpServers =
+				this.options.resolveMcpServers?.(record.snapshot.summary.workspaceId, cwd) ?? [];
 			const loaded = await this.resumeAgentSession(
 				live.connection,
 				cwd,
 				record.agentSessionId,
 				timeoutMs,
+				mcpServers,
 			);
 			live.booleanConfigOptionIds = new Set(loaded.booleanConfigOptionIds);
 			this.applySessionSetup(record, loaded);
@@ -2698,11 +2843,16 @@ export class AcpSessionManager {
 				| undefined;
 			const agentTitle = agentInfo?.title ?? agentInfo?.name;
 			const accountLabel = extractAccountLabel(initialized);
+			const caps = initialized.agentCapabilities as
+				| { mcpCapabilities?: { http?: boolean }; mcp_capabilities?: { http?: boolean } }
+				| undefined;
+			const supportsHttpMcp = Boolean(caps?.mcpCapabilities?.http ?? caps?.mcp_capabilities?.http);
 			return {
 				protocolVersion: initialized.protocolVersion,
 				authMethods: (initialized.authMethods ?? []).map(normalizeV1AuthMethod),
 				canResumeSession: initialized.agentCapabilities?.loadSession === true,
 				canLogout: initialized.agentCapabilities?.auth?.logout != null,
+				supportsHttpMcp,
 				...(agentTitle ? { agentTitle } : {}),
 				...(agentInfo?.version ? { agentVersion: agentInfo.version } : {}),
 				...(accountLabel ? { accountLabel } : {}),
@@ -2727,6 +2877,7 @@ export class AcpSessionManager {
 			authMethods: v2AuthMethods,
 			canResumeSession: initialized.capabilities?.session != null,
 			canLogout: v2AuthMethods.length > 0,
+			supportsHttpMcp: false,
 			...(v2Title ? { agentTitle: v2Title } : {}),
 			...(v2Info?.version ? { agentVersion: v2Info.version } : {}),
 			...(v2Account ? { accountLabel: v2Account } : {}),
@@ -2757,16 +2908,24 @@ export class AcpSessionManager {
 		connection: ConnectedAcp,
 		cwd: string,
 		timeoutMs: number,
+		mcpServers: AcpMcpHttpServer[] = [],
 	): Promise<NormalizedSessionSetup> {
+		const effectiveMcp = connection.initialized.supportsHttpMcp ? mcpServers : [];
 		if (connection.version === ACP_V1) {
-			const setup = await this.requestWithTimeout(
-				connection.connection.agent.request(methods.agent.session.new, { cwd, mcpServers: [] }),
+			const setup = (await this.requestWithTimeout(
+				connection.connection.agent.request(methods.agent.session.new, {
+					cwd,
+					mcpServers: effectiveMcp,
+				}),
 				timeoutMs,
-			);
+			)) as Parameters<typeof normalizeV1SessionSetup>[0];
 			return normalizeV1SessionSetup(setup);
 		}
 		const setup = await this.requestWithTimeout(
-			connection.connection.agent.request(AcpV2.methods.agent.session.new, { cwd, mcpServers: [] }),
+			connection.connection.agent.request(AcpV2.methods.agent.session.new, {
+				cwd,
+				mcpServers: [],
+			}),
 			timeoutMs,
 		);
 		return normalizeV2SessionSetup(setup.sessionId, setup);
@@ -2777,16 +2936,18 @@ export class AcpSessionManager {
 		cwd: string,
 		sessionId: string,
 		timeoutMs: number,
+		mcpServers: AcpMcpHttpServer[] = [],
 	): Promise<NormalizedSessionSetup> {
+		const effectiveMcp = connection.initialized.supportsHttpMcp ? mcpServers : [];
 		if (connection.version === ACP_V1) {
-			const setup = await this.requestWithTimeout(
+			const setup = (await this.requestWithTimeout(
 				connection.connection.agent.request(methods.agent.session.load, {
 					cwd,
 					sessionId,
-					mcpServers: [],
+					mcpServers: effectiveMcp,
 				}),
 				timeoutMs,
-			);
+			)) as Omit<Parameters<typeof normalizeV1SessionSetup>[0], "sessionId">;
 			return normalizeV1SessionSetup({ ...setup, sessionId });
 		}
 		const setup = await this.requestWithTimeout(

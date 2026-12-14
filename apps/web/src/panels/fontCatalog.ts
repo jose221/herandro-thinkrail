@@ -60,16 +60,15 @@ export function customFamilies(snapshot: UserFontsSnapshot | null): Map<string, 
 
 export interface BundledExtraFont {
 	family: string;
-	label: string;
 	monospace: boolean;
 }
 
 export const BUNDLED_EXTRA_FONTS: readonly BundledExtraFont[] = [
-	{ family: "Fira Code Variable", label: "Fira Code", monospace: true },
-	{ family: "Geist Mono Variable", label: "Geist Mono", monospace: true },
-	{ family: "Source Code Pro Variable", label: "Source Code Pro", monospace: true },
-	{ family: "Inter Variable", label: "Inter", monospace: false },
-	{ family: "Plus Jakarta Sans Variable", label: "Plus Jakarta Sans", monospace: false },
+	{ family: "Fira Code Variable", monospace: true },
+	{ family: "Geist Mono Variable", monospace: true },
+	{ family: "Source Code Pro Variable", monospace: true },
+	{ family: "Inter Variable", monospace: false },
+	{ family: "Plus Jakarta Sans Variable", monospace: false },
 ];
 
 export function fontOptions({
@@ -102,7 +101,7 @@ export function fontOptions({
 			key: fontFamilyRefKey({ name: extra.family }),
 			ref: { name: extra.family },
 			family: extra.family,
-			label: extra.label,
+			label: displayFamily(extra.family),
 			source: "builtin",
 			monospace: extra.monospace,
 			defaultFor: null,

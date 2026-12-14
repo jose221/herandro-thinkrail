@@ -17,6 +17,7 @@ import { MonacoReviewZones } from "./MonacoReviewZones";
 import { decorateEditorContextMenus } from "./monacoMenuIcons";
 import {
 	applyDebugDecorations,
+	applyModelDiagnostics,
 	attachDebugGutter,
 	attachEditorSaveCommand,
 	createFileEditor,
@@ -70,9 +71,10 @@ export default function MonacoEditor({
 	debug,
 }: ResourceViewProps) {
 	const t = useT();
+	const host = useResourceHost();
 	const readerKeys = useReaderKeys();
 	const { fileLineWidth, fileLineWidthBounded } = useResourcePreferences();
-	ensureMonaco(useResourceHost());
+	ensureMonaco(host);
 	const scope = useId().replace(/[^\w-]/g, "");
 	const path = resource.path;
 	const text = content.kind === "text" ? content.text : "";
@@ -168,11 +170,44 @@ export default function MonacoEditor({
 		const textBlur = codeEditor.onDidBlurEditorText(() => {
 			container.removeAttribute("data-text-entry");
 		});
+		let diagTimer: ReturnType<typeof setTimeout> | null = null;
+		let diagSeq = 0;
+		const scheduleDiagnostics = () => {
+			const diagnose = host.code.diagnostics;
+			const model = codeEditor.getModel();
+			if (!diagnose || !model) return;
+			if (diagTimer) clearTimeout(diagTimer);
+			const seq = ++diagSeq;
+			const targetWorkspaceId = latestRef.current.workspaceId;
+			const targetPath = latestRef.current.path;
+			const targetText = model.getValue();
+			diagTimer = setTimeout(() => {
+				void diagnose({ workspaceId: targetWorkspaceId, path: targetPath, text: targetText })
+					.then((diags) => {
+						if (seq === diagSeq && !model.isDisposed()) {
+							applyModelDiagnostics(model, diags);
+						}
+					})
+					.catch(() => {});
+			}, 350);
+		};
+		scheduleDiagnostics();
+		const unsubDiagnostics = host.code.subscribeDiagnostics?.(
+			mount.workspaceId,
+			mount.path,
+			(diags) => {
+				const currentModel = codeEditor.getModel();
+				if (currentModel && !currentModel.isDisposed()) {
+					applyModelDiagnostics(currentModel, diags);
+				}
+			},
+		);
 		const contentChange = codeEditor.onDidChangeModelContent(() => {
 			if (syncingModelRef.current) return;
 			const value = codeEditor.getValue();
 			appliedRef.current = { ...appliedRef.current, text: value };
 			latestRef.current.onChange?.(value);
+			scheduleDiagnostics();
 		});
 		const cursorChange = codeEditor.onDidChangeCursorPosition((event) => {
 			latestRef.current.onCursorChange?.({
@@ -197,6 +232,10 @@ export default function MonacoEditor({
 			readCode(codeEditor, command);
 		});
 		return () => {
+			unsubDiagnostics?.();
+			if (diagTimer) clearTimeout(diagTimer);
+			const currentModel = codeEditor.getModel();
+			if (currentModel && !currentModel.isDisposed()) applyModelDiagnostics(currentModel, []);
 			debugGutter.dispose();
 			saveCmd.dispose();
 			cursorChange.dispose();

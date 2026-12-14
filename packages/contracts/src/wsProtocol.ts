@@ -52,6 +52,7 @@ import type {
 	DevServerPort,
 	DiffStats,
 	EditorCompletionItem,
+	EditorDiagnostic,
 	EditorInfo,
 	ExistingWorktreeCandidate,
 	ExtensionBrowseResult,
@@ -93,6 +94,7 @@ import type {
 	JbcentralQuotaSnapshot,
 	LocalLocalesSnapshot,
 	LoginReply,
+	LspServerCatalogItem,
 	McpExposure,
 	McpListResult,
 	McpReadOutputResult,
@@ -640,6 +642,10 @@ export const WS_METHODS = {
 	fsReadFile: "fs.readFile",
 	fsWriteFile: "fs.writeFile",
 	editorComplete: "editor.complete",
+	editorDiagnostics: "editor.diagnostics",
+	lspList: "lsp.list",
+	lspInstall: "lsp.install",
+	lspUninstall: "lsp.uninstall",
 	ideSymbols: "ide.symbols",
 	ideUsages: "ide.usages",
 	ideDefinition: "ide.definition",
@@ -990,6 +996,7 @@ export const WS_CHANNELS = {
 	androidLog: "android.log",
 	androidStatus: "android.status",
 	toolReveal: "tool.reveal",
+	editorDiagnostics: "editor.diagnostics",
 	piEvent: "pi.event",
 	piExtensionUi: "pi.extensionUi",
 	sessionCreated: "session.created",
@@ -1577,6 +1584,26 @@ export interface WsMethodMap {
 			triggerCharacter?: string;
 		};
 		result: EditorCompletionItem[];
+	};
+	"editor.diagnostics": {
+		params: {
+			workspaceId: string;
+			path: string;
+			text: string;
+		};
+		result: EditorDiagnostic[];
+	};
+	"lsp.list": {
+		params: Record<string, never>;
+		result: LspServerCatalogItem[];
+	};
+	"lsp.install": {
+		params: { id: string };
+		result: { ok: boolean; output: string; item: LspServerCatalogItem };
+	};
+	"lsp.uninstall": {
+		params: { id: string };
+		result: { ok: boolean; output: string; item: LspServerCatalogItem };
 	};
 	"ide.symbols": {
 		params: {

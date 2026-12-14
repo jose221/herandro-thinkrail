@@ -1,11 +1,16 @@
 import {
 	RiAddLine,
+	RiArrowDownSLine,
+	RiArrowRightSLine,
 	RiDeleteBinLine,
 	RiEditLine,
 	RiExternalLinkLine,
 	RiFileCopyLine,
 	RiLoginBoxLine,
 	RiLogoutBoxRLine,
+	RiRefreshLine,
+	RiShieldCheckLine,
+	RiToolsLine,
 } from "@remixicon/react";
 import type {
 	AcpAuthMethodSummary,
@@ -101,6 +106,28 @@ const ACP_PRESETS: ReadonlyArray<{
 
 function catalogJson(value: unknown): string {
 	return JSON.stringify(value, null, 2);
+}
+
+function formatQuotaReset(raw: string): string {
+	const ms = Date.parse(raw);
+	if (Number.isNaN(ms)) return raw;
+	return new Intl.DateTimeFormat(undefined, {
+		dateStyle: "medium",
+		timeStyle: "short",
+	}).format(new Date(ms));
+}
+
+function quotaRemainingClass(remaining: string): string {
+	const pct = Number.parseInt(remaining, 10);
+	if (Number.isNaN(pct) || pct >= 50) return "text-feedback-success";
+	if (pct >= 20) return "text-feedback-warning";
+	return "text-feedback-error";
+}
+
+function quotaWindowBadge(window: string): string | null {
+	if (/five\s*hour|5\s*h/i.test(window)) return "5h";
+	if (/weekly|week/i.test(window)) return "7d";
+	return null;
 }
 
 function parseCatalogDraft(raw: string): { parsed: AcpClientConfig[] | null; valid: boolean } {
@@ -227,6 +254,8 @@ export function AcpSettings() {
 	const [saveFailed, setSaveFailed] = useState(false);
 	const [formDraft, setFormDraft] = useState<AcpFormDraft | null>(null);
 	const [formError, setFormError] = useState(false);
+	const [expandedAuthClients, setExpandedAuthClients] = useState<Record<string, boolean>>({});
+	const [showAdvanced, setShowAdvanced] = useState(false);
 
 	useEffect(() => {
 		setDraft(catalogJson(clients));
@@ -777,7 +806,7 @@ export function AcpSettings() {
 				</div>
 			) : null}
 
-			<ul className="flex min-w-0 flex-col gap-8">
+			<ul className="flex min-w-0 flex-col gap-12">
 				{clients.map((client) => {
 					const result = checkResults[client.id];
 					const authMethods: AcpAuthMethodSummary[] = result?.authMethods ?? [];
@@ -785,11 +814,21 @@ export function AcpSettings() {
 					const liveAuth = authLive[client.id];
 					const logoutState = logoutFeedback[client.id];
 					const isAuthenticatingThis = authenticating?.clientId === client.id;
+					const isSignedIn = Boolean(result?.available && result.authenticated === true);
+					const showAuthSection =
+						canLoginInline &&
+						result?.available &&
+						result.authMethods &&
+						(!isSignedIn ||
+							expandedAuthClients[client.id] === true ||
+							isAuthenticatingThis ||
+							authTerminal?.clientId === client.id ||
+							authResults[client.id] !== undefined);
 					return (
 						<li
 							key={client.id}
 							data-testid={`acp-client-${client.id}`}
-							className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-control-bg px-12 py-12"
+							className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-control-bg px-16 py-12"
 						>
 							<div className="flex min-w-0 flex-col gap-8">
 								<div className="flex min-w-0 items-start justify-between gap-8">
@@ -798,18 +837,19 @@ export function AcpSettings() {
 											{client.name}
 										</span>
 										{result?.available && result.agentTitle ? (
-											<span className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted">
+											<span className="rounded-sm border border-border-default bg-container-content-bg px-6 py-2 tr-text-metadata text-text-muted">
 												{result.agentVersion
 													? `${result.agentTitle} v${result.agentVersion}`
 													: result.agentTitle}
 											</span>
 										) : null}
-										{result?.available && result.authenticated === true ? (
+										{isSignedIn ? (
 											<span
 												data-testid={`acp-client-auth-badge-${client.id}`}
-												className="rounded-sm border border-feedback-success px-6 py-2 tr-text-metadata text-feedback-success"
+												className="inline-flex items-center gap-4 rounded-sm border border-feedback-success bg-feedback-success-subtle px-6 py-2 tr-text-metadata text-feedback-success"
 											>
-												{result.accountLabel
+												<RiShieldCheckLine className="size-12 shrink-0" aria-hidden="true" />
+												{result?.accountLabel
 													? t("settings.acp.authActiveAccount", {
 															account: result.accountLabel,
 														})
@@ -819,9 +859,14 @@ export function AcpSettings() {
 										{result?.available && result.authenticated === false ? (
 											<span
 												data-testid={`acp-client-auth-badge-${client.id}`}
-												className="rounded-sm border border-feedback-warning px-6 py-2 tr-text-metadata text-feedback-warning"
+												className="rounded-sm border border-feedback-warning bg-feedback-warning-subtle px-6 py-2 tr-text-metadata text-feedback-warning"
 											>
-												{t("settings.acp.authRequired")}
+												{t("settings.acp.notSignedIn")}
+											</span>
+										) : null}
+										{!result && client.enabled ? (
+											<span className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted">
+												{t("settings.acp.checking")}
 											</span>
 										) : null}
 										{!client.enabled ? (
@@ -859,49 +904,154 @@ export function AcpSettings() {
 										/>
 									</div>
 								</div>
-								<code className="block min-w-0 break-all tr-code-text text-text-muted">
+
+								<code className="block min-w-0 break-all tr-code-text text-text-subtle">
 									{[client.command, ...client.args].join(" ")}
 								</code>
+
+								{isSignedIn ? (
+									<div
+										data-testid={`acp-client-account-${client.id}`}
+										className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-container-content-bg p-12"
+									>
+										<div className="flex flex-wrap items-center justify-between gap-8">
+											<div className="flex min-w-0 flex-col gap-2">
+												<span className="tr-text-label-pill text-text-muted">
+													{t("settings.acp.accountHeading")}
+												</span>
+												<div className="flex flex-wrap items-center gap-8">
+													{result?.accountLabel ? (
+														<span className="tr-text-ui text-text-default">
+															{result.accountLabel}
+														</span>
+													) : null}
+													{result?.accountPlan ? (
+														<span className="rounded-sm border border-border-default bg-control-bg px-6 py-2 tr-text-metadata text-text-muted">
+															{t("settings.acp.planLabel")}: {result.accountPlan}
+														</span>
+													) : null}
+												</div>
+											</div>
+											{result?.mcpHttpSupported ? (
+												<span className="inline-flex items-center gap-4 rounded-sm border border-border-default bg-control-bg px-8 py-4 tr-text-metadata text-text-default">
+													<RiToolsLine
+														className="size-12 shrink-0 text-feedback-success"
+														aria-hidden="true"
+													/>
+													{t("settings.acp.toolsBridged")}
+												</span>
+											) : null}
+										</div>
+
+										{result?.accountQuotas && result.accountQuotas.length > 0 ? (
+											<div className="flex min-w-0 flex-col gap-6 border-border-default border-t pt-8">
+												<span className="tr-text-label-pill text-text-muted">
+													{t("settings.acp.quotasHeading")}
+												</span>
+												<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+													{result.accountQuotas.map((quota) => {
+														const windowTag = quotaWindowBadge(quota.window);
+														return (
+															<div
+																key={`${quota.label}-${quota.window}`}
+																className="flex min-w-0 flex-col gap-4 rounded-sm border border-border-default bg-control-bg px-12 py-8"
+															>
+																<div className="flex items-center justify-between gap-8">
+																	<div className="flex min-w-0 items-center gap-6">
+																		<span className="truncate tr-text-ui text-text-default">
+																			{quota.label}
+																		</span>
+																		{windowTag ? (
+																			<span className="shrink-0 rounded-sm border border-border-default bg-container-content-bg px-6 py-2 tr-code-text-small text-text-muted">
+																				{windowTag}
+																			</span>
+																		) : null}
+																	</div>
+																	<span
+																		className={`shrink-0 tr-code-text-small ${quotaRemainingClass(quota.remaining)}`}
+																	>
+																		{quota.remaining}
+																	</span>
+																</div>
+																<div className="flex flex-wrap items-center justify-between gap-4 tr-text-metadata text-text-muted">
+																	<span>{quota.window}</span>
+																	{quota.resetsAt ? (
+																		<span>
+																			{t("settings.acp.resetsAt", {
+																				date: formatQuotaReset(quota.resetsAt),
+																			})}
+																		</span>
+																	) : null}
+																</div>
+															</div>
+														);
+													})}
+												</div>
+											</div>
+										) : null}
+									</div>
+								) : null}
+
 								<div className="flex flex-wrap items-center gap-6 border-border-default border-t pt-8">
 									<Button
 										type="button"
 										variant="outline"
 										size="m"
+										iconLeft={RiRefreshLine}
 										disabled={dirty || busy}
 										onClick={() => void check(client.id)}
 										data-testid={`acp-client-check-${client.id}`}
 									>
 										{checkingId === client.id
 											? t("settings.acp.checking")
-											: t("settings.acp.check")}
+											: t("settings.acp.refreshStatus")}
 									</Button>
-									{canLoginInline ? (
-										<>
-											<Button
-												type="button"
-												variant="outline"
-												size="m"
-												iconLeft={RiLoginBoxLine}
-												disabled={dirty || !client.enabled || busy}
-												onClick={() => void startLogin(client)}
-												data-testid={`acp-client-login-${client.id}`}
-											>
-												{t("settings.acp.login")}
-											</Button>
-											<Button
-												type="button"
-												variant="outline"
-												size="m"
-												iconLeft={RiLogoutBoxRLine}
-												disabled={dirty || !client.enabled || busy}
-												onClick={() => void logoutClient(client)}
-												data-testid={`acp-client-logout-${client.id}`}
-											>
-												{loggingOutId === client.id
-													? t("settings.acp.loggingOut")
-													: t("settings.acp.logout")}
-											</Button>
-										</>
+									{canLoginInline && !isSignedIn ? (
+										<Button
+											type="button"
+											variant="primary"
+											size="m"
+											iconLeft={RiLoginBoxLine}
+											disabled={dirty || !client.enabled || busy}
+											onClick={() => void startLogin(client)}
+											data-testid={`acp-client-login-${client.id}`}
+										>
+											{t("settings.acp.login")}
+										</Button>
+									) : null}
+									{canLoginInline && isSignedIn ? (
+										<Button
+											type="button"
+											variant="outline"
+											size="m"
+											iconLeft={RiLoginBoxLine}
+											disabled={dirty || !client.enabled || busy}
+											onClick={() =>
+												setExpandedAuthClients((prev) => ({
+													...prev,
+													[client.id]: !prev[client.id],
+												}))
+											}
+										>
+											{expandedAuthClients[client.id]
+												? t("settings.acp.hideSignIn")
+												: t("settings.acp.changeSignIn")}
+										</Button>
+									) : null}
+									{canLoginInline && isSignedIn ? (
+										<Button
+											type="button"
+											variant="outline"
+											size="m"
+											iconLeft={RiLogoutBoxRLine}
+											disabled={dirty || !client.enabled || busy}
+											onClick={() => void logoutClient(client)}
+											data-testid={`acp-client-logout-${client.id}`}
+										>
+											{loggingOutId === client.id
+												? t("settings.acp.loggingOut")
+												: t("settings.acp.logout")}
+										</Button>
 									) : null}
 									{canListModels ? (
 										<Button
@@ -920,18 +1070,12 @@ export function AcpSettings() {
 								</div>
 							</div>
 							<div className="flex min-w-0 flex-col gap-8">
-								{result ? (
+								{result && !result.available ? (
 									<span
 										data-testid={`acp-client-status-${client.id}`}
-										className={
-											result.available
-												? "text-feedback-success tr-text-metadata"
-												: "text-feedback-error tr-text-metadata"
-										}
+										className="text-feedback-error tr-text-metadata"
 									>
-										{result.available
-											? t("settings.acp.checkSuccess")
-											: t(checkFailureKey(client, result))}
+										{t(checkFailureKey(client, result))}
 									</span>
 								) : null}
 								{logoutState ? (
@@ -953,7 +1097,7 @@ export function AcpSettings() {
 												: t("settings.acp.logoutFailed")}
 									</p>
 								) : null}
-								{canLoginInline && result?.available && result.authMethods ? (
+								{showAuthSection ? (
 									<div
 										data-testid={`acp-client-auth-${client.id}`}
 										className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default p-8"
@@ -1162,20 +1306,20 @@ export function AcpSettings() {
 												{t("settings.acp.modelsEmpty")}
 											</p>
 										) : (
-											<ul className="grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-2">
+											<ul className="flex min-w-0 flex-col gap-8">
 												{clientModelCatalog.options.map((option) => (
 													<li
 														key={option.id}
-														className="flex min-w-0 flex-col gap-4 rounded-sm bg-container-content-bg p-8"
+														className="flex min-w-0 flex-col gap-6 rounded-sm bg-container-content-bg p-12"
 													>
 														<span className="break-words text-text-default tr-text-metadata">
 															{option.name}
 														</span>
-														<div className="flex min-w-0 flex-wrap gap-4">
+														<div className="flex min-w-0 flex-wrap gap-6">
 															{option.options.map(({ value, name }) => (
 																<span
 																	key={value}
-																	className="max-w-full break-words rounded-sm border border-border-default px-8 py-4 text-text-muted tr-text-metadata"
+																	className="max-w-full break-words rounded-sm border border-border-default bg-control-bg px-8 py-4 text-text-default tr-text-metadata"
 																>
 																	{name || value}
 																</span>
@@ -1193,103 +1337,122 @@ export function AcpSettings() {
 				})}
 			</ul>
 
-			{canConfigureStartTimeout ? (
-				<div className="flex min-w-0 flex-col gap-4">
-					<label htmlFor="acp-start-timeout" className="tr-text-ui text-text-default">
-						{t("settings.acp.startTimeoutLabel")}
-					</label>
-					<p id="acp-start-timeout-hint" className="text-text-muted tr-text-metadata">
-						{t("settings.acp.startTimeoutHint")}
-					</p>
-					<input
-						id="acp-start-timeout"
-						type="number"
-						min={minStartTimeoutSeconds}
-						max={maxStartTimeoutSeconds}
-						step={1}
-						inputMode="numeric"
-						value={startTimeoutDraft}
-						aria-invalid={startTimeoutInvalid}
-						aria-describedby={
-							startTimeoutInvalid
-								? "acp-start-timeout-hint acp-start-timeout-error"
-								: "acp-start-timeout-hint"
-						}
-						disabled={busy}
-						onChange={(event) => {
-							setStartTimeoutDraft(event.currentTarget.value);
-							setSaveFailed(false);
-						}}
-						data-testid="acp-start-timeout-input"
-						data-settings-draft-input
-						className="h-32 w-80 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default focus:border-control-border-active focus-visible:focus-ring aria-invalid:border-feedback-error"
-					/>
-					{startTimeoutInvalid ? (
-						<p
-							id="acp-start-timeout-error"
-							role="alert"
-							className="text-feedback-error tr-text-metadata"
-						>
-							{t("settings.acp.startTimeoutInvalid", {
-								min: minStartTimeoutSeconds,
-								max: maxStartTimeoutSeconds,
-							})}
-						</p>
-					) : null}
-				</div>
-			) : null}
-
-			<div className="flex min-w-0 flex-col gap-8">
-				<label htmlFor="acp-clients-json" className="tr-text-ui text-text-default">
-					{t("settings.acp.jsonLabel")}
-				</label>
-				<p id="acp-clients-json-hint" className="text-text-muted tr-text-metadata">
-					{t("settings.acp.jsonHint")}
-				</p>
-				<SettingsNotice variant="warning" testId="settings-acp-args-security">
-					{t("settings.acp.argsSecurityHint")}
-				</SettingsNotice>
-				<Textarea
-					id="acp-clients-json"
-					data-testid="acp-clients-json"
-					data-settings-draft-input
-					aria-describedby="acp-clients-json-hint"
-					aria-invalid={!valid}
-					rows={8}
-					value={draft}
-					spellCheck={false}
-					disabled={busy}
-					onChange={(event) => {
-						setDraft(event.currentTarget.value);
-						setSaveFailed(false);
-					}}
-					className="min-h-128 w-full min-w-0 resize-y px-8 py-8 tr-code-text"
-				/>
-				{!valid ? (
-					<p role="alert" className="text-feedback-error tr-text-metadata">
-						{t("settings.acp.invalidJson")}
-					</p>
-				) : null}
-				{saveFailed ? (
-					<p role="alert" className="text-feedback-error tr-text-metadata">
-						{t("settings.acp.saveFailed")}
-					</p>
-				) : null}
-			</div>
-
-			<p className="text-text-muted tr-text-metadata">{t("settings.acp.modelCatalogHint")}</p>
-
-			<div className="flex justify-end">
-				<Button
+			<div className="flex min-w-0 flex-col gap-8 border-border-default border-t pt-12">
+				<button
 					type="button"
-					variant="primary"
-					size="m"
-					disabled={!valid || startTimeoutInvalid || !dirty || busy}
-					onClick={() => void save()}
-					data-testid="acp-clients-save"
+					onClick={() => setShowAdvanced((prev) => !prev)}
+					className="flex items-center gap-6 self-start tr-text-ui text-text-muted hover:text-text-default focus-visible:focus-ring"
 				>
-					{saving ? t("settings.acp.saving") : t("settings.acp.save")}
-				</Button>
+					{showAdvanced || dirty ? (
+						<RiArrowDownSLine className="size-16 shrink-0" aria-hidden="true" />
+					) : (
+						<RiArrowRightSLine className="size-16 shrink-0" aria-hidden="true" />
+					)}
+					<span>{t("settings.acp.advancedToggle")}</span>
+				</button>
+
+				{showAdvanced || dirty ? (
+					<div className="flex min-w-0 flex-col gap-12 rounded-sm border border-border-default bg-control-bg p-12">
+						{canConfigureStartTimeout ? (
+							<div className="flex min-w-0 flex-col gap-4">
+								<label htmlFor="acp-start-timeout" className="tr-text-ui text-text-default">
+									{t("settings.acp.startTimeoutLabel")}
+								</label>
+								<p id="acp-start-timeout-hint" className="text-text-muted tr-text-metadata">
+									{t("settings.acp.startTimeoutHint")}
+								</p>
+								<input
+									id="acp-start-timeout"
+									type="number"
+									min={minStartTimeoutSeconds}
+									max={maxStartTimeoutSeconds}
+									step={1}
+									inputMode="numeric"
+									value={startTimeoutDraft}
+									aria-invalid={startTimeoutInvalid}
+									aria-describedby={
+										startTimeoutInvalid
+											? "acp-start-timeout-hint acp-start-timeout-error"
+											: "acp-start-timeout-hint"
+									}
+									disabled={busy}
+									onChange={(event) => {
+										setStartTimeoutDraft(event.currentTarget.value);
+										setSaveFailed(false);
+									}}
+									data-testid="acp-start-timeout-input"
+									data-settings-draft-input
+									className="h-32 w-80 rounded-sm border border-control-border-default bg-container-content-bg px-8 tr-text-ui text-text-default focus:border-control-border-active focus-visible:focus-ring aria-invalid:border-feedback-error"
+								/>
+								{startTimeoutInvalid ? (
+									<p
+										id="acp-start-timeout-error"
+										role="alert"
+										className="text-feedback-error tr-text-metadata"
+									>
+										{t("settings.acp.startTimeoutInvalid", {
+											min: minStartTimeoutSeconds,
+											max: maxStartTimeoutSeconds,
+										})}
+									</p>
+								) : null}
+							</div>
+						) : null}
+
+						<div className="flex min-w-0 flex-col gap-8">
+							<label htmlFor="acp-clients-json" className="tr-text-ui text-text-default">
+								{t("settings.acp.jsonLabel")}
+							</label>
+							<p id="acp-clients-json-hint" className="text-text-muted tr-text-metadata">
+								{t("settings.acp.jsonHint")}
+							</p>
+							<SettingsNotice variant="warning" testId="settings-acp-args-security">
+								{t("settings.acp.argsSecurityHint")}
+							</SettingsNotice>
+							<Textarea
+								id="acp-clients-json"
+								data-testid="acp-clients-json"
+								data-settings-draft-input
+								aria-describedby="acp-clients-json-hint"
+								aria-invalid={!valid}
+								rows={8}
+								value={draft}
+								spellCheck={false}
+								disabled={busy}
+								onChange={(event) => {
+									setDraft(event.currentTarget.value);
+									setSaveFailed(false);
+								}}
+								className="min-h-128 w-full min-w-0 resize-y px-8 py-8 tr-code-text"
+							/>
+							{!valid ? (
+								<p role="alert" className="text-feedback-error tr-text-metadata">
+									{t("settings.acp.invalidJson")}
+								</p>
+							) : null}
+							{saveFailed ? (
+								<p role="alert" className="text-feedback-error tr-text-metadata">
+									{t("settings.acp.saveFailed")}
+								</p>
+							) : null}
+						</div>
+
+						<p className="text-text-muted tr-text-metadata">{t("settings.acp.modelCatalogHint")}</p>
+
+						<div className="flex justify-end">
+							<Button
+								type="button"
+								variant="primary"
+								size="m"
+								disabled={!valid || startTimeoutInvalid || !dirty || busy}
+								onClick={() => void save()}
+								data-testid="acp-clients-save"
+							>
+								{saving ? t("settings.acp.saving") : t("settings.acp.save")}
+							</Button>
+						</div>
+					</div>
+				) : null}
 			</div>
 		</section>
 	);

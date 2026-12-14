@@ -1,4 +1,9 @@
-import { MAX_SEARCH_PREVIEW_BYTES, WORKSPACE_MOCKUP_DIR } from "@thinkrail/contracts";
+import {
+	type EditorDiagnosticsPush,
+	MAX_SEARCH_PREVIEW_BYTES,
+	WORKSPACE_MOCKUP_DIR,
+	WS_CHANNELS,
+} from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import {
 	type ResourceEnvironment,
@@ -58,6 +63,15 @@ const HOST: ResourceHost = {
 			resolveThinkrailEditorTheme({ readVariable, toHex: cssColorToHex }),
 		pierreTheme: THINKRAIL_PIERRE_THEME,
 		completeCode: (input) => getTransport().request("editor.complete", input),
+		diagnostics: (input) => getTransport().request("editor.diagnostics", input),
+		subscribeDiagnostics: (workspaceId, path, onDiagnostics) =>
+			getTransport().subscribe(WS_CHANNELS.editorDiagnostics, (raw) => {
+				const push = raw as EditorDiagnosticsPush | undefined;
+				if (!push || push.path !== path) return;
+				const ws = selectWorkspaceById(useAppStore.getState(), workspaceId);
+				if (ws?.worktreePath && ws.worktreePath !== push.workspaceRoot) return;
+				onDiagnostics(push.diagnostics);
+			}),
 		definition: (input) => getTransport().request("ide.definition", input),
 		references: (input) => getTransport().request("ide.references", input),
 		implementations: (input) => getTransport().request("ide.implementations", input),

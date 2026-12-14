@@ -1,0 +1,222 @@
+import { randomBytes } from "node:crypto";
+import type {
+	ExtensionAPI,
+	ExtensionToolContext,
+	ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
+import { HOST_INLINE_FACTORIES } from "../agent";
+import { logger } from "../log";
+
+const log = logger("acp-mcp");
+
+export const ACP_MCP_ROUTE_PREFIX = "/api/acp-mcp/";
+
+const EXCLUDED_TOOLS = new Set([
+	"bash",
+	"read",
+	"write",
+	"edit",
+	"grep",
+	"find",
+	"ls",
+	"set_title",
+	"continue_in_workspace",
+	"search_skills",
+]);
+
+const MAX_TOKENS = 256;
+
+interface TokenTarget {
+	workspaceId: string;
+	cwd: string;
+}
+
+const tokenToTarget = new Map<string, TokenTarget>();
+const workspaceToToken = new Map<string, string>();
+
+let cachedTools: Map<string, ToolDefinition> | null = null;
+
+function collectThinkrailTools(): Map<string, ToolDefinition> {
+	if (cachedTools) return cachedTools;
+	const tools = new Map<string, ToolDefinition>();
+	const noop = () => undefined;
+	const api = new Proxy(
+		{},
+		{
+			get(_target, key) {
+				if (key === "registerTool") {
+					return (def: ToolDefinition) => {
+						if (def?.name && !EXCLUDED_TOOLS.has(def.name)) {
+							tools.set(def.name, def);
+						}
+					};
+				}
+				return noop;
+			},
+		},
+	) as unknown as ExtensionAPI;
+
+	for (const factory of HOST_INLINE_FACTORIES) {
+		try {
+			factory(api);
+		} catch (error) {
+			log.warn("Failed to collect tool factory for ACP MCP bridge", error);
+		}
+	}
+	cachedTools = tools;
+	return tools;
+}
+
+function buildToolContext(cwd: string, tools: Map<string, ToolDefinition>): ExtensionToolContext {
+	return {
+		cwd,
+		hasUI: false,
+		sessionManager: {
+			getSessionId: () => "acp",
+			getSessionDir: () => cwd,
+			getCwd: () => cwd,
+			getEntries: () => [],
+			getBranch: () => [],
+			getLeafId: () => null,
+		},
+		model: undefined,
+		isIdle: () => true,
+		abort: () => {},
+		hasPendingMessages: () => false,
+		shutdown: () => {},
+		getContextUsage: () => undefined,
+		compact: () => {},
+		getSystemPrompt: () => "",
+		tools: [...tools.values()].map((t) => ({ name: t.name, description: t.description })),
+		executeTool: async (name: string, input: Record<string, unknown>, signal?: AbortSignal) => {
+			const target = tools.get(name);
+			if (!target) throw new Error(`Unknown tool: ${name}`);
+			return target.execute(
+				`acp-nested-${randomBytes(6).toString("hex")}`,
+				input as never,
+				signal,
+				undefined,
+				buildToolContext(cwd, tools),
+			);
+		},
+	} as unknown as ExtensionToolContext;
+}
+
+export function getOrCreateWorkspaceToken(workspaceId: string, cwd: string): string {
+	const existingToken = workspaceToToken.get(workspaceId);
+	if (existingToken) {
+		const target = tokenToTarget.get(existingToken);
+		if (target) {
+			target.cwd = cwd;
+			return existingToken;
+		}
+	}
+	if (tokenToTarget.size >= MAX_TOKENS) {
+		const oldest = tokenToTarget.keys().next().value;
+		if (oldest) {
+			const oldTarget = tokenToTarget.get(oldest);
+			tokenToTarget.delete(oldest);
+			if (oldTarget) workspaceToToken.delete(oldTarget.workspaceId);
+		}
+	}
+	const token = randomBytes(24).toString("hex");
+	tokenToTarget.set(token, { workspaceId, cwd });
+	workspaceToToken.set(workspaceId, token);
+	return token;
+}
+
+export function listBridgedToolNames(): string[] {
+	return [...collectThinkrailTools().keys()];
+}
+
+function jsonRpcResult(id: unknown, result: unknown): Response {
+	return Response.json({ jsonrpc: "2.0", id, result });
+}
+
+function jsonRpcError(id: unknown, code: number, message: string): Response {
+	return Response.json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+}
+
+export async function handleAcpMcpRequest(req: Request, pathname: string): Promise<Response> {
+	if (req.method !== "POST") {
+		return new Response("method not allowed", { status: 405, headers: { Allow: "POST" } });
+	}
+	const token = pathname.slice(ACP_MCP_ROUTE_PREFIX.length).split("/")[0] ?? "";
+	const target = token ? tokenToTarget.get(token) : undefined;
+	if (!target) {
+		return new Response("unauthorized", { status: 401 });
+	}
+
+	let payload: unknown;
+	try {
+		payload = await req.json();
+	} catch {
+		return jsonRpcError(null, -32700, "Parse error");
+	}
+	if (!payload || typeof payload !== "object") {
+		return jsonRpcError(null, -32600, "Invalid Request");
+	}
+	const rpc = payload as { id?: unknown; method?: unknown; params?: unknown };
+	const id = rpc.id;
+	const method = typeof rpc.method === "string" ? rpc.method : "";
+
+	if (method === "notifications/initialized") {
+		if (id === undefined) return new Response(null, { status: 202 });
+		return jsonRpcResult(id, {});
+	}
+	if (method === "initialize") {
+		return jsonRpcResult(id, {
+			protocolVersion: "2024-11-05",
+			capabilities: { tools: {} },
+			serverInfo: { name: "thinkrail-ide-tools", version: "1.0.0" },
+		});
+	}
+	if (method === "ping") {
+		return jsonRpcResult(id, {});
+	}
+
+	const tools = collectThinkrailTools();
+	if (method === "tools/list") {
+		const list = [...tools.values()].map((t) => ({
+			name: t.name,
+			description: t.description ?? "",
+			inputSchema: t.parameters ?? { type: "object", properties: {} },
+		}));
+		return jsonRpcResult(id, { tools: list });
+	}
+
+	if (method === "tools/call") {
+		const params =
+			rpc.params && typeof rpc.params === "object"
+				? (rpc.params as { name?: unknown; arguments?: unknown })
+				: {};
+		const name = typeof params.name === "string" ? params.name : "";
+		const tool = tools.get(name);
+		if (!tool) {
+			return jsonRpcError(id, -32602, `Unknown tool: ${name}`);
+		}
+		const args = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
+		try {
+			const callId = `acp-${randomBytes(8).toString("hex")}`;
+			const result = await tool.execute(
+				callId,
+				args as never,
+				req.signal,
+				undefined,
+				buildToolContext(target.cwd, tools),
+			);
+			return jsonRpcResult(id, {
+				content: result?.content ?? [],
+				isError: false,
+			});
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			return jsonRpcResult(id, {
+				content: [{ type: "text", text: message }],
+				isError: true,
+			});
+		}
+	}
+
+	return jsonRpcError(id, -32601, `Method not found: ${method}`);
+}
