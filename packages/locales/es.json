@@ -3391,7 +3391,7 @@
 	"settings.sandbox.network.allow.label": "Dominios permitidos",
 	"settings.sandbox.network.allow.placeholder": "auth.example.com",
 	"settings.sandbox.network.allow.remove": "Quitar {{domain}}",
-	"settings.sandbox.network.allow.restartHint": "Reinicia el entorno del sandbox para aplicar los cambios a un proxy en ejecución.",
+	"settings.sandbox.network.allow.restartHint": "Los cambios en la allowlist se aplican en vivo a entornos activos; reinicia solo si cambias el modo de red.",
 	"settings.sandbox.network.allowlist": "Allowlist",
 	"settings.sandbox.network.mode": "Política de red",
 	"settings.sandbox.network.modeDescription": "La allowlist solo deja que el sandbox llegue a los dominios de abajo. Sin red no sale nada.",

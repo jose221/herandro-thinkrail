@@ -5,7 +5,18 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& mkdir -p /home/sandbox \
 	&& chown 1000:1000 /home/sandbox \
-	&& ln -s /usr/lib/$(uname -m)-linux-gnu/libnss_wrapper.so /usr/lib/libnss_wrapper.so
+	&& ln -s /usr/lib/$(uname -m)-linux-gnu/libnss_wrapper.so /usr/lib/libnss_wrapper.so \
+	&& printf '%s\n' \
+		'export PATH="/home/sandbox/bin:/home/sandbox/.local/bin:/home/sandbox/go/bin:/home/sandbox/.cargo/bin:/home/sandbox/.bun/bin:/home/sandbox/.npm-global/bin:$PATH"' \
+		'export GOPATH="${GOPATH:-/home/sandbox/go}"' \
+		'export GOBIN="${GOBIN:-/home/sandbox/go/bin}"' \
+		'export npm_config_prefix="${npm_config_prefix:-/home/sandbox/.npm-global}"' \
+		'export CARGO_HOME="${CARGO_HOME:-/home/sandbox/.cargo}"' \
+		'export RUSTUP_HOME="${RUSTUP_HOME:-/home/sandbox/.rustup}"' \
+		'export PIP_USER="${PIP_USER:-1}"' \
+		'export PYTHONUSERBASE="${PYTHONUSERBASE:-/home/sandbox/.local}"' \
+		'if [ -z "$(id -un 2>/dev/null)" ]; then PS1="sandbox@\\h:\\w\\$ "; fi' \
+		> /etc/profile.d/thinkrail-sandbox.sh
 
 USER 1000:1000
 WORKDIR /workspace

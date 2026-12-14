@@ -14,7 +14,7 @@ const tempRoot = join(repo, "sandbox", ".tmp");
 mkdirSync(tempRoot, { recursive: true });
 const project = mkdtempSync(join(tempRoot, "project-"));
 const worktree = join(project, "worktree");
-const image = "thinkrail/sandbox-base:3";
+const image = "thinkrail/sandbox-base:4";
 const ingressImage = "thinkrail-sandbox-ingress:2";
 const name = "tr-sandbox-engine-smoke";
 const homeVolume = "tr-sandbox-engine-smoke-home";
@@ -75,7 +75,7 @@ try {
 		networkMode: "none",
 		networkName,
 		proxyName: "tr-test-proxy",
-		proxyImage: "thinkrail-sandbox-proxy:1",
+		proxyImage: "thinkrail-sandbox-proxy:2",
 		ingressProxyName: ingressName,
 		ingressImage,
 		allowlist: [],

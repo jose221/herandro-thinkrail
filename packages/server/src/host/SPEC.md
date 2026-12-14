@@ -742,6 +742,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
     `projectsFolderNoticeShown` is unset and marks it at once, so the explanation is shown once per host.
     `clone` runs `cloneProject` (full history, pi's signal) and reports a Stop as "nothing was cloned".
     Like an agent's `start_workspace`, nothing here records a setup action.
+  - `sandboxToolsHost` (`server.ts`, `setSandboxToolsHost`) — composes `agent` + `sandbox` +
+    `sandboxTarget` for `sandbox_request_network`, planning missing allowlist hosts and applying
+    approved `temporary` / `project` / `global` scopes live to the running proxy.
   - `workspaceTools.ts` — the **workspace-tools host** (`setWorkspaceToolsHost`), composing `agent` +
     `projects` + `workspaces` + `git` for `start_workspace` / `workspace_status`:
     - A spawned workspace goes through the same background creation as the New Workspace dialog

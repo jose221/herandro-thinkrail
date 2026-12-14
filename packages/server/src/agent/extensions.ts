@@ -63,6 +63,7 @@ export { disabledPackages, setDisabledPackagesResolver };
 import { projectToolsExtension } from "./projectTools";
 import { requestReviewExtension } from "./requestReviewTool";
 import { reviewToolExtension } from "./reviewTool";
+import { sandboxToolsExtension } from "./sandboxTools";
 import { decideSkill, type SkillAdmissionContext, sourceMayLoad } from "./skillAdmission";
 import { skillCarryover } from "./skillCarryover";
 import { skillCatalog } from "./skillCatalog";
@@ -617,6 +618,7 @@ export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	memoryToolsExtension,
 	gitControlToolsExtension,
 	sshToolsExtension,
+	sandboxToolsExtension,
 	thinkrailToolsExtension,
 	setTitleExtension,
 	continueInWorkspaceExtension,

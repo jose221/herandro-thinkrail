@@ -2,7 +2,7 @@ import { relative, resolve, sep } from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import type { SandboxMode } from "@thinkrail/contracts";
 import { parseGitCommand, runGitBroker } from "./git";
-import type { SandboxManager, SandboxTarget } from "./manager";
+import { extractDeniedHosts, type SandboxManager, type SandboxTarget } from "./manager";
 
 const SAFE_ENV = ["CI", "TERM", "LANG", "TZ", "NO_COLOR", "FORCE_COLOR"] as const;
 
@@ -17,6 +17,23 @@ function allowedRoot(target: SandboxTarget, mode: SandboxMode): string {
 	if (target.kind === "default") return target.projectPath;
 	if (mode === "project" && target.kind === "managed") return resolve(target.worktreePath, "..");
 	return target.worktreePath;
+}
+
+function newLinesSince(before: readonly string[], after: readonly string[]): string[] {
+	if (after.length === 0) return [];
+	if (before.length === 0) return [...after];
+	const maxOverlap = Math.min(before.length, after.length);
+	for (let overlap = maxOverlap; overlap > 0; overlap -= 1) {
+		let matches = true;
+		for (let i = 0; i < overlap; i += 1) {
+			if (before[before.length - overlap + i] !== after[i]) {
+				matches = false;
+				break;
+			}
+		}
+		if (matches) return after.slice(overlap);
+	}
+	return [...after];
 }
 
 /**
@@ -63,11 +80,32 @@ export class SandboxBashOperations implements BashOperations {
 			const value = options.env?.[key];
 			if (value !== undefined) env[key] = value;
 		}
-		return this.manager.exec(environment.id, command, cwd, {
+		const before =
+			environment.network.mode === "allowlist"
+				? await this.manager.denials(environment.id, 100).catch(() => null)
+				: null;
+		const result = await this.manager.exec(environment.id, command, cwd, {
 			onData: options.onData,
 			...(options.signal ? { signal: options.signal } : {}),
 			...(options.timeout ? { timeout: options.timeout } : {}),
 			env,
 		});
+		if (result.exitCode !== 0 && before) {
+			const after = await this.manager.denials(environment.id, 100).catch(() => null);
+			if (after) {
+				const addedLines = newLinesSince(before.lines, after.lines);
+				const blocked = extractDeniedHosts(addedLines).filter(
+					(host) => !this.manager.isHostAllowed(environment.id, host),
+				);
+				if (blocked.length > 0) {
+					options.onData(
+						Buffer.from(
+							`\n[sandbox] Outbound network access was blocked by the egress proxy for: ${blocked.join(", ")}. Call sandbox_request_network({ hosts: ${JSON.stringify(blocked)}, reason: "..." }) to ask the user for permission, then retry.\n`,
+						),
+					);
+				}
+			}
+		}
+		return result;
 	}
 }

@@ -15,6 +15,9 @@ sandbox consumes no CPU or RAM.
   workspace.
 - The workspace Terminal tab, as a PTY around `docker exec -it`, including resize.
 - `npm`, `bun`, `node`, `git` reads and other shell commands, with the worktree mounted read-write.
+- User-space toolchains and project binaries installed into persistent `/home/sandbox` (for example
+  `/home/sandbox/go/bin`, `/home/sandbox/.local/bin`, `/home/sandbox/.cargo/bin`, `/home/sandbox/bin`,
+  `/home/sandbox/.bun/bin`, `/home/sandbox/.npm-global/bin`), which are preconfigured on `PATH`.
 - Stdio MCP servers configured in `mcp.json` (their command runs in the container; HTTP MCP servers
   remain a host bridge).
 - `Run` targets, stdio DAP adapters and the Node/Bun V8 Inspector started from Run & Debug.
@@ -51,10 +54,18 @@ sandbox consumes no CPU or RAM.
 
 - `Settings › Sandbox › Network` controls the policy. `Allowlist` forwards only the listed domains
   through the egress proxy; `None` has no network; `Full` bridges directly and is not recommended.
-- Add registries, OAuth providers or a Keycloak domain to the allowlist. Restart the environment after
-  changing it because a running proxy keeps its old list.
+- **Just-in-time egress approval:** when an unlisted domain is needed (for example `go.dev` or
+  `dl.google.com` to install a Go toolchain into `/home/sandbox`), call `sandbox_request_network`
+  with the hostnames and reason. The user chooses **Allow temporarily (until sandbox stops)**,
+  **Allow for this project**, **Allow globally**, or **Deny**. Approved domains hot-reload into the
+  running proxy immediately without restarting the container, and temporary approvals clear
+  automatically when the sandbox stops.
+- Add registries, OAuth providers or a Keycloak domain to the allowlist manually in
+  `Settings › Sandbox › Network`; changes apply live to running `allowlist` proxies.
 - Private, loopback, link-local and metadata addresses are refused. A Keycloak instance on the host or
   LAN is not reachable from the sandbox; use a public/cloud URL.
+- Root (`/`) is read-only and `/tmp` is mounted `noexec`, so install custom toolchains/binaries into
+  `/home/sandbox` (not `/usr/local` or `/tmp`).
 - The topbar Sandbox menu opens previews as `http://p<container-port>.localhost:<ingress-port>/`. The
   ingress port is also shown in `Settings › Sandbox`.
 

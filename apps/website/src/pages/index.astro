@@ -189,7 +189,7 @@ const appVersion = getAppVersion();
 						</div>
 						<div class="feature-card">
 							<h3>Network without a back door</h3>
-							<p>Egress goes through an allowlist proxy that refuses private and link-local addresses. Dev servers open through a per-environment ingress proxy; there is no host network and no silent fallback.</p>
+							<p>Egress goes through an allowlist proxy that refuses private and link-local addresses. Unlisted domains trigger an interactive in-chat approval (temporary until stop, per project, or global) with live proxy reload, and dev servers open through an ingress proxy.</p>
 						</div>
 						<div class="feature-card">
 							<h3>Debug, navigate, extend — inside</h3>
@@ -197,7 +197,7 @@ const appVersion = getAppVersion();
 						</div>
 						<div class="feature-card">
 							<h3>Provisioned on first use</h3>
-							<p>The app builds its sandbox, egress and ingress images automatically. All you need is Docker running. The Memory monitor shows the container's cgroup usage and processes, with sandbox checkpoints in the history.</p>
+							<p>The app builds its sandbox, egress and ingress images automatically and persists user-space toolchains (Go, Rust, Python, Node) in <code>/home/sandbox</code>. All you need is Docker running. The Memory monitor shows cgroup usage and processes.</p>
 						</div>
 					</div>
 					<p class="section-lead">

@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 import type {
+	SandboxAllowScope,
 	SandboxDenials,
 	SandboxEngineActionResult,
 	SandboxEnvironment,
@@ -38,11 +41,110 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 	return target.worktreePath;
 }
 
-const DEFAULT_IMAGE = "thinkrail/sandbox-base:3";
-const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:1";
+const DEFAULT_IMAGE = "thinkrail/sandbox-base:4";
+const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:2";
 const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
 const DEFAULT_TCP_IMAGE = "thinkrail-sandbox-tcp:1";
 const DEFAULT_BROWSER_IMAGE = "thinkrail-sandbox-browser:1";
+
+const HOST_PATTERN =
+	/^(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
+function isPrivateIpLiteral(host: string): boolean {
+	if (isIP(host) === 4) {
+		const [a = 0, b = 0] = host.split(".").map(Number);
+		return (
+			a === 10 ||
+			a === 127 ||
+			(a === 169 && b === 254) ||
+			(a === 172 && b >= 16 && b <= 31) ||
+			(a === 192 && b === 168) ||
+			a === 0
+		);
+	}
+	if (isIP(host) === 6) {
+		const lower = host.toLowerCase();
+		return (
+			lower === "::1" ||
+			lower.startsWith("fc") ||
+			lower.startsWith("fd") ||
+			lower.startsWith("fe80:")
+		);
+	}
+	return false;
+}
+
+/** Normalize and validate an allowlist hostname or wildcard domain (e.g. `go.dev`, `*.golang.org`). */
+export function normalizeSandboxHost(raw: string): string | null {
+	const host = raw.trim().toLowerCase().replace(/\.$/, "");
+	if (
+		!host ||
+		host === "*" ||
+		host === "*.*" ||
+		host === "localhost" ||
+		host.endsWith(".localhost")
+	) {
+		return null;
+	}
+	if (isIP(host) !== 0) {
+		return isPrivateIpLiteral(host) ? null : host;
+	}
+	return HOST_PATTERN.test(host) ? host : null;
+}
+
+export function hostMatchesAllowlist(host: string, allowlist: readonly string[]): boolean {
+	const wanted = host.trim().toLowerCase().replace(/\.$/, "");
+	if (!wanted) return false;
+	return allowlist.some((entry) => {
+		const rule = entry.trim().toLowerCase().replace(/\.$/, "");
+		if (!rule) return false;
+		if (rule.startsWith("*.")) {
+			const suffix = rule.slice(1);
+			return wanted.endsWith(suffix) && wanted.length > suffix.length;
+		}
+		return wanted === rule;
+	});
+}
+
+/** Extract normalized hostnames from proxy `DENY ...` log lines in order, deduplicated. */
+export function extractDeniedHosts(lines: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const hosts: string[] = [];
+	for (const line of lines) {
+		const match = /^DENY\s+\S+\s+(\S+)/.exec(line.trim());
+		if (!match?.[1]) continue;
+		const token = match[1];
+		let rawHost = token;
+		if (token.startsWith("http://") || token.startsWith("https://")) {
+			try {
+				rawHost = new URL(token).hostname;
+			} catch {
+				continue;
+			}
+		} else {
+			rawHost = token.replace(/:\d+$/, "");
+		}
+		const normalized = normalizeSandboxHost(rawHost);
+		if (!normalized || seen.has(normalized)) continue;
+		seen.add(normalized);
+		hosts.push(normalized);
+	}
+	return hosts;
+}
+
+function mergeAllowlists(...lists: Array<readonly string[] | undefined>): string[] {
+	const seen = new Set<string>();
+	const merged: string[] = [];
+	for (const list of lists) {
+		for (const entry of list ?? []) {
+			const trimmed = entry.trim().toLowerCase().replace(/\.$/, "");
+			if (!trimmed || seen.has(trimmed)) continue;
+			seen.add(trimmed);
+			merged.push(trimmed);
+		}
+	}
+	return merged;
+}
 
 export interface SandboxManagerOptions {
 	engine: SandboxEngine;
@@ -339,9 +441,133 @@ export class SandboxManager {
 		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine.stop(containerName(environmentId));
-		const stopped = { ...environment, state: "stopped" as SandboxState, lastUsedAt: this.now() };
+		const { temporaryAllow: _cleared, ...rest } = environment;
+		const stopped = { ...rest, state: "stopped" as SandboxState, lastUsedAt: this.now() };
 		this.store.upsertEnvironment(stopped);
+		if (stopped.network.mode === "allowlist") {
+			this.writeProxyAllowlist(stopped.id, this.effectiveAllowlist(stopped));
+		}
 		return stopped;
+	}
+
+	effectiveAllowlist(environment: SandboxEnvironment): string[] {
+		const projectId = environment.projectIds[0];
+		const base = projectId
+			? this.baseAllowlistForProject(projectId)
+			: environment.network.allow.length > 0
+				? environment.network.allow
+				: [...DEFAULT_SANDBOX_ALLOW];
+		return mergeAllowlists(base, environment.temporaryAllow);
+	}
+
+	isHostAllowed(environmentId: string, host: string): boolean {
+		const environment = this.store.environments().find((entry) => entry.id === environmentId);
+		if (!environment) return false;
+		if (environment.network.mode === "full") return true;
+		if (environment.network.mode === "none") return false;
+		return hostMatchesAllowlist(host, this.effectiveAllowlist(environment));
+	}
+
+	async allowHosts(
+		target: SandboxTarget,
+		hosts: readonly string[],
+		scope: SandboxAllowScope,
+	): Promise<{
+		environment: SandboxEnvironment;
+		added: string[];
+		effectiveAllowlist: string[];
+	}> {
+		const normalized: string[] = [];
+		for (const raw of hosts) {
+			const host = normalizeSandboxHost(raw);
+			if (!host) {
+				throw new Error(`Invalid or unsafe sandbox allowlist host: ${raw}`);
+			}
+			if (!normalized.includes(host)) normalized.push(host);
+		}
+		if (normalized.length === 0) {
+			throw new Error("At least one valid hostname is required.");
+		}
+		const environment = await this.ensureEnvironment(target);
+		if (!environment) {
+			throw new Error("This workspace is not sandboxed.");
+		}
+		if (environment.network.mode !== "allowlist") {
+			throw new Error(`Sandbox network mode is "${environment.network.mode}", not "allowlist".`);
+		}
+
+		const before = this.effectiveAllowlist(environment);
+		const added = normalized.filter((host) => !hostMatchesAllowlist(host, before));
+
+		let updated: SandboxEnvironment = environment;
+		if (scope === "temporary") {
+			updated = {
+				...environment,
+				temporaryAllow: mergeAllowlists(environment.temporaryAllow, normalized),
+				lastUsedAt: this.now(),
+			};
+			this.store.upsertEnvironment(updated);
+			await this.syncEnvironmentProxy(updated);
+		} else if (scope === "project") {
+			const existingPolicy = this.store.projectPolicy(target.projectId);
+			const nextAllow = mergeAllowlists(this.baseAllowlistForProject(target.projectId), normalized);
+			this.store.setProjectPolicy(target.projectId, {
+				mode: existingPolicy?.mode ?? environment.mode,
+				...(existingPolicy?.stackId ? { stackId: existingPolicy.stackId } : {}),
+				...(existingPolicy?.idleTimeoutMinutes !== undefined
+					? { idleTimeoutMinutes: existingPolicy.idleTimeoutMinutes }
+					: {}),
+				...(existingPolicy?.resources ? { resources: existingPolicy.resources } : {}),
+				network: {
+					...(existingPolicy?.network ?? {}),
+					allow: nextAllow,
+				},
+			});
+			updated = {
+				...environment,
+				network: { ...environment.network, allow: nextAllow },
+				lastUsedAt: this.now(),
+			};
+			this.store.upsertEnvironment(updated);
+			await this.syncEnvironmentProxy(updated);
+		} else {
+			const settings = this.store.settings();
+			const nextAllow = mergeAllowlists(settings.network.allow, normalized);
+			this.store.updateSettings({ network: { ...settings.network, allow: nextAllow } });
+			await this.syncRunningAllowlists();
+			updated = this.requireEnvironment(environment.id);
+		}
+
+		return {
+			environment: updated,
+			added,
+			effectiveAllowlist: this.effectiveAllowlist(updated),
+		};
+	}
+
+	async syncRunningAllowlists(): Promise<void> {
+		for (const environment of this.store.environments()) {
+			const projectId = environment.projectIds[0];
+			const projectOverride = projectId
+				? this.store.projectPolicy(projectId)?.network?.allow
+				: undefined;
+			let current = environment;
+			if (!projectOverride || projectOverride.length === 0) {
+				const globalAllow = this.store.settings().network.allow;
+				const nextAllow = globalAllow.length > 0 ? [...globalAllow] : [...DEFAULT_SANDBOX_ALLOW];
+				current = {
+					...environment,
+					network: { ...environment.network, allow: nextAllow },
+				};
+				this.store.upsertEnvironment(current);
+			}
+			if (
+				current.network.mode === "allowlist" &&
+				(current.state === "running" || current.state === "idle")
+			) {
+				await this.syncEnvironmentProxy(current);
+			}
+		}
 	}
 
 	/** Mark use without starting anything; idle reaping reads this timestamp. */
@@ -401,6 +627,7 @@ export class SandboxManager {
 			await this.gitBroker?.stop(id).catch(() => {});
 			this.targets.delete(id);
 			await this.engine.remove(containerName(id)).catch(() => {});
+			rmSync(this.proxyConfigDir(id), { recursive: true, force: true });
 		}
 		return ids;
 	}
@@ -412,6 +639,7 @@ export class SandboxManager {
 		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine.remove(containerName(environmentId)).catch(() => {});
+		rmSync(this.proxyConfigDir(environmentId), { recursive: true, force: true });
 		this.store.removeEnvironment(environment.id);
 	}
 
@@ -558,6 +786,11 @@ export class SandboxManager {
 				.catch(() => undefined);
 			const networkMode =
 				network.mode === "full" ? "full" : network.mode === "allowlist" ? "allowlist" : "none";
+			const effectiveAllow = this.effectiveAllowlist(environment);
+			const proxyConfigDir =
+				networkMode === "allowlist"
+					? this.writeProxyAllowlist(environment.id, effectiveAllow)
+					: undefined;
 			if (networkMode === "allowlist") await this.engine.ensureImage(DEFAULT_PROXY_IMAGE);
 			await this.engine.ensureImage(DEFAULT_INGRESS_IMAGE);
 			const spec: SandboxContainerSpec = {
@@ -575,9 +808,10 @@ export class SandboxManager {
 				networkName: `tr-sandbox-net-${environment.id}`,
 				proxyName: `tr-sandbox-proxy-${environment.id}`,
 				proxyImage: DEFAULT_PROXY_IMAGE,
+				...(proxyConfigDir ? { proxyConfigDir } : {}),
 				ingressProxyName: `tr-sandbox-ingress-${environment.id}`,
 				ingressImage: DEFAULT_INGRESS_IMAGE,
-				allowlist: network.allow.length > 0 ? [...network.allow] : [...DEFAULT_SANDBOX_ALLOW],
+				allowlist: effectiveAllow,
 				...(endpoint
 					? {
 							gitBrokerName: `tr-sandbox-git-${environment.id}`,
@@ -663,6 +897,9 @@ export class SandboxManager {
 		}
 		const inspected = await this.engine.inspect(containerName(environment.id));
 		if (inspected.running) {
+			if (environment.network.mode === "allowlist") {
+				this.writeProxyAllowlist(environment.id, this.effectiveAllowlist(environment));
+			}
 			const running = { ...environment, state: "running" as SandboxState, lastUsedAt: this.now() };
 			this.store.upsertEnvironment(running);
 			return running;
@@ -688,6 +925,9 @@ export class SandboxManager {
 				"This sandbox container no longer exists. Remove it from Settings › Sandbox and run a command in your workspace to recreate it.",
 			);
 		}
+		if (environment.network.mode === "allowlist") {
+			this.writeProxyAllowlist(environment.id, this.effectiveAllowlist(environment));
+		}
 		await this.engine.start(containerName(environment.id));
 		const ingressPort = await this.engine
 			.ingressPort(`tr-sandbox-ingress-${environment.id}`)
@@ -700,6 +940,46 @@ export class SandboxManager {
 		};
 		this.store.upsertEnvironment(started);
 		return started;
+	}
+
+	private proxyConfigDir(environmentId: string): string {
+		return join(dirname(this.store.file), "sandbox-proxy", environmentId);
+	}
+
+	private writeProxyAllowlist(environmentId: string, allowlist: readonly string[]): string {
+		const dir = this.proxyConfigDir(environmentId);
+		mkdirSync(dir, { recursive: true, mode: 0o755 });
+		chmodSync(dir, 0o755);
+		const file = join(dir, "allowlist.json");
+		const temp = `${file}.${process.pid}.tmp`;
+		writeFileSync(temp, `${JSON.stringify(allowlist, null, "\t")}\n`, { mode: 0o644 });
+		chmodSync(temp, 0o644);
+		renameSync(temp, file);
+		return dir;
+	}
+
+	private baseAllowlistForProject(projectId: string): string[] {
+		const settings = this.store.settings();
+		const project = this.store.projectPolicy(projectId);
+		const allow =
+			project?.network?.allow && project.network.allow.length > 0
+				? project.network.allow
+				: settings.network.allow;
+		return allow.length > 0 ? [...allow] : [...DEFAULT_SANDBOX_ALLOW];
+	}
+
+	private async syncEnvironmentProxy(environment: SandboxEnvironment): Promise<void> {
+		if (environment.network.mode !== "allowlist") return;
+		const allowlist = this.effectiveAllowlist(environment);
+		const proxyConfigDir = this.writeProxyAllowlist(environment.id, allowlist);
+		await this.engine.updateProxyAllowlist?.({
+			environmentId: environment.id,
+			proxyName: proxyName(environment.id),
+			proxyImage: DEFAULT_PROXY_IMAGE,
+			networkName: `tr-sandbox-net-${environment.id}`,
+			allowlist,
+			proxyConfigDir,
+		});
 	}
 
 	private requireEnvironment(environmentId: string): SandboxEnvironment {

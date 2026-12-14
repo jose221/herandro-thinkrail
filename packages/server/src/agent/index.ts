@@ -155,6 +155,18 @@ export {
 	type ResolveCommentOutcome,
 	setReviewCommentHandler,
 } from "./reviewTool";
+export {
+	ALLOW_GLOBAL_CHOICE,
+	ALLOW_PROJECT_CHOICE,
+	ALLOW_TEMPORARY_CHOICE,
+	DENY_CHOICE as SANDBOX_DENY_CHOICE,
+	SANDBOX_REQUEST_NETWORK_TOOL_NAME,
+	type SandboxNetworkApprovalResult,
+	type SandboxNetworkPlan,
+	type SandboxRequestNetworkParams,
+	type SandboxToolsHost,
+	setSandboxToolsHost,
+} from "./sandboxTools";
 export * from "./sessionRepair";
 export * from "./sessionState";
 export {

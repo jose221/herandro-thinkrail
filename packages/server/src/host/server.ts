@@ -96,6 +96,7 @@ import {
 	setProjectToolsHost,
 	setRequestReviewHandler,
 	setReviewCommentHandler,
+	setSandboxToolsHost,
 	setSessionBashResolver,
 	setSessionCreatedPublisher,
 	setSessionDeletedPublisher,
@@ -194,6 +195,8 @@ import {
 import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "../reviews";
 import {
 	closeAllSandboxTerminals,
+	hostMatchesAllowlist,
+	normalizeSandboxHost,
 	resetSandboxManager,
 	SandboxBashOperations,
 	SandboxExtensionHost,
@@ -1328,6 +1331,69 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	);
 	setWorkspaceToolsHost(workspaceToolsHost);
 	setProjectToolsHost(projectToolsHost);
+	setSandboxToolsHost({
+		async plan(workspaceId, hosts) {
+			const target = sandboxTargetForWorkspace(workspaceId);
+			if (!target) {
+				return { kind: "not-sandboxed", reason: "Workspace is not associated with a project." };
+			}
+			const mode = sandbox.modeFor(target);
+			if (mode === "off") {
+				return { kind: "not-sandboxed", reason: "Sandbox is disabled for this workspace." };
+			}
+			const normalized: string[] = [];
+			for (const raw of hosts) {
+				const host = normalizeSandboxHost(raw);
+				if (!host) throw new Error(`Invalid or unsafe sandbox allowlist host: ${raw}`);
+				if (!normalized.includes(host)) normalized.push(host);
+			}
+			const environment = await sandbox.ensureEnvironment(target);
+			if (!environment) {
+				return { kind: "not-sandboxed", reason: "Sandbox is disabled for this workspace." };
+			}
+			if (environment.network.mode !== "allowlist") {
+				return {
+					kind: "not-sandboxed",
+					reason:
+						environment.network.mode === "full"
+							? "Sandbox network mode is already set to full access."
+							: "Sandbox network mode is set to none (offline); allowlist approvals require allowlist mode in Settings › Sandbox › Network.",
+				};
+			}
+			const effective = sandbox.effectiveAllowlist(environment);
+			const alreadyAllowedHosts = normalized.filter((host) =>
+				hostMatchesAllowlist(host, effective),
+			);
+			const missingHosts = normalized.filter((host) => !hostMatchesAllowlist(host, effective));
+			if (missingHosts.length === 0) {
+				return {
+					kind: "already-allowed",
+					environmentName: environment.name,
+					allowedHosts: alreadyAllowedHosts,
+				};
+			}
+			return {
+				kind: "needs-approval",
+				environmentId: environment.id,
+				environmentName: environment.name,
+				projectName: target.projectName,
+				missingHosts,
+				alreadyAllowedHosts,
+			};
+		},
+		async approve(workspaceId, hosts, scope) {
+			const target = sandboxTargetForWorkspace(workspaceId);
+			if (!target) throw new Error("Workspace is not associated with a project.");
+			const result = await sandbox.allowHosts(target, hosts, scope);
+			return {
+				approved: true,
+				scope,
+				addedHosts: result.added,
+				allowedHosts: result.effectiveAllowlist,
+				hotReloaded: true,
+			};
+		},
+	});
 	reconcilePendingReviewsOnBoot();
 
 	setSettingsPublisher((config, appliedUpdate) => {
@@ -1709,6 +1775,7 @@ function restoreSeamDefaults(): void {
 	setRequestReviewHandler(null);
 	setTitleToolHost(null);
 	setProjectToolsHost(null);
+	setSandboxToolsHost(null);
 	setSettingsPublisher(null);
 	setSessionCreatedPublisher(() => {});
 	setSessionStatePublisher(() => {});

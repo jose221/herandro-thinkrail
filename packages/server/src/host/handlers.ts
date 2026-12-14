@@ -2278,6 +2278,7 @@ const handlers: WsHandlers = {
 	"sandbox.engine.start": () => sandboxManager().startEngineDaemon(),
 	"sandbox.settings.update": async (params) => {
 		sandboxManager().updateSettings(params);
+		await sandboxManager().syncRunningAllowlists();
 		return sandboxManager().status();
 	},
 	"sandbox.start": async (params) => {

@@ -1276,6 +1276,11 @@ projects ACP sessions into Pi state.
     with "nothing was cloned", so the agent does not go on to `start_workspace`. The two `partialResult`
     stages (`approval`, `cloning`) carry `{ url, destination, notice }` for the card, and `notice` also
     adds the default-folder sentence to the question.
+    The **sandbox network tool** (`sandboxTools.ts`), **`sandbox_request_network { hosts, reason }`**,
+    is likewise top-level only (`HOST_INLINE_FACTORIES`) and wired through `setSandboxToolsHost({ plan, approve })`.
+    When a sandboxed `bash` command hits a `DENY` in `allowlist` mode, the tool anchors **`selectForToolCall`**
+    on its own call with **Allow temporarily (until sandbox stops) · Allow for this project · Allow globally · Deny**
+    and applies approved hosts live through the host seam without restarting the container.
     `readFinalAssistantTexts(workspaceId, cwd, sessionIds)` serves the status final messages. For a live
     entry it reads the entry's messages. Otherwise it lists the workspace's transcripts **once** and opens
     each match read-only, never through `attachDiskSession`, so a status check neither loads nor announces

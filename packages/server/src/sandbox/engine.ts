@@ -29,6 +29,8 @@ export interface SandboxContainerSpec {
 	networkName: string;
 	proxyName: string;
 	proxyImage: string;
+	/** Host folder bound read-only to `/config` in the proxy container for hot-reloaded allowlists. */
+	proxyConfigDir?: string;
 	ingressProxyName: string;
 	ingressImage: string;
 	allowlist: string[];
@@ -107,6 +109,15 @@ export interface SandboxEngine {
 	diskUsage(name: string): Promise<number>;
 	/** Recent log lines from a labeled container. */
 	logs?(name: string, tail: number): Promise<string[]>;
+	/** Apply an updated allowlist to a running environment's proxy without restarting the app container. */
+	updateProxyAllowlist?(spec: {
+		environmentId: string;
+		proxyName: string;
+		proxyImage: string;
+		networkName: string;
+		allowlist: readonly string[];
+		proxyConfigDir?: string;
+	}): Promise<void>;
 	ingressPort(name: string): Promise<number | null>;
 	exec(
 		name: string,
@@ -121,6 +132,19 @@ export interface SandboxEngine {
 		options: { env?: Record<string, string>; signal?: AbortSignal },
 	): Promise<SandboxProcess>;
 }
+
+const SANDBOX_USER_PATH =
+	"/home/sandbox/bin:/home/sandbox/.local/bin:/home/sandbox/go/bin:/home/sandbox/.cargo/bin:/home/sandbox/.bun/bin:/home/sandbox/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+const SANDBOX_TOOLCHAIN_ENV = [
+	["GOPATH", "/home/sandbox/go"],
+	["GOBIN", "/home/sandbox/go/bin"],
+	["npm_config_prefix", "/home/sandbox/.npm-global"],
+	["CARGO_HOME", "/home/sandbox/.cargo"],
+	["RUSTUP_HOME", "/home/sandbox/.rustup"],
+	["PIP_USER", "1"],
+	["PYTHONUSERBASE", "/home/sandbox/.local"],
+] as const;
 
 interface CommandResult {
 	ok: boolean;
@@ -390,14 +414,15 @@ export class DockerSandboxEngine implements SandboxEngine {
 			`${spec.resources.memoryMb}m`,
 			"--cpus",
 			String(spec.resources.cpus),
+			"--env",
+			`PATH=${SANDBOX_USER_PATH}`,
+			...SANDBOX_TOOLCHAIN_ENV.flatMap(([key, value]) => ["--env", `${key}=${value}`]),
 			...(spec.gitBrokerUrl && spec.gitBrokerToken
 				? [
 						"--env",
 						`THINKRAIL_GIT_BROKER=${spec.gitBrokerUrl}`,
 						"--env",
 						`THINKRAIL_GIT_TOKEN=${spec.gitBrokerToken}`,
-						"--env",
-						"PATH=/home/sandbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 					]
 				: []),
 			...networkArgs,
@@ -618,7 +643,14 @@ export class DockerSandboxEngine implements SandboxEngine {
 		return this.ingressPort(spec.ingressProxyName);
 	}
 
-	private async ensureProxy(spec: SandboxContainerSpec): Promise<void> {
+	private async ensureProxy(spec: {
+		environmentId: string;
+		proxyName: string;
+		proxyImage: string;
+		networkName: string;
+		allowlist: readonly string[];
+		proxyConfigDir?: string;
+	}): Promise<void> {
 		await command(["docker", "rm", "-f", spec.proxyName], 30_000);
 		const allowlist = JSON.stringify(spec.allowlist);
 		const created = await command(
@@ -644,6 +676,14 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"/tmp:rw,noexec,nosuid,size=64m",
 				"--pids-limit",
 				"128",
+				...(spec.proxyConfigDir
+					? [
+							"--mount",
+							`type=bind,src=${spec.proxyConfigDir},dst=/config,ro`,
+							"--env",
+							"SANDBOX_ALLOWLIST_FILE=/config/allowlist.json",
+						]
+					: []),
 				"--env",
 				`SANDBOX_ALLOWLIST=${allowlist}`,
 				spec.proxyImage,
@@ -661,6 +701,37 @@ export class DockerSandboxEngine implements SandboxEngine {
 		if (!attached.ok && !attached.stderr.includes("already exists")) {
 			throw new Error(attached.stderr || "Could not attach the sandbox proxy.");
 		}
+	}
+
+	async updateProxyAllowlist(spec: {
+		environmentId: string;
+		proxyName: string;
+		proxyImage: string;
+		networkName: string;
+		allowlist: readonly string[];
+		proxyConfigDir?: string;
+	}): Promise<void> {
+		const inspected = await command([
+			"docker",
+			"inspect",
+			"--format",
+			"{{.State.Running}}|{{.Config.Image}}|{{json .Mounts}}",
+			spec.proxyName,
+		]);
+		if (inspected.ok) {
+			const [running, image, mountsRaw = "[]"] = inspected.stdout.split("|");
+			if (
+				running === "true" &&
+				image === spec.proxyImage &&
+				spec.proxyConfigDir &&
+				mountsRaw.includes('"/config"')
+			) {
+				// The proxy watches /config/allowlist.json mtime and reloads live.
+				return;
+			}
+		}
+		await this.ensureImage(spec.proxyImage);
+		await this.ensureProxy(spec);
 	}
 
 	async start(name: string): Promise<void> {

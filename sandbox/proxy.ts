@@ -10,11 +10,40 @@
  * boundary; logs are the audit trail.
  */
 import dns from "node:dns/promises";
+import { readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 
 const PORT = Number(process.env.SANDBOX_PROXY_PORT ?? 8080);
-const allow: string[] = JSON.parse(process.env.SANDBOX_ALLOWLIST ?? "[]");
+const ALLOWLIST_FILE = process.env.SANDBOX_ALLOWLIST_FILE?.trim() || "";
+
+function parseAllowlist(raw: string): string[] {
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		return Array.isArray(parsed)
+			? parsed.filter((entry): entry is string => typeof entry === "string")
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+let allow: string[] = parseAllowlist(process.env.SANDBOX_ALLOWLIST ?? "[]");
+let lastMtimeMs = -1;
+
+function currentAllowlist(): string[] {
+	if (!ALLOWLIST_FILE) return allow;
+	try {
+		const stat = statSync(ALLOWLIST_FILE);
+		if (stat.mtimeMs !== lastMtimeMs) {
+			allow = parseAllowlist(readFileSync(ALLOWLIST_FILE, "utf8"));
+			lastMtimeMs = stat.mtimeMs;
+		}
+	} catch {
+		// Keep the last valid allowlist if the host file is temporarily unavailable.
+	}
+	return allow;
+}
 
 function normalize(host: string): string {
 	return host.trim().toLowerCase().replace(/\.$/, "");
@@ -22,7 +51,7 @@ function normalize(host: string): string {
 
 function allowedHost(host: string): boolean {
 	const wanted = normalize(host);
-	return allow.some((entry) => {
+	return currentAllowlist().some((entry) => {
 		const rule = normalize(entry);
 		if (rule.startsWith("*.")) {
 			const suffix = rule.slice(1);
@@ -151,5 +180,7 @@ server.on("connect", (req, socket, head) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-	console.log(`sandbox proxy listening on :${PORT}; ${allow.length} allowlist entries`);
+	console.log(
+		`sandbox proxy listening on :${PORT}; ${currentAllowlist().length} allowlist entries`,
+	);
 });

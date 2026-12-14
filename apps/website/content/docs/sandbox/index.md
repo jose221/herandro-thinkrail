@@ -13,8 +13,8 @@ Yes. The app includes the UI, lifecycle management, Docker engine integration, n
 
 The first time you use an environment, ThinkRail automatically builds these local images:
 
-- `thinkrail/sandbox-base:3` — the project container.
-- `thinkrail-sandbox-proxy:1` — the egress proxy with domain allowlisting.
+- `thinkrail/sandbox-base:4` — the project container.
+- `thinkrail-sandbox-proxy:2` — the egress proxy with live-reloading domain allowlisting.
 - `thinkrail-sandbox-ingress:2` — the ingress proxy for dev servers and the inspector.
 - `thinkrail-sandbox-tcp:1` — the loopback bridge for DAP debuggers and the embedded browser.
 - `thinkrail-sandbox-browser:1` — isolated headless Chromium for the Browser panel.
@@ -31,9 +31,20 @@ The initial build requires network access to pull the Bun base image and system 
    - `stack` — reserved for multi-project setups that need to communicate; currently shares the registry without creating a multi-project network.
    - `off` — no sandbox.
 4. Adjust **resources** (CPU, RAM, PIDs, disk) if needed. The defaults are tuned for everyday development.
-5. Review the **network allowlist**. In `allowlist` mode, the container can only reach permitted hosts (npm, GitHub, PyPI, Go, crates.io, Google OAuth, plus any hosts you add); LAN, host, and private IPs are blocked. `none` is for offline work, and `full` is a direct bridge (not recommended).
+5. Review the **network allowlist**. In `allowlist` mode, the container can only reach permitted hosts (npm, GitHub, PyPI, Go modules, crates.io, Google OAuth, plus any hosts you approve or add); LAN, host, and private IPs are always blocked. `none` is for offline work, and `full` is a direct bridge (not recommended).
 
-Network and resource changes take effect when the environment restarts.
+Allowlist updates apply **live** to running `allowlist` proxies without restarting the container; restart only when changing the network mode (`allowlist` / `none` / `full`) or resource limits.
+
+### Interactive network approval & user-space toolchains
+
+When the agent needs an unlisted domain (for example, downloading a Go, Rust, or Python toolchain), the proxy refuses the connection and logs the blocked host. Instead of getting stuck, the agent calls `sandbox_request_network` to prompt you directly in the chat with scoped choices:
+
+- **Allow temporarily (until sandbox stops)** — opens the domain only for the active container and closes it automatically when the sandbox stops.
+- **Allow for this project** — persists the domain in the project's sandbox policy.
+- **Allow globally** — adds the domain to the global sandbox allowlist.
+- **Deny** — keeps the domain blocked.
+
+Because the container root filesystem is read-only and `/tmp` is mounted `noexec`, custom binaries and toolchains install into the persistent `/home/sandbox` volume (`PATH` is preconfigured for `/home/sandbox/bin`, `/home/sandbox/.local/bin`, `/home/sandbox/go/bin`, `/home/sandbox/.cargo/bin`, `/home/sandbox/.bun/bin`, and `/home/sandbox/.npm-global/bin`).
 
 ## Creating a workspace inside the sandbox
 
@@ -90,7 +101,7 @@ For truly untrusted repositories, use `workspace` mode, review the network allow
 
 - **"Docker is not running"**: start Docker Desktop or the Docker daemon and retry.
 - **First build is slow**: expected on first use while pulling the base image and packages; later builds use the cache.
-- **Cannot reach a host**: add it to the network allowlist and restart the environment.
+- **Cannot reach a host**: approve the `sandbox_request_network` prompt in chat, or add the domain in **Settings → Sandbox → Network** (changes apply live to running `allowlist` proxies).
 - **See what was blocked**: in **Settings → Sandbox → Environments**, open **View blocked requests** to inspect `DENY` entries from the egress proxy.
 - **A dev server won't open**: use the ingress URL shown in the topbar (`p<port>.localhost:<ingress>`) or the `/p/<port>/` path.
 - **Debug fails closed**: the project uses DBGp/TCP; configure a stdio DAP `adapterCommand` or disable the sandbox for that debug target.

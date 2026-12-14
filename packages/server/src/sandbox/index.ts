@@ -21,6 +21,9 @@ export { sandboxFileOperations } from "./files";
 export { captureGitBroker, gitBrokerRefusal, parseGitCommand, runGitBroker } from "./git";
 export { type GitBrokerEndpoint, type SandboxGitBroker, SidecarGitBroker } from "./gitBroker";
 export {
+	extractDeniedHosts,
+	hostMatchesAllowlist,
+	normalizeSandboxHost,
 	SandboxManager,
 	type SandboxManagerOptions,
 	type SandboxTarget,

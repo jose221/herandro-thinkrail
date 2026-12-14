@@ -19,7 +19,8 @@ lazily on first use.
 - **Owns:** environment records and their desired state, the engine adapter, lifecycle
   (create/start/stop/remove), resource limits, the container mount policy, and usage readings.
 - **Public surface (barrel):** `SandboxManager`, `DockerSandboxEngine`, `SandboxStore`,
-  `defaultSandboxStore`, `sandboxContainerName`, `SandboxTarget`, `SandboxWorkspaceKind`, `SandboxEngine`,
+  `defaultSandboxStore`, `sandboxContainerName`, `normalizeSandboxHost`, `hostMatchesAllowlist`,
+  `extractDeniedHosts`, `SandboxTarget`, `SandboxWorkspaceKind`, `SandboxEngine`,
   `SandboxContainerSpec`, `sandboxMcpTransport`, `parseGitCommand`, `gitBrokerRefusal`, `runGitBroker`,
   `resolveDockerBinary`, `dockerSpawnEnv`, `augmentedDockerPath`, `inspectDockerMetadata`,
   `resolveDockerHost`, `resolveLiveDockerSocketHost`.
@@ -55,12 +56,20 @@ lazily on first use.
   a workspace terminal is a local `bun-pty` around `docker exec -it ... bash -l`, so I/O and resize
   follow the local PTY and Docker forwards the size to the container TTY. The terminal's cwd-link and
   busy-close checks inspect the docker CLI process, not container children.
-- **The allowlist defaults to registries and common providers.** `DEFAULT_SANDBOX_ALLOW` covers npm,
-  Yarn, GitHub, PyPI, Go, crates.io and Google OAuth. **Settings › Sandbox › Network** edits the list;
-  a running environment must restart before its proxy reads the new one. Package installs work through
-  the proxy; `Keycloak` services in the same environment should be reached directly and excluded from
-  `HTTP_PROXY`/`http_proxy` (the current `NO_PROXY` is `localhost,127.0.0.1`); curl only honors the
-  lowercase form, so both are set.
+- **The allowlist defaults to registries and common providers, and supports live approval.**
+  `DEFAULT_SANDBOX_ALLOW` covers npm, Yarn, GitHub, PyPI, Go modules (`proxy.golang.org`,
+  `sum.golang.org`), crates.io and Google OAuth. **Settings › Sandbox › Network** edits the list and
+  syncs running `allowlist` proxies live via a read-only `/config/allowlist.json` bind mount on
+  `thinkrail-sandbox-proxy:2` (no app container restart needed; legacy `:1` proxies are replaced in
+  place). When `SandboxBashOperations.exec` fails after new proxy `DENY` log lines, it surfaces the
+  blocked host(s) so the agent can call `sandbox_request_network` (`selectForToolCall`) to ask the
+  user for **temporary** (cleared on `stop()`), **project** (`ProjectSandboxPolicy`), or **global**
+  approval. User-space binaries and toolchains install into persistent `/home/sandbox` (since `/` is
+  read-only and `/tmp` is `noexec`), with `/etc/profile.d/thinkrail-sandbox.sh` and container env
+  keeping `/home/sandbox/{bin,.local/bin,go/bin,.cargo/bin,.bun/bin,.npm-global/bin}` on `PATH`.
+  Package installs work through the proxy; `Keycloak` services in the same environment should be
+  reached directly and excluded from `HTTP_PROXY`/`http_proxy` (the current `NO_PROXY` is
+  `localhost,127.0.0.1`); curl only honors the lowercase form, so both are set.
 - **Fail-closed.** A missing image, missing engine or rejected mount is an error on the environment and is
   surfaced to the caller; there is no silent unsandboxed fallback.
 - **MCP stdio runs inside, HTTP stays a bridge.** `sandboxMcpTransport` wraps pi's transport factory:

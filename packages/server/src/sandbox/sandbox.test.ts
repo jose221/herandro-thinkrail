@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,7 +15,13 @@ import {
 	type SandboxEngine,
 } from "./engine";
 import { __testing as __sandboxGitTesting } from "./git";
-import { SandboxManager, type SandboxTarget } from "./manager";
+import {
+	extractDeniedHosts,
+	hostMatchesAllowlist,
+	normalizeSandboxHost,
+	SandboxManager,
+	type SandboxTarget,
+} from "./manager";
 import { sandboxEnv, sandboxInspectorUrl } from "./run";
 import { SandboxStore } from "./store";
 
@@ -41,6 +47,11 @@ class FakeEngine implements SandboxEngine {
 	failImage = false;
 	failUsage = false;
 	runAs = "1000:1000";
+	proxyUpdates: Array<{
+		environmentId: string;
+		allowlist: readonly string[];
+		proxyConfigDir?: string;
+	}> = [];
 
 	async status(): Promise<SandboxEngineStatus> {
 		return { kind: this.kind, available: true, version: "test" };
@@ -97,6 +108,20 @@ class FakeEngine implements SandboxEngine {
 	async logs(name: string) {
 		this.logCalls.push(name);
 		return this.logLines;
+	}
+	async updateProxyAllowlist(spec: {
+		environmentId: string;
+		proxyName: string;
+		proxyImage: string;
+		networkName: string;
+		allowlist: readonly string[];
+		proxyConfigDir?: string;
+	}) {
+		this.proxyUpdates.push({
+			environmentId: spec.environmentId,
+			allowlist: [...spec.allowlist],
+			...(spec.proxyConfigDir ? { proxyConfigDir: spec.proxyConfigDir } : {}),
+		});
 	}
 	async createTcpBridge() {
 		return 49200;
@@ -541,4 +566,80 @@ test("start and ensureEnvironment recreate the container when the previous conta
 	expect(engine.removed).toContain(`tr-sandbox-${first.id}`);
 	expect(engine.started).toHaveLength(0);
 	expect(engine.created).toHaveLength(2);
+});
+
+test("normalizeSandboxHost and extractDeniedHosts validate hosts and reject unsafe targets", () => {
+	expect(normalizeSandboxHost(" Go.Dev. ")).toBe("go.dev");
+	expect(normalizeSandboxHost("*.golang.org")).toBe("*.golang.org");
+	expect(normalizeSandboxHost("*")).toBeNull();
+	expect(normalizeSandboxHost("*.*")).toBeNull();
+	expect(normalizeSandboxHost("localhost")).toBeNull();
+	expect(normalizeSandboxHost("127.0.0.1")).toBeNull();
+	expect(normalizeSandboxHost("192.168.1.10")).toBeNull();
+	expect(normalizeSandboxHost("https://go.dev/dl")).toBeNull();
+	expect(hostMatchesAllowlist("dl.golang.org", ["*.golang.org"])).toBe(true);
+	expect(hostMatchesAllowlist("golang.org", ["*.golang.org"])).toBe(false);
+	expect(
+		extractDeniedHosts([
+			"DENY CONNECT go.dev:443",
+			"DENY GET http://dl.google.com/go/go1.24.linux.tar.gz",
+			"DENY CONNECT go.dev:443",
+			"DENY CONNECT 127.0.0.1:8080",
+		]),
+	).toEqual(["go.dev", "dl.google.com"]);
+});
+
+test("allowHosts supports temporary, project, and global scopes with live allowlist updates", async () => {
+	const { dir, store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const env = await manager.ensureEnvironment(target);
+	if (!env) throw new Error("expected environment");
+
+	const allowFile = join(dir, "sandbox-proxy", env.id, "allowlist.json");
+	expect(existsSync(allowFile)).toBe(true);
+
+	const temp = await manager.allowHosts(target, ["go.dev"], "temporary");
+	expect(temp.added).toEqual(["go.dev"]);
+	expect(manager.isHostAllowed(env.id, "go.dev")).toBe(true);
+	expect(store.projectPolicy(target.projectId)).toBeUndefined();
+	expect(store.settings().network.allow).not.toContain("go.dev");
+	expect(JSON.parse(readFileSync(allowFile, "utf8"))).toContain("go.dev");
+	expect(engine.proxyUpdates).toHaveLength(1);
+
+	await manager.stop(env.id);
+	expect(manager.isHostAllowed(env.id, "go.dev")).toBe(false);
+	expect(JSON.parse(readFileSync(allowFile, "utf8"))).not.toContain("go.dev");
+
+	await manager.start(env.id, target);
+	const proj = await manager.allowHosts(target, ["dl.google.com"], "project");
+	expect(proj.added).toEqual(["dl.google.com"]);
+	expect(store.projectPolicy(target.projectId)?.network?.allow).toContain("dl.google.com");
+	expect(store.settings().network.allow).not.toContain("dl.google.com");
+
+	const glob = await manager.allowHosts(target, ["storage.googleapis.com"], "global");
+	expect(glob.added).toEqual(["storage.googleapis.com"]);
+	expect(store.settings().network.allow).toContain("storage.googleapis.com");
+});
+
+test("sandbox bash reports newly denied proxy hosts when a command fails", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const env = await manager.ensureEnvironment(target);
+	if (!env) throw new Error("expected environment");
+	engine.logLines = ["sandbox proxy listening on :8080; 15 allowlist entries"];
+	engine.exec = async (_name, _command, _cwd, options) => {
+		engine.logLines.push("DENY CONNECT go.dev:443");
+		options.onData(Buffer.from("curl: (56) Received HTTP code 403 from proxy after CONNECT\n"));
+		return { exitCode: 56 };
+	};
+
+	const chunks: Buffer[] = [];
+	const ops = new SandboxBashOperations(manager, target, "project");
+	const res = await ops.exec("curl -fsS https://go.dev/dl/", target.worktreePath, {
+		onData: (data) => chunks.push(data),
+	});
+	expect(res.exitCode).toBe(56);
+	const output = Buffer.concat(chunks).toString();
+	expect(output).toContain("go.dev");
+	expect(output).toContain("sandbox_request_network");
 });

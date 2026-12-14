@@ -1,0 +1,161 @@
+import { afterEach, expect, test } from "bun:test";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { childExtensionFactories, HOST_INLINE_FACTORIES } from "./extensions";
+import {
+	ALLOW_GLOBAL_CHOICE,
+	ALLOW_PROJECT_CHOICE,
+	ALLOW_TEMPORARY_CHOICE,
+	createSandboxRequestNetworkTool,
+	DENY_CHOICE,
+	SANDBOX_REQUEST_NETWORK_TOOL_NAME,
+	type SandboxNetworkPlan,
+	sandboxToolsExtension,
+	setSandboxToolsHost,
+} from "./sandboxTools";
+
+afterEach(() => setSandboxToolsHost(null));
+
+const ctx = {
+	cwd: "/projects/app/workspace-1",
+	hasUI: true,
+	sessionManager: { getSessionId: () => "s-1" },
+} as unknown as Parameters<ReturnType<typeof createSandboxRequestNetworkTool>["execute"]>[4];
+
+const needsApprovalPlan: Extract<SandboxNetworkPlan, { kind: "needs-approval" }> = {
+	kind: "needs-approval",
+	environmentId: "env-1",
+	environmentName: "evolution-api",
+	projectName: "evolution-api",
+	missingHosts: ["go.dev", "dl.google.com"],
+	alreadyAllowedHosts: [],
+};
+
+test("sandbox_request_network is a host tool for top-level chats only", () => {
+	const registered: string[] = [];
+	const pi = {
+		registerTool: (tool: { name: string }) => registered.push(tool.name),
+	} as unknown as ExtensionAPI;
+	sandboxToolsExtension(pi);
+	expect(registered).toEqual([SANDBOX_REQUEST_NETWORK_TOOL_NAME]);
+	expect(HOST_INLINE_FACTORIES).toContain(sandboxToolsExtension);
+	expect(childExtensionFactories("w1")).not.toContain(sandboxToolsExtension);
+});
+
+test("returns early when the workspace is not sandboxed or hosts are already allowed", async () => {
+	setSandboxToolsHost({
+		plan: async () => ({
+			kind: "not-sandboxed",
+			reason: "Sandbox is disabled for this workspace.",
+		}),
+		approve: async () => {
+			throw new Error("should not approve");
+		},
+	});
+	let asked = 0;
+	const offResult = await createSandboxRequestNetworkTool(
+		async () => {
+			asked += 1;
+			return ALLOW_PROJECT_CHOICE;
+		},
+		() => "ws-1",
+	).execute("c-1", { hosts: ["go.dev"], reason: "Install Go" }, undefined, undefined, ctx);
+	expect(asked).toBe(0);
+	expect(offResult.details).toEqual({
+		kind: "not-sandboxed",
+		reason: "Sandbox is disabled for this workspace.",
+	});
+
+	setSandboxToolsHost({
+		plan: async () => ({
+			kind: "already-allowed",
+			environmentName: "evolution-api",
+			allowedHosts: ["proxy.golang.org"],
+		}),
+		approve: async () => {
+			throw new Error("should not approve");
+		},
+	});
+	const alreadyResult = await createSandboxRequestNetworkTool(
+		async () => {
+			asked += 1;
+			return ALLOW_PROJECT_CHOICE;
+		},
+		() => "ws-1",
+	).execute(
+		"c-2",
+		{ hosts: ["proxy.golang.org"], reason: "Fetch Go modules" },
+		undefined,
+		undefined,
+		ctx,
+	);
+	expect(asked).toBe(0);
+	expect(alreadyResult.details).toEqual({
+		kind: "already-allowed",
+		environmentName: "evolution-api",
+		allowedHosts: ["proxy.golang.org"],
+	});
+});
+
+test("approving temporarily, for project, or globally applies the chosen scope", async () => {
+	const approvedScopes: string[] = [];
+	setSandboxToolsHost({
+		plan: async () => needsApprovalPlan,
+		approve: async (_workspaceId, hosts, scope) => {
+			approvedScopes.push(`${scope}:${hosts.join(",")}`);
+			return {
+				approved: true,
+				scope,
+				addedHosts: [...hosts],
+				allowedHosts: ["registry.npmjs.org", ...hosts],
+				hotReloaded: true,
+			};
+		},
+	});
+
+	for (const [choice, expectedScope] of [
+		[ALLOW_TEMPORARY_CHOICE, "temporary"],
+		[ALLOW_PROJECT_CHOICE, "project"],
+		[ALLOW_GLOBAL_CHOICE, "global"],
+	] as const) {
+		const res = await createSandboxRequestNetworkTool(
+			async () => choice,
+			() => "ws-1",
+		).execute(
+			"c-3",
+			{ hosts: ["go.dev", "dl.google.com"], reason: "Install Go" },
+			undefined,
+			undefined,
+			ctx,
+		);
+		expect(res.details).toMatchObject({ approved: true, scope: expectedScope, hotReloaded: true });
+	}
+	expect(approvedScopes).toEqual([
+		"temporary:go.dev,dl.google.com",
+		"project:go.dev,dl.google.com",
+		"global:go.dev,dl.google.com",
+	]);
+});
+
+test("denying or dismissing never mutates the allowlist", async () => {
+	let approveCalls = 0;
+	setSandboxToolsHost({
+		plan: async () => needsApprovalPlan,
+		approve: async () => {
+			approveCalls += 1;
+			throw new Error("should not approve");
+		},
+	});
+
+	for (const choice of [DENY_CHOICE, undefined]) {
+		const res = await createSandboxRequestNetworkTool(
+			async () => choice,
+			() => "ws-1",
+		).execute("c-4", { hosts: ["go.dev"], reason: "Install Go" }, undefined, undefined, ctx);
+		expect(res.details).toEqual({
+			approved: false,
+			scope: "denied",
+			deniedHosts: ["go.dev", "dl.google.com"],
+		});
+	}
+	expect(approveCalls).toBe(0);
+});

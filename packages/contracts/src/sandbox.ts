@@ -17,6 +17,8 @@ export interface SandboxResources {
 
 export type SandboxNetworkMode = "none" | "allowlist" | "full";
 
+export type SandboxAllowScope = "temporary" | "project" | "global";
+
 export interface SandboxNetworkPolicy {
 	mode: SandboxNetworkMode;
 	allow: string[];
@@ -66,6 +68,8 @@ export interface SandboxEnvironment {
 	state: SandboxState;
 	resources: SandboxResources;
 	network: SandboxNetworkPolicy;
+	/** Hosts approved only until this environment stops or is recreated. */
+	temporaryAllow?: string[];
 	createdAt: number;
 	lastUsedAt: number;
 	/** Host loopback port of the per-environment ingress proxy, when running. */
