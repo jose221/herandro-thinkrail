@@ -23,11 +23,11 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { Input } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Switch } from "@thinkrail/ui/switch";
 import { useCallback, useEffect, useState } from "react";
 import {
-	SETTINGS_INPUT,
 	SettingsChoice,
 	type SettingsChoiceOption,
 	SettingsNotice,
@@ -498,7 +498,7 @@ export function SandboxSettings() {
 							</div>
 
 							<div className="flex items-center gap-8">
-								<input
+								<Input
 									type="text"
 									value={domain}
 									placeholder={t("settings.sandbox.network.allow.placeholder")}
@@ -510,7 +510,6 @@ export function SandboxSettings() {
 											addDomain();
 										}
 									}}
-									className={SETTINGS_INPUT}
 								/>
 								<Button
 									variant="outline"

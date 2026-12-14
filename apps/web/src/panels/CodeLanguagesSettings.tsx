@@ -10,9 +10,10 @@ import {
 import type { LspServerCatalogItem } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { Input } from "@thinkrail/ui/input";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useState } from "react";
-import { SETTINGS_INPUT, SettingsNotice, SettingsPage } from "@/settingsKit";
+import { SettingsNotice, SettingsPage } from "@/settingsKit";
 import { toast } from "@/store";
 import { errorText, getTransport } from "@/transport";
 
@@ -124,13 +125,13 @@ export function CodeLanguagesSettings() {
 						className="pointer-events-none absolute top-1/2 left-8 size-14 -translate-y-1/2 text-text-muted"
 						aria-hidden="true"
 					/>
-					<input
+					<Input
 						type="search"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 						placeholder={t("settings.codeLanguages.searchPlaceholder")}
 						aria-label={t("settings.codeLanguages.searchPlaceholder")}
-						className={cn(SETTINGS_INPUT, "w-full pl-24")}
+						className="w-full pl-24"
 					/>
 				</div>
 
