@@ -339,6 +339,19 @@ export class DockerSandboxEngine implements SandboxEngine {
 	async create(spec: SandboxContainerSpec): Promise<{ ingressPort?: number }> {
 		const exists = await command(["docker", "container", "inspect", spec.name]);
 		if (exists.ok) {
+			if (spec.gitBrokerName && spec.gitBrokerCredentialsPath) {
+				const brokerInspect = await command([
+					"docker",
+					"container",
+					"inspect",
+					"--format",
+					"{{json .Mounts}}",
+					spec.gitBrokerName,
+				]);
+				if (!brokerInspect.ok || !brokerInspect.stdout.includes("/tmp/git-credentials.json")) {
+					await this.ensureGitBroker(spec);
+				}
+			}
 			const ingressPort = await this.start(spec.name).then(() =>
 				this.ingressPort(spec.ingressProxyName),
 			);

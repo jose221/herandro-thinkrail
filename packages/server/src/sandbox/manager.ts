@@ -782,7 +782,7 @@ export class SandboxManager {
 			await this.ensureEngineReady();
 			await this.engine.ensureImage(environment.image);
 			const endpoint = await this.gitBroker
-				?.ensure(environment.id, mountPathFor(target, mode))
+				?.ensure(environment.id, target.projectPath)
 				.catch(() => undefined);
 			const networkMode =
 				network.mode === "full" ? "full" : network.mode === "allowlist" ? "allowlist" : "none";

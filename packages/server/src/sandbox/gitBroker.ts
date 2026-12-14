@@ -57,12 +57,32 @@ const CREDENTIALS = (() => {
   }
 })();
 
+function resolveTarget(args, cwd) {
+  let effectiveCwd = resolve(cwd);
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "-C") {
+      const next = args[++i];
+      if (!next) return { effectiveCwd, rest, error: "git -C requires a directory" };
+      effectiveCwd = resolve(effectiveCwd, next);
+      continue;
+    }
+    if (arg.startsWith("-C") && arg.length > 2) {
+      effectiveCwd = resolve(effectiveCwd, arg.slice(2));
+      continue;
+    }
+    rest.push(arg);
+  }
+  return { effectiveCwd, rest, error: null };
+}
+
 function credentialEnv(cwd, args) {
   if (!["push", "fetch", "pull"].includes(args[0])) return {};
   const candidates = args.slice(1).filter((arg) => !arg.startsWith("-"));
   const remotes = [...candidates, "origin"];
   for (const remote of remotes) {
-    const found = spawnSync("git", ["-C", cwd, "remote", "get-url", remote], { env: ENV, encoding: "utf8", timeout: 10000 });
+    const found = spawnSync("git", ["-C", cwd, "-c", "safe.directory=*", "remote", "get-url", remote], { env: ENV, encoding: "utf8", timeout: 10000 });
     if (found.status !== 0) continue;
     let host = "";
     try { host = new URL((found.stdout ?? "").trim()).host; } catch { continue; }
@@ -85,22 +105,27 @@ function inside(root, path) {
 
 function refusal(args, cwd) {
   if (!inside(ROOT, cwd)) return "Git path escapes the workspace";
-  if (args.length === 0) return null;
-  const subcommand = args[0];
+  const target = resolveTarget(args, cwd);
+  if (target.error) return target.error;
+  if (!inside(ROOT, target.effectiveCwd)) return "Git path escapes the workspace";
+  const rest = target.rest;
+  if (rest.length === 0) return null;
+  const subcommand = rest[0];
   if (!ALLOWED.has(subcommand)) return "git " + subcommand + " is not allowed in the sandbox";
-  for (const arg of args) {
+  for (const arg of rest) {
     for (const flag of FORBIDDEN) {
       if (arg === flag || arg.startsWith(flag + "=")) return "git " + subcommand + " passes a host-only option";
     }
   }
-  if (subcommand === "remote" && args.length > 1 && args[1] !== "-v" && args[1] !== "--verbose") return "Only git remote -v is allowed in the sandbox";
+  if (subcommand === "remote" && rest.length > 1 && rest[1] !== "-v" && rest[1] !== "--verbose") return "Only git remote -v is allowed in the sandbox";
   return null;
 }
 
 function run(args, cwd) {
   const denied = refusal(args, cwd);
   if (denied) return { stdout: "", stderr: denied, exitCode: 1 };
-  const result = spawnSync("git", ["-C", cwd, "-c", "user.name=" + AUTHOR_NAME, "-c", "user.email=" + AUTHOR_EMAIL, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { env: { ...ENV, ...credentialEnv(cwd, args) }, encoding: "utf8", timeout: 120000 });
+  const target = resolveTarget(args, cwd);
+  const result = spawnSync("git", ["-C", target.effectiveCwd, "-c", "safe.directory=*", "-c", "user.name=" + AUTHOR_NAME, "-c", "user.email=" + AUTHOR_EMAIL, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...target.rest], { env: { ...ENV, ...credentialEnv(target.effectiveCwd, target.rest) }, encoding: "utf8", timeout: 120000 });
   return { stdout: result.stdout ?? "", stderr: result.stderr ?? "", exitCode: result.status ?? 1 };
 }
 

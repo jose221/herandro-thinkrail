@@ -88,9 +88,11 @@ lazily on first use.
   with `core.hooksPath=/dev/null` and `core.fsmonitor=false`; this path keeps host credentials for
   pushes. Everything else that calls `git` inside the app container goes through a per-environment
   `tr-sandbox-git-<id>` sidecar on the internal network: a host-UID Bun server with the project and
-  `.git` mounted RW, the same argument policy, hooks/fsmonitor off, and a per-environment bearer token.
-  The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. For HTTPS
-  remotes, the host fills the credentials it already holds (`git credential fill`) once per environment
+  `.git` mounted RW, the same argument policy (including `-C` path checks against the workspace root and
+  `safe.directory=*` for container uid bind-mount mapping), hooks/fsmonitor off, and a per-environment
+  bearer token. The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. For HTTPS
+  remotes, the host fills the credentials it already holds (`git credential fill` against the project's
+  `projectPath`) once per environment
   and mounts them read-only into the sidecar only, keyed by host; the app container never sees them.
   The sidecar also receives the host SSH agent socket, never `~/.ssh`; its `GIT_SSH` wrapper tunnels SSH through the egress proxy. The app container never sees the socket.
 - **Disk is a soft quota.** The writable home volume is measured with `du -sb /home/sandbox` on the

@@ -417,8 +417,9 @@ Git **control** (`control.ts`) is the interactive panel/tool surface over the sa
 `git status --porcelain=v1 -z` into staged/unstaged/untracked facts, diffs are bounded to 512 KiB, and
 staging/commit/branch operations accept only validated workspace-relative paths and safe refs. Commit
 details also return the changed-file list with numstat counts for the panel's file strip. Fetch,
-pull (`--ff-only`) and push are network-bound with the module's 55 s budget; push creates an upstream only
-when none exists. Commit never force-pushes and never rewrites history.
+pull (`--ff-only`) and push are network-bound with the module's 55 s budget; both resolve the remote
+tracking target on the active branch when no upstream is yet configured (`pull` binds `--set-upstream-to`
+when the remote-tracking ref exists; `push` passes `-u`). Commit never force-pushes and never rewrites history.
 
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,

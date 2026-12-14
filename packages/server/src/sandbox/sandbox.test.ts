@@ -470,6 +470,12 @@ test("the git broker parses simple commands and refuses host-only options", () =
 	expect(
 		__sandboxGitTesting.gitBrokerRefusal(["push", "origin", "main"], "/outside", "/repo"),
 	).toContain("escapes");
+	expect(
+		__sandboxGitTesting.gitBrokerRefusal(["-C", "/outside", "pull"], "/repo", "/repo"),
+	).toContain("escapes");
+	expect(
+		__sandboxGitTesting.gitBrokerRefusal(["-C", "sub", "status"], "/repo", "/repo"),
+	).toBeNull();
 });
 
 test("sandbox bash routes commands into the environment and filters env", async () => {
@@ -587,6 +593,43 @@ test("normalizeSandboxHost and extractDeniedHosts validate hosts and reject unsa
 			"DENY CONNECT 127.0.0.1:8080",
 		]),
 	).toEqual(["go.dev", "dl.google.com"]);
+});
+
+test("ensureEnvironment resolves gitBroker credentials against projectPath in project mode", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
+	dirs.push(dir);
+	const store = new SandboxStore(join(dir, "sandbox.json"));
+	store.updateSettings({ enabled: true });
+	const engine = new FakeEngine();
+	let ensuredRoot = "";
+	const manager = new SandboxManager({
+		engine,
+		store,
+		id: () => "env-git",
+		gitBroker: {
+			ensure: async (_id, root) => {
+				ensuredRoot = root;
+				return {
+					url: "http://git-broker:8080/git",
+					token: "tok",
+					scriptPath: "/tmp/git-broker.js",
+					wrapperPath: "/tmp/git",
+					authorName: "Test",
+					authorEmail: "test@example.com",
+				};
+			},
+			stop: async () => {},
+		},
+	});
+	await manager.ensureEnvironment({
+		workspaceId: "ws-1",
+		projectId: "p-1",
+		projectName: "App",
+		worktreePath: "/worktrees/app/workspace-1",
+		projectPath: "/projects/app",
+		kind: "managed",
+	});
+	expect(ensuredRoot).toBe("/projects/app");
 });
 
 test("allowHosts supports temporary, project, and global scopes with live allowlist updates", async () => {

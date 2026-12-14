@@ -316,8 +316,40 @@ export function gitControlFetch(workspaceId: string): Promise<{ output: string }
 	return networkOutput(workspaceId, ["fetch", "--prune"]);
 }
 
-export function gitControlPull(workspaceId: string): Promise<{ output: string }> {
-	return networkOutput(workspaceId, ["pull", "--ff-only"]);
+export async function gitControlPull(workspaceId: string): Promise<{ output: string }> {
+	const cwd = worktree(workspaceId);
+	const upstream = await gitAsync(cwd, [
+		"rev-parse",
+		"--abbrev-ref",
+		"--symbolic-full-name",
+		"@{u}",
+	]);
+	if (upstream.ok && upstream.out.trim()) {
+		return networkOutput(workspaceId, ["pull", "--ff-only"]);
+	}
+	const branch = await gitAsync(cwd, ["branch", "--show-current"]);
+	const branchName = branch.ok ? branch.out.trim() : "";
+	if (!branchName) throw new Error("The workspace is not on a branch");
+	const remotesResult = await gitAsync(cwd, ["remote"]);
+	const remotes = remotesResult.ok
+		? remotesResult.out
+				.split("\n")
+				.map((line) => line.trim())
+				.filter(Boolean)
+		: [];
+	const remote = remotes.includes("origin")
+		? "origin"
+		: remotes.length === 1
+			? remotes[0]
+			: undefined;
+	if (!remote) return networkOutput(workspaceId, ["pull", "--ff-only"]);
+	const pulled = await networkOutput(workspaceId, ["pull", "--ff-only", remote, branchName]);
+	const remoteRef = `refs/remotes/${remote}/${branchName}`;
+	const refCheck = await gitAsync(cwd, ["show-ref", "--verify", "--quiet", remoteRef]);
+	if (refCheck.ok) {
+		await gitAsync(cwd, ["branch", `--set-upstream-to=${remote}/${branchName}`, branchName]);
+	}
+	return pulled;
 }
 
 export async function gitControlPush(workspaceId: string): Promise<{ output: string }> {

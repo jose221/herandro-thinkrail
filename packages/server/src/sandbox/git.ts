@@ -92,6 +92,30 @@ export function parseGitCommand(command: string): string[] | null {
 	return args;
 }
 
+function resolveTarget(
+	args: readonly string[],
+	cwd: string,
+): { effectiveCwd: string; rest: string[]; error: string | null } {
+	let effectiveCwd = resolve(cwd);
+	const rest: string[] = [];
+	for (let i = 0; i < args.length; i += 1) {
+		const arg = args[i];
+		if (arg === undefined) continue;
+		if (arg === "-C") {
+			const next = args[++i];
+			if (!next) return { effectiveCwd, rest, error: "git -C requires a directory" };
+			effectiveCwd = resolve(effectiveCwd, next);
+			continue;
+		}
+		if (arg.startsWith("-C") && arg.length > 2) {
+			effectiveCwd = resolve(effectiveCwd, arg.slice(2));
+			continue;
+		}
+		rest.push(arg);
+	}
+	return { effectiveCwd, rest, error: null };
+}
+
 /** Why a parsed git invocation is refused, or null when the broker may run it. */
 export function gitBrokerRefusal(
 	args: readonly string[],
@@ -99,15 +123,23 @@ export function gitBrokerRefusal(
 	root: string,
 ): string | null {
 	if (!inside(root, cwd)) return "Git path escapes the workspace";
-	const subcommand = args[0];
+	const target = resolveTarget(args, cwd);
+	if (target.error) return target.error;
+	if (!inside(root, target.effectiveCwd)) return "Git path escapes the workspace";
+	const subcommand = target.rest[0];
 	if (!subcommand) return null;
 	if (!ALLOWED.has(subcommand)) return `git ${subcommand} is not allowed in the sandbox`;
-	for (const arg of args) {
+	for (const arg of target.rest) {
 		if (FORBIDDEN.some((flag) => arg === flag || arg.startsWith(`${flag}=`))) {
 			return `git ${subcommand} passes a host-only option`;
 		}
 	}
-	if (subcommand === "remote" && args.length > 1 && args[1] !== "-v" && args[1] !== "--verbose") {
+	if (
+		subcommand === "remote" &&
+		target.rest.length > 1 &&
+		target.rest[1] !== "-v" &&
+		target.rest[1] !== "--verbose"
+	) {
 		return "Only git remote -v is allowed in the sandbox";
 	}
 	return null;

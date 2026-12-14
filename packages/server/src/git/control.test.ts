@@ -12,6 +12,7 @@ import {
 	gitControlDiscard,
 	gitControlLog,
 	gitControlMerge,
+	gitControlPull,
 	gitControlResetSoft,
 	gitControlRevert,
 	gitControlShowCommit,
@@ -207,4 +208,26 @@ posix("worktrees, merge, revert, discard, stash and resetSoft work", async () =>
 	// Unused imports check
 	expect(typeof gitControlAbort).toBe("function");
 	expect(typeof gitControlStashDrop).toBe("function");
+});
+
+posix("pull fast-forwards a branch without upstream tracking and sets its upstream", async () => {
+	const bare = join(dataDir, "remote.git");
+	git(dataDir, "init", "--bare", bare);
+	git(repo, "remote", "add", "origin", bare);
+	git(repo, "push", "origin", "main");
+
+	const other = join(dataDir, "other");
+	git(dataDir, "clone", bare, other);
+	git(other, "config", "user.email", "t@thinkrail.test");
+	git(other, "config", "user.name", "test");
+	writeFileSync(join(other, "upstream.txt"), "from remote\n");
+	git(other, "add", "upstream.txt");
+	git(other, "commit", "-m", "feat: upstream commit");
+	git(other, "push", "origin", "main");
+
+	expect((await gitControlStatus("w1")).upstream).toBeUndefined();
+	await gitControlPull("w1");
+	const status = await gitControlStatus("w1");
+	expect(status.upstream).toBe("origin/main");
+	expect((await gitControlLog("w1", 5))[0]?.subject).toBe("feat: upstream commit");
 });
