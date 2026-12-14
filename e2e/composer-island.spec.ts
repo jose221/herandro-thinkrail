@@ -882,3 +882,46 @@ test("a floating card stays inside its own chat pane and scrolls its rows there"
 		rmSync(seeded.path, { force: true });
 	}
 });
+
+test("footer pickers and attach stay open even if mousedown blurs the field before click", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const model = page.getByTestId("model-selector");
+	const attach = page.getByTestId("composer-attach");
+
+	await input.fill("Draft stays open while selecting options");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+
+	// Simulate macOS WebKit button press: mousedown blurs the textarea without focusing the button.
+	const modelBox = await box(model);
+	await page.mouse.move(modelBox.x + modelBox.width / 2, modelBox.y + modelBox.height / 2);
+	await page.mouse.down();
+	await input.evaluate((el) => (el as HTMLElement).blur());
+	await page.waitForTimeout(25);
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(model).toBeVisible();
+	await page.mouse.up();
+
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toBeVisible();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+
+	await input.focus();
+	const chooserPromise = page.waitForEvent("filechooser");
+	await attach.click();
+	const chooser = await chooserPromise;
+	expect(chooser.isMultiple()).toBe(true);
+	await chooser.setFiles([]);
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(input).toBeFocused();
+
+	const scrollBox = await box(page.getByTestId("chat-scroll"));
+	await page.mouse.click(scrollBox.x + 24, scrollBox.y + 24);
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+});

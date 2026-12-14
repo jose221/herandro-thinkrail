@@ -17,7 +17,13 @@ import { useAppStore } from "../store";
 import { getTransport } from "../transport";
 import { createAcpChatInTab } from "./openAcpChat";
 
-export function AcpModelPicker({ workspaceId }: { workspaceId: string }) {
+export function AcpModelPicker({
+	workspaceId,
+	onOpenChange,
+}: {
+	workspaceId: string;
+	onOpenChange?: (open: boolean) => void;
+}) {
 	const t = useT();
 	const status = useAppStore((state) => state.status);
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
@@ -49,6 +55,7 @@ export function AcpModelPicker({ workspaceId }: { workspaceId: string }) {
 		pickerOpenRef.current = false;
 		modelRequestRef.current = null;
 		setOpen(false);
+		onOpenChange?.(false);
 		setCatalogs({});
 		setFailedClientIds({});
 		setLoadingClientId(null);
@@ -126,6 +133,7 @@ export function AcpModelPicker({ workspaceId }: { workspaceId: string }) {
 					pickerOpenRef.current = false;
 					discoveryRunRef.current += 1;
 					setOpen(false);
+					onOpenChange?.(false);
 				} else setStartFailed(true);
 			})
 			.catch(() => setStartFailed(true))
@@ -139,6 +147,7 @@ export function AcpModelPicker({ workspaceId }: { workspaceId: string }) {
 				if (busyClientId !== null) return;
 				pickerOpenRef.current = nextOpen;
 				setOpen(nextOpen);
+				onOpenChange?.(nextOpen);
 				if (nextOpen) discoverModels();
 				else discoveryRunRef.current += 1;
 			}}
@@ -148,6 +157,7 @@ export function AcpModelPicker({ workspaceId }: { workspaceId: string }) {
 					icon={RiRobot2Line}
 					label={t("chat.acpPicker.open")}
 					data-testid="acp-model-picker-trigger"
+					onMouseDown={(e) => e.preventDefault()}
 				/>
 			</PopoverTrigger>
 			<PopoverContent

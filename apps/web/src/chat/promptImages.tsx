@@ -434,6 +434,7 @@ export function AttachFilesButton({
 				label={t("chat.attachments.attach")}
 				disabled={disabled}
 				{...(size ? { size } : {})}
+				onMouseDown={(e) => e.preventDefault()}
 				onClick={() => inputRef.current?.click()}
 			/>
 			<input

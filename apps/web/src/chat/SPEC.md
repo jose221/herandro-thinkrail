@@ -1605,9 +1605,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
   (user-settled 2026-12, round 5: the island should read as the old box; *Superseded:* a pill).
   - **Rule** (`isComposerCollapsed`, pure): collapsed = the client-local `composerCollapse` setting is on,
-    no outside surface holds it open (`holdOpen`: the history overlay; also the footer model picker that
-    `/model …` opens imperatively, until it closes, so the picker stays anchored to a visible trigger — review
-    finding, 2026-12), and the field is **unfocused —
+    no outside surface holds it open (`holdOpen`: the history overlay or `composerHoldOpen` from `AcpModelPicker`; also any open footer popover —
+    `ModelEffortPicker`, `ModelExtraParamsPicker`, or `sendMenu` — until it closes, so the picker stays
+    anchored to a visible trigger), and the field is **unfocused —
     even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
     errors, slot session, upload or dictation. The focused-empty case exists because a send (a clicked Send returns
     focus to the field before the disabled button could drop it) and chat landing both leave focus in the field: a focus-only rule kept the full box exactly while the user
@@ -1626,9 +1626,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     the island, so a refused file or a pending image is never hidden. The hidden sizer goes single-line
     (`nowrap`) with the island's padding so it never overflows the island. *Rejected:* a separate pill
     component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
-    fieldset through React focus events; the blur is deferred one task so focus moving into the
-    composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
-    and a window blur never collapses it. Island buttons and the island's frame `preventDefault` on mousedown so a
+    fieldset through React focus events; the blur is deferred one task and ignored while a primary mouse
+    press is active inside the composer (so WebKit button clicks that blur the textarea before `click`
+    never hide footer triggers, Attach, History, or completion menus mid-click), open footer popovers
+    (`pickerHold`, `extraParamsOpen`, `sendMenuOpen`) hold it full, `Attach`/`History`/`Stop`/completion
+    items `preventDefault` on mousedown, and a window blur never collapses it. Island buttons and the
+    island's frame `preventDefault` on mousedown so a
     click never expands the box under the pointer (the frame then focuses the field); a press on the field's
     own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
   - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a

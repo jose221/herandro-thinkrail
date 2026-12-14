@@ -202,6 +202,7 @@ export function SlashCommandMenu<T extends SlashCommandItem>({
 					type="button"
 					data-testid="slash-command"
 					data-source={command.source}
+					onMouseDown={(e) => e.preventDefault()}
 					onClick={() => onSelect(command)}
 					className={cn(
 						"flex w-full items-center gap-8 rounded-sm px-8 py-4 text-left tr-text-ui focus-visible:focus-ring-inset",

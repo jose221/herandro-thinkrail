@@ -294,6 +294,7 @@ function ChatResourceBody({
 	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
 	const available = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
 	const [stalled, setStalled] = useState(false);
+	const [acpPickerOpen, setAcpPickerOpen] = useState(false);
 	useEffect(() => {
 		if (available) return;
 		setStalled(false);
@@ -312,7 +313,10 @@ function ChatResourceBody({
 						sessionId={tab.sessionId}
 						workspaceId={workspaceId}
 						onOpenFile={onOpenFile}
-						composerRightAction={<AcpModelPicker workspaceId={workspaceId} />}
+						composerRightAction={
+							<AcpModelPicker workspaceId={workspaceId} onOpenChange={setAcpPickerOpen} />
+						}
+						composerHoldOpen={acpPickerOpen}
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
 						composerKeys={composerKeys}

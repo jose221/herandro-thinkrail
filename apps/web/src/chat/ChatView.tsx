@@ -142,6 +142,7 @@ export default function ChatView({
 	workspaceId,
 	onOpenFile,
 	composerRightAction,
+	composerHoldOpen = false,
 	landingChord,
 	suggestionShortcuts,
 	composerKeys = NO_KEYS,
@@ -151,6 +152,7 @@ export default function ChatView({
 	workspaceId: string;
 	onOpenFile?: OpenChatFile | undefined;
 	composerRightAction?: ReactNode;
+	composerHoldOpen?: boolean;
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	composerKeys?: readonly string[];
@@ -1112,7 +1114,7 @@ export default function ChatView({
 			pullRequests={pullRequests}
 			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 			collapsible={composerCollapse}
-			holdOpen={historyState.open}
+			holdOpen={historyState.open || composerHoldOpen}
 			focusKeys={composerKeys}
 			activity={liveActivity?.status ?? null}
 			activityPreview={

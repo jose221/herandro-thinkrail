@@ -39,3 +39,17 @@ test("renders empty when params is empty or undefined", () => {
 	);
 	expect(markup).toBe("");
 });
+
+test("accepts onOpenChange callback for composer collapse hold", () => {
+	const events: boolean[] = [];
+	const markup = renderToStaticMarkup(
+		<ModelExtraParamsPicker
+			params={[{ name: "thinking", type: "boolean", default: true }]}
+			values={{}}
+			onChange={() => {}}
+			onOpenChange={(open) => events.push(open)}
+		/>,
+	);
+	expect(markup).toContain('data-testid="composer-extra-params"');
+	expect(events).toEqual([]);
+});

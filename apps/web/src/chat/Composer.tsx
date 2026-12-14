@@ -589,12 +589,30 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const [focusInside, setFocusInside] = useState(false);
 	const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
+	const pressingInsideRef = useRef(false);
+	const pressResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(() => {
+		const release = () => {
+			if (!pressingInsideRef.current) return;
+			if (pressResetTimer.current) clearTimeout(pressResetTimer.current);
+			pressResetTimer.current = setTimeout(() => {
+				pressResetTimer.current = null;
+				pressingInsideRef.current = false;
+			}, 0);
+		};
+		window.addEventListener("pointerup", release, true);
+		window.addEventListener("mouseup", release, true);
+		window.addEventListener("pointercancel", release, true);
+		window.addEventListener("blur", release);
+		return () => {
+			window.removeEventListener("pointerup", release, true);
+			window.removeEventListener("mouseup", release, true);
+			window.removeEventListener("pointercancel", release, true);
+			window.removeEventListener("blur", release);
 			if (blurTimer.current) clearTimeout(blurTimer.current);
-		},
-		[],
-	);
+			if (pressResetTimer.current) clearTimeout(pressResetTimer.current);
+		};
+	}, []);
 	const empty =
 		value === "" &&
 		attachmentCount === 0 &&
@@ -606,11 +624,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		!dictating;
 	const top = placement === "header";
 	const [pickerHold, setPickerHold] = useState(false);
+	const [extraParamsOpen, setExtraParamsOpen] = useState(false);
 	const holdForChips =
 		top && (attachmentCount > 0 || attachmentErrors.length > 0 || pendingImages > 0);
 	const collapsed = isComposerCollapsed({
 		collapsible,
-		holdOpen: holdOpen || holdForChips || pickerHold,
+		holdOpen: holdOpen || holdForChips || pickerHold || extraParamsOpen || sendMenuOpen,
 		focusInside,
 		empty,
 	});
@@ -1004,9 +1023,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				if (blurTimer.current) clearTimeout(blurTimer.current);
 				blurTimer.current = setTimeout(() => {
 					blurTimer.current = null;
-					if (!document.hasFocus()) return;
+					if (!document.hasFocus() || pressingInsideRef.current) return;
 					setFocusInside(false);
 				}, 0);
+			}}
+			onMouseDownCapture={(e) => {
+				if (e.button === 0) pressingInsideRef.current = true;
 			}}
 			onMouseDown={(e) => {
 				if (collapsed && e.button === 0 && isChipPress(e, shellRef.current?.parentElement)) {
@@ -1060,6 +1082,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							key={candidate.path}
 							type="button"
 							data-testid="mention-item"
+							onMouseDown={(e) => e.preventDefault()}
 							onClick={() => pickMention(candidate)}
 							className={`flex w-full items-center gap-8 rounded-sm px-8 py-4 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
 						>
@@ -1083,6 +1106,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							<button
 								type="button"
 								data-testid="slash-templates-empty"
+								onMouseDown={(e) => e.preventDefault()}
 								onClick={() => {
 									replaceDraft("");
 									onManageTemplates();
@@ -1199,9 +1223,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					>
 						<ModelEffortPicker
 							ref={pickerRef}
-							onOpenChange={(open) => {
-								if (!open) setPickerHold(false);
-							}}
+							onOpenChange={setPickerHold}
 							onTriggerKeyDown={(e) => {
 								if (isImeComposing(e.nativeEvent) || e.key !== "Tab" || e.shiftKey) return;
 								if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -1223,6 +1245,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								params={currentModel.extraParams}
 								values={extraParams ?? {}}
 								onChange={onSelectExtraParams}
+								onOpenChange={setExtraParamsOpen}
 							/>
 						) : null}
 					</div>
@@ -1392,11 +1415,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								data-testid="history-open"
 								data-history-trigger
 								label={t("chat.composer.searchHistory")}
+								onMouseDown={(e) => e.preventDefault()}
 								onClick={openHistory}
 								{...(islandControl ? { size: islandControl } : {})}
 								className={cn(collapsed && "@max-xs:hidden")}
 							/>
-							{rightAction}
+							{rightAction ? (
+								<span className={cn("inline-flex items-center", collapsed && "@max-xs:hidden")}>
+									{rightAction}
+								</span>
+							) : null}
 						</span>
 						{isStreaming ? (
 							<Button
@@ -1406,6 +1434,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								data-testid="chat-abort"
 								aria-label={t("chat.composer.stop")}
 								tooltip={t("chat.composer.stop")}
+								onMouseDown={(e) => e.preventDefault()}
 								onClick={onAbort}
 								className={cn(
 									"shrink-0 @max-md:w-24 @max-md:px-0",

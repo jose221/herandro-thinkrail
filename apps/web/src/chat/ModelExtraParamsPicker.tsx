@@ -58,15 +58,22 @@ export function ModelExtraParamsPicker({
 	onChange,
 	disabled = false,
 	container,
+	onOpenChange,
 }: {
 	params: readonly ModelExtraParam[];
 	values: ModelExtraParamValues;
 	onChange: (next: ModelExtraParamValues) => void;
 	disabled?: boolean;
 	container?: HTMLElement | null;
+	onOpenChange?: (open: boolean) => void;
 }) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
+
+	const handleOpenChange = (next: boolean) => {
+		setOpen(next);
+		onOpenChange?.(next);
+	};
 
 	if (params.length === 0) return null;
 
@@ -98,7 +105,7 @@ export function ModelExtraParamsPicker({
 	};
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover open={open} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
 				<Button
 					type="button"
