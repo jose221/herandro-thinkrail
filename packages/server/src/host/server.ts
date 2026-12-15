@@ -47,7 +47,7 @@ import {
 } from "@thinkrail/contracts";
 import { errorCodeOf, errorDetailOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
-import { AcpSessionManager } from "../acp";
+import { AcpSessionManager, probeClaudeCliStatus } from "../acp";
 import {
 	admissionContextFor,
 	bumpPackageSwitchGeneration,
@@ -944,10 +944,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			} catch {}
 		},
 		probeClaudeAuth: async () => {
-			const accounts = await detectAccounts();
+			const [accounts, cliStatus] = await Promise.all([
+				detectAccounts(),
+				probeClaudeCliStatus().catch(() => null),
+			]);
 			const claude = accounts.find((account) => account.source === "claude-code");
-			return claude
-				? { authenticated: true, ...(claude.plan ? { plan: claude.plan } : {}) }
+			const plan = cliStatus?.accountPlan ?? claude?.plan;
+			const authenticated = cliStatus?.authenticated ?? Boolean(claude);
+			return authenticated
+				? { authenticated: true, ...(plan ? { plan } : {}) }
 				: { authenticated: false };
 		},
 		clientVersion: appVersion ?? "unknown",

@@ -179,6 +179,8 @@ interface AcpInitialization {
 	agentTitle?: string;
 	agentVersion?: string;
 	accountLabel?: string;
+	accountPlan?: string;
+	accountQuotas?: AcpAccountQuota[];
 }
 
 const CLI_ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
@@ -296,6 +298,50 @@ async function probeAntigravityCli(command: string): Promise<{
 	};
 }
 
+export function parseClaudeAuthStatus(output: string): {
+	authenticated: boolean;
+	accountLabel?: string;
+	accountPlan?: string;
+} | null {
+	try {
+		const parsed: unknown = JSON.parse(stripAnsi(output).trim());
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+		const rec = parsed as Record<string, unknown>;
+		if (rec.loggedIn !== true) return { authenticated: false };
+		const email = typeof rec.email === "string" && rec.email.trim() ? rec.email.trim() : undefined;
+		const orgName =
+			typeof rec.orgName === "string" && rec.orgName.trim() ? rec.orgName.trim() : undefined;
+		const sub =
+			typeof rec.subscriptionType === "string" && rec.subscriptionType.trim()
+				? rec.subscriptionType.trim()
+				: undefined;
+		const accountLabel = email ?? orgName;
+		return {
+			authenticated: true,
+			...(accountLabel ? { accountLabel } : {}),
+			...(sub ? { accountPlan: sub } : {}),
+		};
+	} catch {
+		return null;
+	}
+}
+
+export async function probeClaudeCliStatus(): Promise<{
+	authenticated: boolean;
+	accountLabel?: string;
+	accountPlan?: string;
+} | null> {
+	const cli = resolveClaudeCliExecutable();
+	if (!cli) return null;
+	const res = await execCliText(
+		cli.command,
+		[...cli.argsPrefix, "auth", "status", "--json"],
+		4_000,
+	);
+	if (res.code !== 0 && !res.stdout.trim()) return null;
+	return parseClaudeAuthStatus(res.stdout);
+}
+
 function extractAccountLabel(value: unknown): string | undefined {
 	if (!value || typeof value !== "object") return undefined;
 	const rec = value as Record<string, unknown>;
@@ -315,6 +361,77 @@ function extractAccountLabel(value: unknown): string | undefined {
 		}
 	}
 	return undefined;
+}
+
+function extractAccountPlan(value: unknown): string | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const rec = value as Record<string, unknown>;
+	for (const key of ["accountPlan", "plan", "subscriptionType", "tier", "membership"]) {
+		const v = rec[key];
+		if (typeof v === "string" && v.trim()) return cleanAuthLabel(v, 64) ?? undefined;
+		if (v && typeof v === "object") {
+			const nested = (v as Record<string, unknown>).name ?? (v as Record<string, unknown>).label;
+			if (typeof nested === "string" && nested.trim()) {
+				return cleanAuthLabel(nested, 64) ?? undefined;
+			}
+		}
+	}
+	if (rec._meta && typeof rec._meta === "object") {
+		const meta = rec._meta as Record<string, unknown>;
+		for (const inner of Object.values(meta)) {
+			const found = extractAccountPlan(inner);
+			if (found) return found;
+		}
+	}
+	return undefined;
+}
+
+function extractAccountQuotas(value: unknown): AcpAccountQuota[] {
+	if (!value || typeof value !== "object") return [];
+	const rec = value as Record<string, unknown>;
+	const rawList = Array.isArray(rec.accountQuotas)
+		? rec.accountQuotas
+		: Array.isArray(rec.quotas)
+			? rec.quotas
+			: null;
+	if (rawList) {
+		const parsed: AcpAccountQuota[] = [];
+		for (const item of rawList.slice(0, 16)) {
+			if (!item || typeof item !== "object") continue;
+			const q = item as Record<string, unknown>;
+			const label = cleanAuthLabel(q.label, 80);
+			const window = cleanAuthLabel(q.window, 80);
+			const remaining = cleanAuthLabel(q.remaining, 40);
+			const resetsAt = cleanAuthLabel(q.resetsAt, 64);
+			if (label && window && remaining) {
+				parsed.push({ label, window, remaining, ...(resetsAt ? { resetsAt } : {}) });
+			}
+		}
+		if (parsed.length > 0) return parsed;
+	}
+	if (rec._meta && typeof rec._meta === "object") {
+		const meta = rec._meta as Record<string, unknown>;
+		for (const inner of Object.values(meta)) {
+			const found = extractAccountQuotas(inner);
+			if (found.length > 0) return found;
+		}
+	}
+	return [];
+}
+
+export function extractAccountMetadata(value: unknown): {
+	accountLabel?: string;
+	accountPlan?: string;
+	accountQuotas?: AcpAccountQuota[];
+} {
+	const accountLabel = extractAccountLabel(value);
+	const accountPlan = extractAccountPlan(value);
+	const accountQuotas = extractAccountQuotas(value);
+	return {
+		...(accountLabel ? { accountLabel } : {}),
+		...(accountPlan ? { accountPlan } : {}),
+		...(accountQuotas.length > 0 ? { accountQuotas } : {}),
+	};
 }
 
 function isAcpAuthRequiredError(error: unknown): boolean {
@@ -1328,20 +1445,32 @@ export class AcpSessionManager {
 		let executableUnavailable = false;
 		let connection: ConnectedAcp | undefined;
 		try {
-			const [conn, cliProbe, claudeProbe] = await Promise.all([
+			const isClaude = isClaudeAcpCommand(config.command);
+			const [conn, cliProbe, claudeCliProbe, claudeProbe] = await Promise.all([
 				this.connectClient(config, process.cwd(), undefined, (error) => {
 					executableUnavailable ||= isExecutableUnavailable(error);
 				}),
 				probeAntigravityCli(config.command),
-				isClaudeAcpCommand(config.command)
+				isClaude ? probeClaudeCliStatus().catch(() => null) : Promise.resolve(null),
+				isClaude
 					? (this.options.probeClaudeAuth?.().catch(() => null) ?? Promise.resolve(null))
 					: Promise.resolve(null),
 			]);
 			connection = conn;
 			let authenticated: boolean | undefined = cliProbe?.authenticated;
-			let accountLabel = cliProbe?.accountLabel ?? connection.initialized.accountLabel;
-			const accountPlan = cliProbe?.accountPlan ?? claudeProbe?.plan;
-			const accountQuotas = cliProbe?.accountQuotas;
+			let accountLabel =
+				cliProbe?.accountLabel ??
+				claudeCliProbe?.accountLabel ??
+				connection.initialized.accountLabel;
+			let accountPlan =
+				cliProbe?.accountPlan ??
+				claudeCliProbe?.accountPlan ??
+				claudeProbe?.plan ??
+				connection.initialized.accountPlan;
+			let accountQuotas = cliProbe?.accountQuotas ?? connection.initialized.accountQuotas;
+			if (authenticated === undefined && claudeCliProbe !== null) {
+				authenticated = claudeCliProbe.authenticated;
+			}
 			if (authenticated === undefined && claudeProbe !== null) {
 				authenticated = claudeProbe.authenticated;
 			}
@@ -1367,7 +1496,12 @@ export class AcpSessionManager {
 										4000,
 									);
 						authenticated = true;
-						accountLabel = accountLabel ?? extractAccountLabel(probeSession);
+						const sessionMeta = extractAccountMetadata(probeSession);
+						accountLabel = accountLabel ?? sessionMeta.accountLabel;
+						accountPlan = accountPlan ?? sessionMeta.accountPlan;
+						if (!accountQuotas || accountQuotas.length === 0) {
+							accountQuotas = sessionMeta.accountQuotas;
+						}
 					} catch (probeError) {
 						if (isAcpAuthRequiredError(probeError)) {
 							authenticated = false;
@@ -2881,7 +3015,7 @@ export class AcpSessionManager {
 				| { name?: string; title?: string; version?: string }
 				| undefined;
 			const agentTitle = agentInfo?.title ?? agentInfo?.name;
-			const accountLabel = extractAccountLabel(initialized);
+			const accountMeta = extractAccountMetadata(initialized);
 			const caps = initialized.agentCapabilities as
 				| { mcpCapabilities?: { http?: boolean }; mcp_capabilities?: { http?: boolean } }
 				| undefined;
@@ -2894,7 +3028,7 @@ export class AcpSessionManager {
 				supportsHttpMcp,
 				...(agentTitle ? { agentTitle } : {}),
 				...(agentInfo?.version ? { agentVersion: agentInfo.version } : {}),
-				...(accountLabel ? { accountLabel } : {}),
+				...accountMeta,
 			};
 		}
 		const initialized = await this.requestWithTimeout(
@@ -2910,7 +3044,7 @@ export class AcpSessionManager {
 		const v2Info = (initialized as { info?: { name?: string; title?: string; version?: string } })
 			.info;
 		const v2Title = v2Info?.title ?? v2Info?.name;
-		const v2Account = extractAccountLabel(initialized);
+		const v2Meta = extractAccountMetadata(initialized);
 		return {
 			protocolVersion: initialized.protocolVersion,
 			authMethods: v2AuthMethods,
@@ -2919,7 +3053,7 @@ export class AcpSessionManager {
 			supportsHttpMcp: false,
 			...(v2Title ? { agentTitle: v2Title } : {}),
 			...(v2Info?.version ? { agentVersion: v2Info.version } : {}),
-			...(v2Account ? { accountLabel: v2Account } : {}),
+			...v2Meta,
 		};
 	}
 

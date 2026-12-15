@@ -42,6 +42,7 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { CLAUDE_USAGE_URL } from "@/chat/assistantFailure";
 import { SettingsNotice } from "@/settingsKit";
 import { toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
@@ -1256,6 +1257,18 @@ export function AcpSettings() {
 														);
 													})}
 												</div>
+											</div>
+										) : isClaudeClient ? (
+											<div className="flex flex-wrap items-center justify-between gap-8 border-border-default border-t pt-8">
+												<a
+													href={CLAUDE_USAGE_URL}
+													target="_blank"
+													rel="noopener noreferrer"
+													className="inline-flex items-center gap-4 tr-text-metadata text-primary underline underline-offset-2"
+												>
+													{t("settings.acp.viewClaudeUsage")}
+													<RiExternalLinkLine className="size-12 shrink-0" aria-hidden="true" />
+												</a>
 											</div>
 										) : null}
 									</div>

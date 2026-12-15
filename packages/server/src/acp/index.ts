@@ -1,8 +1,11 @@
 export type { AcpMcpHttpServer, AcpSessionManagerOptions } from "./runtime";
 export {
 	AcpSessionManager,
+	extractAccountMetadata,
 	parseAntigravityLoginStatus,
 	parseAntigravityUsage,
+	parseClaudeAuthStatus,
+	probeClaudeCliStatus,
 } from "./runtime";
 export {
 	ACP_REGISTRY_CACHE_MS,

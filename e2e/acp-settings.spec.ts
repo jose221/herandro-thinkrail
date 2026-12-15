@@ -616,6 +616,26 @@ test("ACP store auto-detects OS, surfaces Antigravity/OpenCode/Claude, and insta
 				featured: true,
 				requiresClaudeCli: true,
 			},
+			...Array.from({ length: 4 }, (_, index) => ({
+				id: `extra-agent-${index + 1}`,
+				clientId: `extra-agent-${index + 1}`,
+				name: `Extra Agent ${index + 1}`,
+				version: "1.0.0",
+				description: "Extra ACP agent for pagination",
+				authors: ["Community"],
+				license: "MIT",
+				availableMethods: ["npx"],
+				preferredMethod: "npx",
+				supportedTargets: [],
+				command: "npx",
+				args: ["-y", `extra-agent-${index + 1}`],
+				installed: false,
+				managed: false,
+				installSource: null,
+				configured: false,
+				enabled: false,
+				featured: false,
+			})),
 		],
 	});
 
@@ -697,4 +717,11 @@ test("ACP store auto-detects OS, surfaces Antigravity/OpenCode/Claude, and insta
 
 	await page.getByTestId("acp-store-install-claude-acp").click();
 	await expect(page.getByTestId("acp-store-item-claude-acp")).toContainText("Available / Active");
+
+	await page.getByTestId("acp-store-filter-all").click();
+	await expect(page.getByTestId("acp-store-pagination")).toContainText("Page 1 of 2");
+	await expect(page.getByTestId("acp-store-item-extra-agent-4")).toHaveCount(0);
+	await page.getByTestId("acp-store-page-next").click();
+	await expect(page.getByTestId("acp-store-pagination")).toContainText("Page 2 of 2");
+	await expect(page.getByTestId("acp-store-item-extra-agent-4")).toBeVisible();
 });

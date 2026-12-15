@@ -45,6 +45,7 @@ import {
 	installAcpStoreAgent,
 	installClaudeCliCompanion,
 	listAcpStoreCatalog,
+	probeClaudeCliStatus,
 	uninstallAcpStoreAgent,
 } from "../acp";
 import {
@@ -2971,10 +2972,15 @@ function isWsMethod(method: string): method is WsMethodName {
 }
 
 async function probeClaudeSubscriptionAuth(): Promise<ClaudeAuthProbeResult> {
-	const accounts = await detectAccounts();
+	const [accounts, cliStatus] = await Promise.all([
+		detectAccounts(),
+		probeClaudeCliStatus().catch(() => null),
+	]);
 	const claude = accounts.find((account) => account.source === "claude-code");
-	return claude
-		? { authenticated: true, ...(claude.plan ? { plan: claude.plan } : {}) }
+	const plan = cliStatus?.accountPlan ?? claude?.plan;
+	const authenticated = cliStatus?.authenticated ?? Boolean(claude);
+	return authenticated
+		? { authenticated: true, ...(plan ? { plan } : {}) }
 		: { authenticated: false };
 }
 
