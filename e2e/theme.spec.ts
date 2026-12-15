@@ -305,6 +305,7 @@ test("selected workspace tabs keep their surface and edge marker, and rail entri
 	await expect(page.getByTestId("editor-tab")).toHaveCount(2);
 
 	await page.getByTestId("terminal-add").click();
+	await page.getByTestId("terminal-add-workspace").click();
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(2);
 
 	const strips = [

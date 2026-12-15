@@ -5723,6 +5723,29 @@ test("hidden terminal seeding stays non-activating, idempotent, and atomically r
 	expect(useAppStore.getState().layoutIntents).toEqual([]);
 });
 
+test("host-scoped terminal creation uses host shell title numbering and preserves scope", () => {
+	useAppStore
+		.getState()
+		.addTerminal("w1", undefined, "bottom-a", "bottom", true, undefined, false, "host");
+	useAppStore.getState().addTerminal("w1", undefined, "bottom-a", "bottom", true, undefined, false);
+	const list = useAppStore.getState().terminalsByWorkspace.w1 ?? [];
+	expect(list).toHaveLength(2);
+	const [host, workspace] = list;
+	if (!host || !workspace) throw new Error("missing terminal tabs");
+	expect(host).toMatchObject({ title: "Host shell 1", scope: "host", reservationPending: true });
+	expect(workspace).toMatchObject({ title: "Terminal 1", reservationPending: true });
+	expect(workspace.scope).toBeUndefined();
+
+	useAppStore.getState().setWorkspaceTerminals("w1", [
+		{ tabKey: host.tabKey, title: "Host shell 1", scope: "host" },
+		{ tabKey: workspace.tabKey, title: "Terminal 1" },
+	]);
+	expect(useAppStore.getState().terminalsByWorkspace.w1).toEqual([
+		{ tabKey: host.tabKey, workspaceId: "w1", title: "Host shell 1", scope: "host" },
+		{ tabKey: workspace.tabKey, workspaceId: "w1", title: "Terminal 1" },
+	]);
+});
+
 test("catalog authority falls with the list it describes — only an awaited refresh sets it", () => {
 	const s = () => useAppStore.getState();
 	const listed = [{ id: "opus-5", name: "opus-5", provider: "anthropic" }] as WireModel[];

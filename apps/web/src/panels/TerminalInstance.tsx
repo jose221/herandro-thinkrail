@@ -2,6 +2,7 @@ import type {
 	TerminalDataPush,
 	TerminalDetachedPush,
 	TerminalExitPush,
+	TerminalScope,
 } from "@thinkrail/contracts";
 import { WS_CHANNELS } from "@thinkrail/contracts";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
@@ -116,6 +117,7 @@ function showLinkHint(element: HTMLElement | undefined, visible: boolean, target
 interface Props {
 	tabKey: string;
 	workspaceId: string;
+	scope?: TerminalScope | undefined;
 	initialCommand?: string;
 	sandbox?: boolean;
 }
@@ -123,6 +125,7 @@ interface Props {
 export default function TerminalInstance({
 	tabKey,
 	workspaceId,
+	scope,
 	initialCommand,
 	sandbox = false,
 }: Props) {
@@ -369,7 +372,14 @@ export default function TerminalInstance({
 			void getTransport()
 				.request(
 					sandbox ? "sandbox.terminal.open" : "terminal.attach",
-					sandbox ? { workspaceId, ...spawnedAt } : { workspaceId, tabKey, ...spawnedAt },
+					sandbox
+						? { workspaceId, ...spawnedAt }
+						: {
+								workspaceId,
+								tabKey,
+								...(scope === "host" ? { scope } : {}),
+								...spawnedAt,
+							},
 				)
 				.then(({ id, created, replay }) => {
 					if (disposed) return;
@@ -497,7 +507,7 @@ export default function TerminalInstance({
 			serverIdRef.current = null;
 			term.dispose();
 		};
-	}, [sandbox, tabKey, workspaceId]);
+	}, [sandbox, scope, tabKey, workspaceId]);
 
 	useEffect(() => {
 		const frame = requestAnimationFrame(() => {
@@ -518,6 +528,7 @@ export default function TerminalInstance({
 			ref={rootRef}
 			data-testid="terminal-instance"
 			data-tab-key={tabKey}
+			data-scope={scope ?? "workspace"}
 			data-ready={ready}
 			data-exited={exited}
 			data-failed={failureMessage !== null}

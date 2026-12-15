@@ -342,3 +342,189 @@ test("ACP model choices open a separate ACP chat without changing Pi", async ({ 
 	});
 	expect(requests.some((request) => request.method === "session.setModel")).toBe(false);
 });
+
+test("new workspace dialog allows picking an available ACP model for project folder and isolated workspace creation", async ({
+	page,
+}) => {
+	let selectedModel = "test-fast";
+	const sessionId = "acp-ws-create-1";
+	const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
+	const snapshot = (workspaceId: string, clientId: string) => ({
+		summary: {
+			id: sessionId,
+			workspaceId,
+			clientId,
+			clientName: "Antigravity",
+			title: "Antigravity",
+			state: "idle",
+			resumable: false,
+			createdAt: 1,
+			updatedAt: 1,
+		},
+		messages: [],
+		toolCalls: [],
+		plan: [],
+		modes: [],
+		currentMode: null,
+		configOptions: [
+			{
+				id: "model",
+				name: "Model",
+				category: "model",
+				currentValue: selectedModel,
+				options: [
+					{ value: "test-fast", name: "Test Fast" },
+					{ value: "test-pro", name: "Test Pro" },
+				],
+			},
+		],
+		availableCommands: [],
+		usage: null,
+		permission: null,
+	});
+
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(String(message)) as {
+				id?: string;
+				method?: string;
+				params?: Record<string, unknown>;
+			};
+			if (!frame.id || !frame.method) {
+				server.send(message);
+				return;
+			}
+			requests.push({ method: frame.method, params: frame.params ?? {} });
+			if (frame.method === "acp.client.models") {
+				browser.send(
+					JSON.stringify({
+						id: frame.id,
+						ok: true,
+						result: [
+							{
+								id: "model",
+								name: "Model",
+								category: "model",
+								currentValue: selectedModel,
+								options: [
+									{ value: "test-fast", name: "Test Fast" },
+									{ value: "test-pro", name: "Test Pro" },
+								],
+							},
+						],
+					}),
+				);
+			} else if (frame.method === "acp.session.create") {
+				const workspaceId = String(frame.params?.workspaceId ?? "");
+				const clientId = String(frame.params?.clientId ?? "antigravity");
+				browser.send(
+					JSON.stringify({
+						id: frame.id,
+						ok: true,
+						result: snapshot(workspaceId, clientId),
+					}),
+				);
+			} else if (frame.method === "acp.session.setConfigOption") {
+				selectedModel = String(frame.params?.value ?? selectedModel);
+				browser.send(JSON.stringify({ id: frame.id, ok: true, result: { ok: true } }));
+			} else if (frame.method === "acp.session.get") {
+				browser.send(
+					JSON.stringify({
+						id: frame.id,
+						ok: true,
+						result: snapshot(String(frame.params?.workspaceId ?? ""), "antigravity"),
+					}),
+				);
+			} else if (frame.method === "acp.session.prompt") {
+				browser.send(JSON.stringify({ id: frame.id, ok: true, result: { ok: true } }));
+			} else {
+				server.send(message);
+			}
+		});
+		server.onMessage((message) => browser.send(message));
+	});
+
+	await openFixtureProject(page);
+	await page.getByTestId("add-workspace").first().click();
+	const dialog = page.getByTestId("new-workspace-dialog");
+	await expect(dialog).toBeVisible();
+
+	const acpTrigger = dialog.getByTestId("ws-acp-picker-trigger");
+	await expect(acpTrigger).toBeVisible();
+	await expect(dialog.getByTestId("model-selector")).toBeVisible();
+
+	await acpTrigger.click();
+	const picker = page.getByTestId("ws-acp-picker");
+	await expect(picker).toBeVisible();
+	const antigravityPro = picker
+		.locator('[data-testid="acp-model-option"][data-client-id="antigravity"]')
+		.filter({ hasText: "Test Pro" });
+	await expect(antigravityPro).toBeVisible();
+	await antigravityPro.click();
+
+	await expect(picker).toBeHidden();
+	await expect(dialog.getByTestId("model-selector")).toHaveCount(0);
+	await expect(acpTrigger).toContainText("Antigravity · Test Pro");
+
+	// Switching to Chat without a project hides ACP; switching back keeps Pi model selector
+	await dialog.getByTestId("ws-target-chat").click();
+	await expect(dialog.getByTestId("ws-acp-picker-trigger")).toHaveCount(0);
+	await dialog.getByTestId("ws-target-default").click();
+	await expect(dialog.getByTestId("ws-acp-picker-trigger")).toBeVisible();
+
+	// Pick ACP model again and verify clearing restores Pi selector
+	await dialog.getByTestId("ws-acp-picker-trigger").click();
+	await page
+		.getByTestId("ws-acp-picker")
+		.locator('[data-testid="acp-model-option"][data-client-id="antigravity"]')
+		.filter({ hasText: "Test Pro" })
+		.click();
+	await expect(dialog.getByTestId("ws-acp-clear")).toBeVisible();
+	await dialog.getByTestId("ws-acp-clear").click();
+	await expect(dialog.getByTestId("model-selector")).toBeVisible();
+
+	// Verify isolated workspace creation sends kickoff.acp in workspace.startCreate
+	await dialog.getByTestId("ws-target-worktree").click();
+	await dialog.getByTestId("ws-acp-picker-trigger").click();
+	await page
+		.getByTestId("ws-acp-picker")
+		.locator('[data-testid="acp-model-option"][data-client-id="antigravity"]')
+		.filter({ hasText: "Test Pro" })
+		.click();
+	await dialog.getByTestId("ws-prompt").fill("Isolated ACP task");
+	await dialog.getByTestId("create-workspace").click();
+	await expect(dialog).toBeHidden();
+	const startCreate = requests.find((r) => r.method === "workspace.startCreate");
+	expect(startCreate?.params).toMatchObject({
+		kickoff: {
+			text: "Isolated ACP task",
+			acp: {
+				clientId: "antigravity",
+				model: { configId: "model", value: "test-pro" },
+			},
+		},
+	});
+
+	// Re-open dialog and start in project folder with a prompt
+	await page.getByTestId("add-workspace").first().click();
+	await expect(dialog).toBeVisible();
+	await dialog.getByTestId("ws-target-default").click();
+	await dialog.getByTestId("ws-acp-picker-trigger").click();
+	await page
+		.getByTestId("ws-acp-picker")
+		.locator('[data-testid="acp-model-option"][data-client-id="antigravity"]')
+		.filter({ hasText: "Test Pro" })
+		.click();
+	await dialog.getByTestId("ws-prompt").fill("Run with ACP");
+	await dialog.getByTestId("create-workspace").click();
+
+	await expect(dialog).toBeHidden();
+	await expect(page.getByTestId("acp-chat-pane")).toBeVisible();
+	await expect(page.getByTestId("acp-model-select")).toHaveValue("test-pro");
+	expect(requests.find((r) => r.method === "acp.session.prompt")?.params).toMatchObject({
+		sessionId,
+		text: "Run with ACP",
+	});
+	expect(requests.some((r) => r.method === "session.create")).toBe(false);
+});

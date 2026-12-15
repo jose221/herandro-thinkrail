@@ -1139,7 +1139,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   the **background-creation set** (v104, **`WORKSPACE_CREATION_PROTOCOL_VERSION`**; a client facing an
   older host falls back to `workspace.create`): **`workspace.startCreate`** (`{ projectId, name?, baseRef?,
   kickoff? }` → a **`WorkspaceCreation`** as soon as the host has reserved its branch and path — the
-  checkout runs afterwards; `kickoff` is a **`WorkspaceKickoff`** `{ text, images?, model?, thinkingLevel? }`
+  checkout runs afterwards; `kickoff` is a **`WorkspaceKickoff`** `{ text, images?, model?, thinkingLevel?, extraParams?, acp? }`
   the host holds and sends as the first chat message once the workspace exists, so it survives the window
   closing) / **`workspace.listCreations`** (every creation the host still holds, all projects — a
   (re)connecting client's hydration) / **`workspace.retryCreation`** (`{ id }`; cleans up an `interrupted` or
@@ -1379,10 +1379,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   pair (`{ projectId, id }` — the record is already gone) / the **creation pair** (v104) —
   **`workspace.creationChanged`** (the full `WorkspaceCreation` snapshot on every state, phase or progress
   change; progress is throttled host-side) and **`workspace.creationRemoved`**
-  (**`WorkspaceCreationRemoved`** `{ id, projectId, workspace?, sessionId?, kickoffError? }`: with
+  (**`WorkspaceCreationRemoved`** `{ id, projectId, workspace?, sessionId?, acpSessionId?, kickoffError? }`: with
   `workspace` when the creation became that workspace (same id; the ordinary `workspace.created` also
-  fires), plus `sessionId` of the chat the host started from the kickoff or `kickoffError` when that chat
-  could not start; without `workspace` when it was dismissed) / **`review.changed`** — a workspace's review
+  fires), plus `sessionId` (Pi) or `acpSessionId` (ACP) of the chat the host started from the kickoff or
+  `kickoffError` when that chat could not start; without `workspace` when it was dismissed) / **`review.changed`** — a workspace's review
   state changed (emitted by the server's `reviews` publisher on every mutation — UI edits, agent
   `resolve_comment` calls, re-anchoring — so all clients converge, same pattern as the trio) /
   **`turn.changed`** — the `TurnChangeSet` the host just recorded for a settled agent run (emitted by the

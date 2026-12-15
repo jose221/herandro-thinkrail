@@ -12,6 +12,7 @@ import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { useTreeItem } from "@thinkrail/ui/tree-item";
 import { cn } from "@thinkrail/ui/utils";
 import { useEffect } from "react";
+import { openAcpChatInTab } from "../acp";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { openChatInTab } from "./openChat";
@@ -380,7 +381,15 @@ export function useCreationChatHandoff(): void {
 		if (!pending) return;
 		const handoff = useAppStore.getState().consumeCreationChat();
 		if (!handoff) return;
-		const { workspaceId, sessionId, kickoffError, sentPrompt } = handoff;
+		const { workspaceId, sessionId, acpSessionId, kickoffError, sentPrompt } = handoff;
+		if (acpSessionId) {
+			void openAcpChatInTab(workspaceId, acpSessionId).then((opened) => {
+				if (kickoffError)
+					toast.error(kickoffError, translate("panels.newWorkspace.chatStartFailed"));
+				else if (!opened) toast.error(translate("acp.chat.new.openFailed"));
+			});
+			return;
+		}
 		if (!sessionId) {
 			if (kickoffError) toast.error(kickoffError, translate("panels.newWorkspace.chatStartFailed"));
 			return;

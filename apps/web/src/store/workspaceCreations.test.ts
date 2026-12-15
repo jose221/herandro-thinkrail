@@ -70,6 +70,25 @@ test("a finished active creation becomes the active workspace and queues its cha
 	expect(useAppStore.getState().creationChatToOpen).toBeNull();
 });
 
+test("a finished active ACP creation becomes the active workspace and queues its ACP chat", () => {
+	const store = useAppStore.getState();
+	store.applyWorkspaceCreation(creation());
+	store.selectCreation("c1");
+	store.applyWorkspaceCreationRemoved({
+		id: "c1",
+		projectId: "p1",
+		workspace,
+		acpSessionId: "acp-1",
+	});
+
+	const state = useAppStore.getState();
+	expect(state.workspaceCreations).toEqual({});
+	expect(state.activeCreationId).toBeNull();
+	expect(state.activeWorkspaceId).toBe("c1");
+	expect(state.consumeCreationChat()).toEqual({ workspaceId: "c1", acpSessionId: "acp-1" });
+	expect(useAppStore.getState().creationChatToOpen).toBeNull();
+});
+
 test("a creation finishing in the background neither steals focus nor opens a chat", () => {
 	const store = useAppStore.getState();
 	store.applyWorkspaceCreation(creation());

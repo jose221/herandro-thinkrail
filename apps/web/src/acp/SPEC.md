@@ -45,11 +45,14 @@ typed host transport.
   covered by ThinkRail's filesystem and terminal permission callbacks.
 - Settings lists options per ACP client only after explicit discovery; results remain local to ACP settings
   and never enter Pi provider/model state.
-- The shell injects a distinct ACP model picker into the Pi composer's right-hand action group. Opening it
-  discovers enabled clients' models one at a time and retains the results until the workspace, client
-  catalog, or connection generation changes; closing it stops undispatched discoveries. Choosing a value
-  creates a separate ACP session and applies that model before opening the chat. It never changes the active
-  Pi model. An already-open ACP chat is restored through `acp.session.get`, never Pi session methods.
+- The shell injects a distinct ACP model picker into the Pi composer's right-hand action group, and
+  `NewWorkspaceDialog` mounts `AcpWorkspacePicker` in project modes (`!chat`). Opening either discovers
+  enabled clients' models one at a time and retains the results until the workspace, project, client
+  catalog, or connection generation changes; closing it stops undispatched discoveries. In the composer,
+  choosing a value creates a separate ACP session and applies that model before opening the chat; in
+  `NewWorkspaceDialog`, choosing a value selects that ACP client/model for workspace creation (replacing the
+  Pi model/extra-params pickers until cleared) without changing the active Pi model. An already-open ACP
+  chat is restored through `acp.session.get`, never Pi session methods.
 - A reconnect rehydrates the host's ACP snapshot before applying live updates for the new generation.
   Events received during hydration are buffered with a bound, replayed onto the snapshot, and discarded
   when the request or connection generation becomes stale.

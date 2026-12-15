@@ -1773,13 +1773,16 @@ export class AcpSessionManager {
 		return { ok: true };
 	}
 
-	async listClientModels(workspaceId: string, clientId: string): Promise<AcpConfigOption[]> {
-		return this.runWorkspaceOperation(workspaceId, async () => {
+	async listClientModels(
+		workspaceId: string | undefined,
+		clientId: string,
+		fallbackCwd?: string,
+	): Promise<AcpConfigOption[]> {
+		const discover = async (cwd: string): Promise<AcpConfigOption[]> => {
 			const config = this.getConfiguredClient(clientId);
 			if (!config.enabled) {
 				throw new Error("Enable this ACP client in Settings before listing its models.");
 			}
-			const cwd = this.options.resolveWorkspaceCwd(workspaceId);
 			const timeoutMs = this.startTimeoutMs();
 			let connection: ConnectedAcp | undefined;
 			try {
@@ -1801,7 +1804,11 @@ export class AcpSessionManager {
 			} finally {
 				if (connection) await this.closeChild(connection);
 			}
-		});
+		};
+		if (workspaceId === undefined) return discover(fallbackCwd ?? process.cwd());
+		return this.runWorkspaceOperation(workspaceId, () =>
+			discover(this.options.resolveWorkspaceCwd(workspaceId)),
+		);
 	}
 
 	async create(workspaceId: string, clientId: string): Promise<AcpSessionSnapshot> {

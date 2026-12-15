@@ -95,10 +95,11 @@ browser.
   starts. Terminal input and output are addressed only to that client, capped, time-limited, and stopped on
   explicit cancellation or shutdown. Authentication errors never include adapter stderr or raw process
   errors.
-- `acp.client.models` serves explicit model discovery from Settings and the composer's ACP picker (which
-  requests enabled clients when opened). It creates a temporary ACP session in the selected workspace,
-  returns only bounded `category: model` options, and closes the child without persisting a session or
-  projecting the options into Pi's provider/model catalog. Executable launch errors are
-  distinguished from ACP handshake and protocol failures without returning raw OS error details.
+- `acp.client.models` serves explicit model discovery from Settings, the composer's ACP picker, and New
+  Workspace creation (which request enabled clients when opened). It creates a temporary ACP session in the
+  selected workspace (or project / host cwd when no workspace exists yet), returns only bounded
+  `category: model` options, and closes the child without persisting a session or projecting the options
+  into Pi's provider/model catalog. Executable launch errors are distinguished from ACP handshake and
+  protocol failures without returning raw OS error details.
 - When a disconnected client's replay-retention window expires, cancel its pending login and stop its
   ephemeral auth terminals.

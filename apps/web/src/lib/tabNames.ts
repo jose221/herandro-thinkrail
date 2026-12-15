@@ -3,6 +3,7 @@ import { localeOf, type Translator } from "@thinkrail/locales/react";
 import { fileName } from "./utils";
 
 const DEFAULT_TERMINAL_TITLE = /^Terminal (\d+)$/;
+const DEFAULT_HOST_TERMINAL_TITLE = /^Host shell (\d+)$/;
 
 export function chatName(t: Translator, name: string | null | undefined): string {
 	return name?.trim() || t("store.chatTab.defaultName");
@@ -63,9 +64,21 @@ export function defaultTerminalIndex(title: string): number | null {
 	return match ? Number(match[1]) : null;
 }
 
+export function defaultHostTerminalTitle(index: number): string {
+	return `Host shell ${index}`;
+}
+
+export function defaultHostTerminalIndex(title: string): number | null {
+	const match = DEFAULT_HOST_TERMINAL_TITLE.exec(title);
+	return match ? Number(match[1]) : null;
+}
+
 export function terminalName(t: Translator, title: string): string {
 	const index = defaultTerminalIndex(title);
-	return index === null ? title : t("store.terminal.defaultTitle", { index });
+	if (index !== null) return t("store.terminal.defaultTitle", { index });
+	const hostIndex = defaultHostTerminalIndex(title);
+	if (hostIndex !== null) return t("store.terminal.hostTitle", { index: hostIndex });
+	return title;
 }
 
 export function resourceTabName(

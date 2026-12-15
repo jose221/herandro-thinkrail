@@ -43,6 +43,7 @@ import {
 	type Project,
 	type PullRequestFilter,
 	type SessionCompletion,
+	type TerminalScope,
 	type TurnChangeSet,
 	type WireModel,
 	type Workspace,
@@ -655,6 +656,7 @@ export function saveRepeatHintMuted(muted: readonly PersistedMutedRepeat[]): voi
 export interface PersistedTerminalTab {
 	tabKey: string;
 	title: string;
+	scope?: TerminalScope;
 	recorded?: string;
 }
 

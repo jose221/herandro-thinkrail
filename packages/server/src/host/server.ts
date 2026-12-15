@@ -291,6 +291,7 @@ import {
 	releaseDisabledExtensionQueries,
 	requestErrorReport,
 	requestMethodDiagnostic,
+	setWorkspaceCreationAcp,
 	workspaceCreationHandoff,
 } from "./handlers";
 import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
@@ -1208,6 +1209,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			throw new Error("This folder belongs to a workspace ThinkRail is still creating");
 	});
 	setWorkspaceCreationHandoff(workspaceCreationHandoff);
+	setWorkspaceCreationAcp(acpSessions);
 	setWorktreeDirectoryResolver(() => getConfig().worktreeDirectory);
 	void replayPendingHandoffs().catch((err) => log.warn("replaying workspace handoffs failed", err));
 	setWorkspaceCreationPublisher((event) => {
@@ -1762,6 +1764,7 @@ function restoreSeamDefaults(): void {
 	setWorkspacePublisher(null);
 	setWorkspaceCreationPublisher(null);
 	setWorkspaceCreationHandoff(null);
+	setWorkspaceCreationAcp(null);
 	setWorktreeDirectoryResolver(null);
 	setProjectPathGuard(null);
 	setPiPackagesPublisher(null);

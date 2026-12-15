@@ -48,6 +48,7 @@ import { Textarea } from "@thinkrail/ui/textarea";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { AcpWorkspacePicker, createAcpChatInTab, type SelectedAcpModel } from "@/acp";
 import { type DefaultPairOption, ModelEffortPicker } from "@/chat/ModelEffortPicker";
 import { ModelExtraParamsPicker } from "@/chat/ModelExtraParamsPicker";
 import { PullRequestCompletionMenu } from "@/chat/PullRequestCompletionMenu";
@@ -95,6 +96,7 @@ import {
 	useTemplateCommandPicker,
 } from "@/prompt";
 import {
+	isDefaultWorkspace,
 	selectCatalogModel,
 	selectChatsContainer,
 	selectPickerModels,
@@ -163,6 +165,7 @@ export function NewWorkspaceDialog({
 	const chatsContainer = useAppStore(selectChatsContainer);
 	const canChat = useAppStore(canStartProjectlessChat);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const acpClients = useAppStore((s) => s.acpClients);
 
 	const initialTarget: WorkspaceTarget = projectId === null ? "chat" : "worktree";
 	const [selectedProjectId, setSelectedProjectId] = useState(
@@ -171,6 +174,11 @@ export function NewWorkspaceDialog({
 	const [target, setTarget] = useState<WorkspaceTarget>(initialTarget);
 	const chat = target === "chat";
 	const scopeProjectId = chat && chatsContainer ? chatsContainer.id : selectedProjectId;
+	const projectWorkspaces = useAppStore((s) => s.workspaces[selectedProjectId]);
+	const discoveryWorkspaceId = useMemo(() => {
+		const list = projectWorkspaces ?? [];
+		return (list.find(isDefaultWorkspace) ?? list[0])?.id;
+	}, [projectWorkspaces]);
 	const [baseRef, setBaseRef] = useState<string>("");
 	const [prompt, setPrompt] = useState("");
 	const [skillCommands, setSkillCommands] = useState<SlashCommandInfo[]>([]);
@@ -181,6 +189,7 @@ export function NewWorkspaceDialog({
 	const [extraParams, setExtraParams] = useState<ModelExtraParamValues>({});
 	const [hostDefault, setHostDefault] = useState<ModelDefault | null>(null);
 	const [explicitPair, setExplicitPair] = useState(false);
+	const [selectedAcp, setSelectedAcp] = useState<SelectedAcpModel | null>(null);
 	const pendingDefault = useRef<(() => void) | null>(null);
 	const pickExplicitly = useCallback(() => {
 		pendingDefault.current?.();
@@ -354,6 +363,29 @@ export function NewWorkspaceDialog({
 		);
 		hostDefaultAsked.current = false;
 		setExplicitPair(false);
+		const retryAcp = retryDraft?.kickoff?.acp;
+		if (retryAcp && initialTarget !== "chat") {
+			const client = opened.acpClients.find((c) => c.id === retryAcp.clientId && c.enabled);
+			if (client) {
+				setSelectedAcp({
+					clientId: retryAcp.clientId,
+					clientName: client.name,
+					...(retryAcp.model
+						? {
+								model: {
+									configId: retryAcp.model.configId,
+									value: retryAcp.model.value,
+									label: retryAcp.model.value,
+								},
+							}
+						: {}),
+				});
+			} else {
+				setSelectedAcp(null);
+			}
+		} else {
+			setSelectedAcp(null);
+		}
 	}, [
 		open,
 		projectId,
@@ -396,7 +428,11 @@ export function NewWorkspaceDialog({
 
 	const chooseTarget = (next: WorkspaceTarget) => {
 		setTarget(next);
-		if (next === "chat" || repoProjects.some((p) => p.id === selectedProjectId)) return;
+		if (next === "chat") {
+			setSelectedAcp(null);
+			return;
+		}
+		if (repoProjects.some((p) => p.id === selectedProjectId)) return;
 		const first = repoProjects[0];
 		if (first) setSelectedProjectId(first.id);
 	};
@@ -514,6 +550,18 @@ export function NewWorkspaceDialog({
 	}, [open, applyHostDefault, retryDraft]);
 
 	useEffect(() => {
+		if (!open || !selectedAcp) return;
+		const client = acpClients.find((c) => c.id === selectedAcp.clientId && c.enabled);
+		if (!client) {
+			setSelectedAcp(null);
+			return;
+		}
+		if (client.name !== selectedAcp.clientName) {
+			setSelectedAcp({ ...selectedAcp, clientName: client.name });
+		}
+	}, [open, acpClients, selectedAcp]);
+
+	useEffect(() => {
 		if (!open || !model) return;
 		const next = reconcileModel(allModels, model, catalogFresh);
 		if (next === null) return;
@@ -525,6 +573,18 @@ export function NewWorkspaceDialog({
 		hostDefaultAsked.current = true;
 		return applyHostDefault();
 	}, [open, allModels, model, catalogFresh, applyHostDefault]);
+
+	useEffect(() => {
+		if (!open || !selectedAcp) return;
+		const client = acpClients.find((c) => c.id === selectedAcp.clientId && c.enabled);
+		if (!client) {
+			setSelectedAcp(null);
+			return;
+		}
+		if (client.name !== selectedAcp.clientName) {
+			setSelectedAcp({ ...selectedAcp, clientName: client.name });
+		}
+	}, [open, acpClients, selectedAcp]);
 
 	useEffect(() => {
 		if (!open || !model) return;
@@ -579,6 +639,20 @@ export function NewWorkspaceDialog({
 		const text = withAttachedFiles(finalizeTemplateSlotSession(prompt, slotSession).trim(), paths);
 		const attachments = attachedImages.images.map(({ name, content }) => ({ name, content }));
 		const activeExtraParams = Object.keys(extraParams).length > 0 ? extraParams : undefined;
+		const acpKickoff =
+			selectedAcp && !chat
+				? {
+						clientId: selectedAcp.clientId,
+						...(selectedAcp.model
+							? {
+									model: {
+										configId: selectedAcp.model.configId,
+										value: selectedAcp.model.value,
+									},
+								}
+							: {}),
+					}
+				: undefined;
 		if (target === "chat") {
 			const started = await startProjectlessChat({
 				text,
@@ -602,8 +676,12 @@ export function NewWorkspaceDialog({
 			const kickoff = {
 				text,
 				...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
-				...(model && explicitPair ? { model, thinkingLevel } : {}),
-				...(activeExtraParams ? { extraParams: activeExtraParams } : {}),
+				...(acpKickoff
+					? { acp: acpKickoff }
+					: {
+							...(model && explicitPair ? { model, thinkingLevel } : {}),
+							...(activeExtraParams ? { extraParams: activeExtraParams } : {}),
+						}),
 			};
 			const started = async () =>
 				getTransport().request("workspace.startCreate", {
@@ -649,6 +727,26 @@ export function NewWorkspaceDialog({
 
 		store.beginChatStart(workspace.id);
 		const startChat = async () => {
+			if (acpKickoff) {
+				const opened = await createAcpChatInTab(
+					workspace.id,
+					acpKickoff.clientId,
+					undefined,
+					acpKickoff.model,
+					text || attachments.length > 0
+						? {
+								text,
+								...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
+								onPromptError: (err) =>
+									toast.error(errorText(err), t("panels.newWorkspace.chatStartFailed")),
+							}
+						: undefined,
+				);
+				if (!opened) {
+					toast.error(t("acp.chat.new.openFailed"), t("panels.newWorkspace.chatStartFailed"));
+				}
+				return;
+			}
 			const { result: session, syncedTick } = await createSessionWithSkillBaseline({
 				workspaceId: workspace.id,
 				...(model && explicitPair ? { model, thinkingLevel } : {}),
@@ -1042,33 +1140,47 @@ export function NewWorkspaceDialog({
 							onFiles={attachedImages.addFiles}
 							onPicked={() => promptRef.current?.focus()}
 						/>
-						<ModelEffortPicker
-							models={models}
-							current={model}
-							level={thinkingLevel}
-							refreshing={modelsRefreshing}
-							onRefresh={onRefreshModels}
-							onSelect={({ model: next, level }) => {
-								pickExplicitly();
-								setModel(next);
-								setExtraParams({});
-								if (level) setThinkingLevel(level);
-							}}
-							onSelectLevel={(level) => {
-								pickExplicitly();
-								setThinkingLevel(level);
-							}}
-							preferences={modelPreferences}
-							defaultOption={defaultOption}
-							container={dialogEl}
-							className="max-w-full"
-						/>
-						<ModelExtraParamsPicker
-							params={model?.extraParams ?? []}
-							values={extraParams}
-							onChange={setExtraParams}
-							container={dialogEl}
-						/>
+						{!chat ? (
+							<AcpWorkspacePicker
+								projectId={selectedProjectId}
+								{...(discoveryWorkspaceId ? { workspaceId: discoveryWorkspaceId } : {})}
+								selected={selectedAcp}
+								disabled={creating}
+								container={dialogEl}
+								onSelect={setSelectedAcp}
+							/>
+						) : null}
+						{selectedAcp ? null : (
+							<>
+								<ModelEffortPicker
+									models={models}
+									current={model}
+									level={thinkingLevel}
+									refreshing={modelsRefreshing}
+									onRefresh={onRefreshModels}
+									onSelect={({ model: next, level }) => {
+										pickExplicitly();
+										setModel(next);
+										setExtraParams({});
+										if (level) setThinkingLevel(level);
+									}}
+									onSelectLevel={(level) => {
+										pickExplicitly();
+										setThinkingLevel(level);
+									}}
+									preferences={modelPreferences}
+									defaultOption={defaultOption}
+									container={dialogEl}
+									className="max-w-full"
+								/>
+								<ModelExtraParamsPicker
+									params={model?.extraParams ?? []}
+									values={extraParams}
+									onChange={setExtraParams}
+									container={dialogEl}
+								/>
+							</>
+						)}
 					</div>
 					<Button
 						variant="primary"

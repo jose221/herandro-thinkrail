@@ -405,6 +405,13 @@ function useTerminalReservation(workspaceId: string): void {
 		),
 	);
 
+	const pendingTabScope = useAppStore((state) =>
+		pendingIntent
+			? state.terminalsByWorkspace[workspaceId]?.find((tab) => tab.tabKey === pendingIntent.tabKey)
+					?.scope
+			: undefined,
+	);
+
 	useEffect(() => {
 		if (!pendingIntent || status !== "connected" || connectionGeneration === 0) return;
 		let current = true;
@@ -413,6 +420,7 @@ function useTerminalReservation(workspaceId: string): void {
 				workspaceId,
 				tabKey: pendingIntent.tabKey,
 				title: pendingIntent.title,
+				...(pendingTabScope === "host" ? { scope: "host" } : {}),
 			})
 			.then(() => {
 				const state = useAppStore.getState();
@@ -444,7 +452,7 @@ function useTerminalReservation(workspaceId: string): void {
 		return () => {
 			current = false;
 		};
-	}, [connectionGeneration, pendingIntent, status, workspaceId]);
+	}, [connectionGeneration, pendingIntent, pendingTabScope, status, workspaceId]);
 }
 
 function workbenchChromeShortcuts(keybindings: ResolvedKeybindings): WorkbenchChromeShortcuts {
@@ -860,10 +868,19 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						{terminal ? (
 							<TerminalWorkbenchBody
 								tab={terminal}
-								onAdd={() =>
+								onAdd={(scope) =>
 									useAppStore
 										.getState()
-										.addTerminal(workspaceId, undefined, location?.groupId, location?.area)
+										.addTerminal(
+											workspaceId,
+											undefined,
+											location?.groupId,
+											location?.area,
+											true,
+											undefined,
+											false,
+											scope,
+										)
 								}
 							/>
 						) : (
@@ -1372,6 +1389,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 							true,
 							undefined,
 							options?.newPaneBelow === true,
+							options?.scope,
 						)
 				}
 				onGestureCanceled={() => toast.info(t("shell.workbench.gestureCanceled"))}

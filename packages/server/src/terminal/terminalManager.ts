@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import type {
 	TerminalDataPush,
 	TerminalDetachedPush,
 	TerminalExitPush,
+	TerminalScope,
 	TerminalTabInfo,
 } from "@thinkrail/contracts";
 import { TERMINAL_REPLAY_KB, WS_CHANNELS } from "@thinkrail/contracts";
@@ -46,6 +49,7 @@ interface TerminalEntry {
 interface TabRecord {
 	tabKey: string;
 	title: string;
+	scope?: TerminalScope;
 }
 
 const OUTPUT_BATCH = {
@@ -143,6 +147,17 @@ function assertTerminalTitle(title: string): void {
 	if (!isValidTerminalTitle(title)) throw new Error("Invalid terminal title");
 }
 
+function assertTerminalScope(scope: unknown): asserts scope is TerminalScope | undefined {
+	if (scope !== undefined && scope !== "workspace" && scope !== "host") {
+		throw new Error("Invalid terminal scope");
+	}
+}
+
+function hostTerminalCwd(): string {
+	const home = homedir();
+	return home && existsSync(home) ? home : process.cwd();
+}
+
 const TERMINAL_GRID_DIMENSION = { min: 1, max: 32_767 } as const;
 
 function assertTerminalGridDimension(value: unknown): void {
@@ -172,12 +187,14 @@ function spawnForTab(
 	workspaceId: string,
 	tabKey: string,
 	clientKey: string,
-	size: { cols?: number; rows?: number },
+	size: { cols?: number; rows?: number; scope?: TerminalScope },
 	revived: string | undefined,
 ): { id: string; entry: TerminalEntry } {
 	const ws = loadWorkspaces().find((w) => w.id === workspaceId);
 	if (!ws) throw new Error(`Unknown workspace: ${workspaceId}`);
 
+	const tabScope = size.scope ?? tabsFor(workspaceId).find((tab) => tab.tabKey === tabKey)?.scope;
+	const cwd = tabScope === "host" ? hostTerminalCwd() : ws.worktreePath;
 	const preference = loadConfig().terminalWindowsShell;
 	const shell = terminalShell(process.platform, process.env, preference);
 	const grid = {
@@ -188,7 +205,7 @@ function spawnForTab(
 	try {
 		pty = spawn(shell, terminalShellArgs(process.platform), {
 			name: "xterm-256color",
-			cwd: ws.worktreePath,
+			cwd,
 			...grid,
 			env: terminalPtyEnv(process.platform, process.env),
 		});
@@ -265,14 +282,22 @@ export function reserveTerminal(
 	workspaceId: string,
 	tabKey: string,
 	title: string,
+	scope?: TerminalScope,
 ): TerminalTabInfo {
 	assertTerminalTabKey(tabKey);
 	assertTerminalTitle(title);
+	assertTerminalScope(scope);
 	const tabs = tabsFor(workspaceId);
 	const existing = tabs.find((tab) => tab.tabKey === tabKey);
-	if (existing) return { tabKey: existing.tabKey, title: existing.title };
+	if (existing) {
+		return {
+			tabKey: existing.tabKey,
+			title: existing.title,
+			...(existing.scope ? { scope: existing.scope } : {}),
+		};
+	}
 	assertTerminalCatalogCapacity(tabs);
-	const tab = { tabKey, title };
+	const tab: TabRecord = { tabKey, title, ...(scope === "host" ? { scope } : {}) };
 	tabs.push(tab);
 	try {
 		persistTerminalSessions();
@@ -302,17 +327,22 @@ function prepareAttachment(
 	workspaceId: string,
 	tabKey: string,
 	clientKey: string,
-	options: { title?: string; cols?: number; rows?: number },
+	options: { title?: string; scope?: TerminalScope; cols?: number; rows?: number },
 ): Attachment {
 	assertTerminalTabKey(tabKey);
 	if (options.title !== undefined) assertTerminalTitle(options.title);
+	assertTerminalScope(options.scope);
 	if (options.cols !== undefined) assertTerminalGridDimension(options.cols);
 	if (options.rows !== undefined) assertTerminalGridDimension(options.rows);
 	const tabs = tabsFor(workspaceId);
 	const isNewTab = !tabs.some((tab) => tab.tabKey === tabKey);
 	if (isNewTab) {
 		assertTerminalCatalogCapacity(tabs);
-		tabs.push({ tabKey, title: options.title ?? `Terminal ${tabs.length + 1}` });
+		tabs.push({
+			tabKey,
+			title: options.title ?? `Terminal ${tabs.length + 1}`,
+			...(options.scope === "host" ? { scope: "host" } : {}),
+		});
 	}
 	const index = tabIndex(workspaceId, tabKey);
 	const existingId = ptyByTab.get(index);
@@ -362,7 +392,7 @@ export function attachTerminal(
 	workspaceId: string,
 	tabKey: string,
 	clientKey: string,
-	options: { title?: string; cols?: number; rows?: number } = {},
+	options: { title?: string; scope?: TerminalScope; cols?: number; rows?: number } = {},
 ): AttachResult {
 	const attachment = prepareAttachment(workspaceId, tabKey, clientKey, options);
 	if (attachment.existing) return attachment.existing;
@@ -375,6 +405,18 @@ export function attachTerminal(
 
 export function terminalUsesSandbox(workspaceId: string): boolean {
 	return Boolean(terminalSpawnResolver?.(workspaceId));
+}
+
+export function terminalAttachUsesSandbox(
+	workspaceId: string,
+	tabKey: string,
+	requestedScope?: TerminalScope,
+): boolean {
+	assertTerminalScope(requestedScope);
+	const existing = tabsFor(workspaceId).find((tab) => tab.tabKey === tabKey);
+	const effectiveScope = existing?.scope ?? requestedScope ?? "workspace";
+	if (effectiveScope === "host") return false;
+	return terminalUsesSandbox(workspaceId);
 }
 
 export async function attachTerminalInSandbox(
@@ -409,7 +451,11 @@ export function terminalCwds(
 }
 
 export function listTerminals(workspaceId: string): TerminalTabInfo[] {
-	return tabsFor(workspaceId).map(({ tabKey, title }) => ({ tabKey, title }));
+	return tabsFor(workspaceId).map(({ tabKey, title, scope }) => ({
+		tabKey,
+		title,
+		...(scope ? { scope } : {}),
+	}));
 }
 
 function attachedEntry(id: string, caller: string): TerminalEntry | undefined {
@@ -513,12 +559,17 @@ export function persistTerminalSessions(): void {
 	const sessions: PersistedTerminalSessions = {};
 	for (const [workspaceId, tabs] of tabsByWorkspace) {
 		if (tabs.length === 0) continue;
-		sessions[workspaceId] = tabs.map(({ tabKey, title }) => {
+		sessions[workspaceId] = tabs.map(({ tabKey, title, scope }) => {
 			const index = tabIndex(workspaceId, tabKey);
 			const id = ptyByTab.get(index);
 			const entry = id === undefined ? undefined : terminals.get(id);
 			const recorded = entry ? entry.recorder.snapshot() : pendingReplay.get(index);
-			return { tabKey, title, ...(recorded ? { recorded } : {}) };
+			return {
+				tabKey,
+				title,
+				...(scope ? { scope } : {}),
+				...(recorded ? { recorded } : {}),
+			};
 		});
 	}
 	saveTerminalSessions(sessions);
@@ -531,7 +582,8 @@ export function reviveTerminalSessions(): void {
 		for (const tab of tabs.slice(0, MAX_TERMINAL_TABS_PER_WORKSPACE)) {
 			if (!isValidTerminalTabKey(tab?.tabKey)) continue;
 			const title = isValidTerminalTitle(tab.title) ? tab.title : "Terminal";
-			restored.push({ tabKey: tab.tabKey, title });
+			const scope = tab.scope === "host" ? ("host" as const) : undefined;
+			restored.push({ tabKey: tab.tabKey, title, ...(scope ? { scope } : {}) });
 			if (typeof tab.recorded === "string" && tab.recorded !== "") {
 				pendingReplay.set(tabIndex(workspaceId, tab.tabKey), tab.recorded);
 			}

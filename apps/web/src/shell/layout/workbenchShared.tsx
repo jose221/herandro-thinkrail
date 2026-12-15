@@ -1,4 +1,5 @@
 import { type CollisionDetection, pointerWithin, useDroppable } from "@dnd-kit/core";
+import type { TerminalScope } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import { defaultFocusTarget } from "@thinkrail/ui/focus";
 import {
@@ -96,7 +97,7 @@ export interface WorkbenchProps {
 	onNewTerminal: (
 		groupId: string,
 		area: "center" | LayoutAuxiliaryRegion,
-		options?: { newPaneBelow?: boolean },
+		options?: { newPaneBelow?: boolean; scope?: TerminalScope },
 	) => void;
 	onGestureCanceled?: () => void;
 	chromeShortcuts?: WorkbenchChromeShortcuts;

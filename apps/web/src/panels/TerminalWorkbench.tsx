@@ -1,8 +1,18 @@
-import { RiAddLine as Plus } from "@remixicon/react";
-import type { TerminalTabsPush } from "@thinkrail/contracts";
+import {
+	RiTerminalWindowLine as HostShell,
+	RiAddLine as Plus,
+	RiTerminalBoxLine as SquareTerminal,
+} from "@remixicon/react";
+import type { TerminalScope, TerminalTabsPush } from "@thinkrail/contracts";
 import { WS_CHANNELS } from "@thinkrail/contracts";
 import { i18n, useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@thinkrail/ui/dropdown-menu";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { terminalName } from "../lib";
 import type { TerminalTab } from "../store";
@@ -61,23 +71,47 @@ export function useTerminalCatalog(workspaceId: string | null): boolean {
 	return readyFor === workspaceId;
 }
 
-export function TerminalWorkbenchBody({ tab, onAdd }: { tab: TerminalTab; onAdd: () => void }) {
+export function TerminalWorkbenchBody({
+	tab,
+	onAdd,
+}: {
+	tab: TerminalTab;
+	onAdd: (scope?: TerminalScope) => void;
+}) {
 	const t = useT();
 	return (
 		<div data-testid="terminal-panel" className="relative h-full min-h-0 bg-container-terminal-bg">
-			<IconButton
-				variant="outline"
-				size="s"
-				icon={Plus}
-				label={t("panels.terminalWorkbench.newTerminal")}
-				data-testid="terminal-add"
-				onClick={onAdd}
-				className="absolute top-4 right-4 z-10"
-			/>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<IconButton
+						variant="outline"
+						size="s"
+						icon={Plus}
+						label={t("panels.terminalWorkbench.newTerminal")}
+						wrapTrigger
+						data-testid="terminal-add"
+						className="absolute top-4 right-4 z-10"
+					/>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuItem
+						data-testid="terminal-add-workspace"
+						onSelect={() => onAdd("workspace")}
+					>
+						<SquareTerminal />
+						{t("panels.terminalWorkbench.workspaceTerminal")}
+					</DropdownMenuItem>
+					<DropdownMenuItem data-testid="terminal-add-host" onSelect={() => onAdd("host")}>
+						<HostShell />
+						{t("panels.terminalWorkbench.hostTerminal")}
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 			<Suspense fallback={null}>
 				<TerminalInstance
 					tabKey={tab.tabKey}
 					workspaceId={tab.workspaceId}
+					{...(tab.scope ? { scope: tab.scope } : {})}
 					{...(tab.initialCommand ? { initialCommand: tab.initialCommand } : {})}
 				/>
 			</Suspense>

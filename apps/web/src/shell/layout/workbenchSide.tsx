@@ -219,6 +219,10 @@ export function SideGroupMenu({
 		side === "bottom"
 			? t("workbench.group.newTerminalPaneRight")
 			: t("workbench.group.newTerminalPaneBelow");
+	const newHostTerminalPaneLabel =
+		side === "bottom"
+			? t("workbench.group.newHostTerminalPaneRight")
+			: t("workbench.group.newHostTerminalPaneBelow");
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
@@ -246,6 +250,26 @@ export function SideGroupMenu({
 									reason: t("workbench.tab.limitedTo", { limit }),
 								})
 						: t("workbench.group.newTerminal")}
+				</DropdownMenuItem>
+				<DropdownMenuItem
+					data-testid="side-new-host-terminal"
+					disabled={!paneBelowAvailable}
+					onSelect={() =>
+						onNewTerminal(
+							group.id,
+							side,
+							toolPane ? { newPaneBelow: true, scope: "host" } : { scope: "host" },
+						)
+					}
+				>
+					{toolPane
+						? paneBelowAvailable
+							? newHostTerminalPaneLabel
+							: t("workbench.menu.unavailable", {
+									label: newHostTerminalPaneLabel,
+									reason: t("workbench.tab.limitedTo", { limit }),
+								})
+						: t("workbench.group.newHostTerminal")}
 				</DropdownMenuItem>
 				{missing.length > 0 ? <DropdownMenuSeparator /> : null}
 				{missing.map((tool) => (

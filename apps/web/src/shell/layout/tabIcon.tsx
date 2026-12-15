@@ -50,6 +50,7 @@ import {
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import type { ReactNode } from "react";
 import { CustomIcon } from "../../components/CustomIcon";
+import { defaultHostTerminalIndex } from "../../lib";
 import type { LayoutTab } from "./types";
 
 export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"): ReactNode {
@@ -78,6 +79,13 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 				return active ? <RiPlugFill className={cls} /> : <RiPlugLine className={cls} />;
 			return active ? <RiTerminalBoxFill className={cls} /> : <RiTerminalBoxLine className={cls} />;
 		case "terminal":
+			if (defaultHostTerminalIndex(tab.name) !== null) {
+				return active ? (
+					<RiTerminalWindowFill className={cls} />
+				) : (
+					<RiTerminalWindowLine className={cls} />
+				);
+			}
 			return active ? <RiTerminalBoxFill className={cls} /> : <RiTerminalBoxLine className={cls} />;
 		case "tool":
 			switch (tab.tool) {

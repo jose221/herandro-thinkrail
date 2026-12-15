@@ -44,6 +44,7 @@ import type {
 	SpecGraphNode,
 	SpeechStatus,
 	SystemThemePair,
+	TerminalScope,
 	TerminalTabInfo,
 	TerminalWindowsShell,
 	ThemeId,
@@ -108,6 +109,8 @@ import type {
 } from "../chat/types";
 import {
 	ancestorPaths,
+	defaultHostTerminalIndex,
+	defaultHostTerminalTitle,
 	defaultTerminalIndex,
 	defaultTerminalTitle,
 	isPreviewCompatibleTabKind,
@@ -625,6 +628,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 export interface CreationChatHandoff {
 	workspaceId: string;
 	sessionId?: string;
+	acpSessionId?: string;
 	kickoffError?: string;
 	sentPrompt?: { text: string; attachments: ChatAttachment[] };
 }
@@ -651,6 +655,7 @@ export interface TerminalTab {
 	tabKey: string;
 	workspaceId: string;
 	title: string;
+	scope?: TerminalScope;
 	initialCommand?: string;
 	reservationPending?: true;
 }
@@ -1695,6 +1700,7 @@ interface AppState {
 		reveal?: boolean,
 		requestedTabKey?: string,
 		newPaneBelow?: boolean,
+		scope?: TerminalScope,
 	) => void;
 	setWorkspaceTerminals: (workspaceId: string, tabs: TerminalTabInfo[]) => void;
 	confirmTerminalReservation: (workspaceId: string, tabKey: string) => void;
@@ -2879,7 +2885,11 @@ function foldLoginFrame(state: LoginState, frame: LoginFrame): LoginState {
 	}
 }
 
-function nextTerminalTitle(list: TerminalTab[]): string {
+function nextTerminalTitle(list: TerminalTab[], scope?: TerminalScope): string {
+	if (scope === "host") {
+		const used = list.flatMap((tab) => defaultHostTerminalIndex(tab.title) ?? []);
+		return defaultHostTerminalTitle(Math.max(0, ...used) + 1);
+	}
 	const used = list.flatMap((tab) => defaultTerminalIndex(tab.title) ?? []);
 	return defaultTerminalTitle(Math.max(0, ...used) + 1);
 }
@@ -4376,6 +4386,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		reveal = true,
 		requestedTabKey,
 		newPaneBelow = false,
+		scope,
 	) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspaceId]) return {};
@@ -4389,7 +4400,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 			const tab: TerminalTab = {
 				tabKey,
 				workspaceId,
-				title: nextTerminalTitle(list),
+				title: nextTerminalTitle(list, scope),
+				...(scope === "host" ? { scope } : {}),
 				reservationPending: true,
 				...(initialCommand ? { initialCommand } : {}),
 			};
@@ -4427,6 +4439,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 						tabKey: tab.tabKey,
 						workspaceId,
 						title: tab.title,
+						...(tab.scope === "host" ? { scope: "host" as const } : {}),
 						...(existing?.initialCommand ? { initialCommand: existing.initialCommand } : {}),
 					};
 				}),
@@ -4589,11 +4602,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 			return;
 		}
 		get().activateWorkspace(removed.workspace);
-		if (removed.sessionId || removed.kickoffError)
+		if (removed.sessionId || removed.acpSessionId || removed.kickoffError)
 			set({
 				creationChatToOpen: {
 					workspaceId: removed.workspace.id,
 					...(removed.sessionId ? { sessionId: removed.sessionId } : {}),
+					...(removed.acpSessionId ? { acpSessionId: removed.acpSessionId } : {}),
 					...(removed.kickoffError ? { kickoffError: removed.kickoffError } : {}),
 					...(sentPrompt ? { sentPrompt } : {}),
 				},

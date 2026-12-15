@@ -13,6 +13,7 @@ import {
 	pseudoBackgroundColor,
 	revealFirstProjectWorkspaces,
 	revealWorkbenchTool,
+	visibleTerminal,
 	waitTerminalReady,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
@@ -1445,4 +1446,56 @@ test("the hidden bottom drop zone wins overlapping terminal targets and reveals 
 	await expect(page.getByTestId("bottom-panel")).toBeVisible();
 	await expect(page.getByTestId("bottom-group").getByTestId("terminal-tab")).toHaveCount(1);
 	await expect(page.getByTestId("center-group").getByTestId("terminal-tab")).toHaveCount(0);
+});
+
+test("terminal + menu opens workspace terminal or host shell outside the workspace/sandbox", async ({
+	page,
+}) => {
+	const terminalRequests: Array<{ method: string; params: Record<string, unknown> }> = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			try {
+				const frame = JSON.parse(String(message)) as {
+					method?: string;
+					params?: Record<string, unknown>;
+				};
+				if (frame.method === "terminal.reserve" || frame.method === "terminal.attach") {
+					terminalRequests.push({ method: frame.method, params: frame.params ?? {} });
+				}
+			} catch {}
+			server.send(message);
+		});
+		server.onMessage((message) => browser.send(message));
+	});
+
+	await openDefaultWorkbench(page);
+	await waitTerminalReady(page);
+
+	await page.getByTestId("terminal-add").click();
+	await expect(page.getByTestId("terminal-add-workspace")).toHaveText("Terminal");
+	await expect(page.getByTestId("terminal-add-host")).toHaveText("Host shell");
+	await page.getByTestId("terminal-add-host").click();
+
+	const tabs = page.getByTestId("bottom-group").getByTestId("terminal-tab");
+	await expect(tabs).toHaveCount(2);
+	await expect(tabs.nth(1)).toContainText("Host shell 1");
+	await waitTerminalReady(page);
+	await expect(visibleTerminal(page)).toHaveAttribute("data-scope", "host");
+
+	expect(
+		terminalRequests.some(
+			(req) => req.method === "terminal.reserve" && req.params.scope === "host",
+		),
+	).toBe(true);
+	expect(
+		terminalRequests.some((req) => req.method === "terminal.attach" && req.params.scope === "host"),
+	).toBe(true);
+
+	await page.getByTestId("bottom-group").getByTestId("side-group-menu").click();
+	await expect(page.getByTestId("side-new-terminal")).toHaveText("New terminal");
+	await expect(page.getByTestId("side-new-host-terminal")).toHaveText("New host shell");
+	await page.getByTestId("side-new-host-terminal").click();
+	await expect(tabs).toHaveCount(3);
+	await expect(tabs.nth(2)).toContainText("Host shell 2");
 });

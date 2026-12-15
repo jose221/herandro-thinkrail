@@ -227,9 +227,12 @@ export interface TerminalDetachedPush {
 
 export const INITIAL_TERMINAL_TAB_KEY = "thinkrail-initial";
 
+export type TerminalScope = "workspace" | "host";
+
 export interface TerminalTabInfo {
 	tabKey: string;
 	title: string;
+	scope?: TerminalScope;
 }
 
 export interface TerminalTabsPush {
@@ -534,12 +537,21 @@ export interface WorkspaceRemoved {
 export type WorkspaceCreationState = "running" | "interrupted" | "failed";
 export type WorkspaceCreationPhase = "preparing" | "checking-out";
 
+export interface WorkspaceAcpKickoff {
+	clientId: string;
+	model?: {
+		configId: string;
+		value: string;
+	};
+}
+
 export interface WorkspaceKickoff {
 	text: string;
 	images?: ImageContent[];
 	model?: WireModel;
 	thinkingLevel?: ThinkingLevel;
 	extraParams?: ModelExtraParamValues;
+	acp?: WorkspaceAcpKickoff;
 }
 
 export interface WorkspaceCreation {
@@ -561,6 +573,7 @@ export interface WorkspaceCreationRemoved {
 	projectId: string;
 	workspace?: Workspace;
 	sessionId?: string;
+	acpSessionId?: string;
 	kickoffError?: string;
 }
 
@@ -1779,11 +1792,18 @@ export interface WsMethodMap {
 		result: { receipt: ChangeReceipt };
 	};
 	"terminal.reserve": {
-		params: { workspaceId: string; tabKey: string; title: string };
+		params: { workspaceId: string; tabKey: string; title: string; scope?: TerminalScope };
 		result: { tab: TerminalTabInfo };
 	};
 	"terminal.attach": {
-		params: { workspaceId: string; tabKey: string; title?: string; cols?: number; rows?: number };
+		params: {
+			workspaceId: string;
+			tabKey: string;
+			title?: string;
+			scope?: TerminalScope;
+			cols?: number;
+			rows?: number;
+		};
 		result: { id: string; created: boolean; replay?: string };
 	};
 	"terminal.list": {
@@ -2220,7 +2240,7 @@ export interface WsMethodMap {
 	"mcp.readLog": { params: { workspaceId?: string; name: string }; result: McpServerLog };
 	"acp.client.check": { params: { clientId: string }; result: AcpClientCheckResult };
 	"acp.client.models": {
-		params: { workspaceId: string; clientId: string };
+		params: { workspaceId?: string; projectId?: string; clientId: string };
 		result: AcpConfigOption[];
 	};
 	"acp.client.authenticate": {

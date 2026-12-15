@@ -24,7 +24,7 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   `resizeTerminal`, `closeTerminalTab`, `resumeClientTerminals`, `closeWorkspaceTerminals`,
   `persistTerminalSessions`, `reviveTerminalSessions`, `closeAllTerminals`, `clearTerminalClient`,
   `resetTerminalState` (test seam), `setTerminalPublisher`, `setTerminalTabsPublisher`,
-  `setTerminalSpawnResolver`, `terminalUsesSandbox`, `attachTerminalInSandbox`; an accepted
+  `setTerminalSpawnResolver`, `terminalUsesSandbox`, `terminalAttachUsesSandbox`, `attachTerminalInSandbox`; an accepted
   `writeTerminal` returns its owning workspace id (a displaced
   caller returns `null`), so the host can attribute accepted input to a workspace, and its optional
   `admit(workspaceId)` runs before the PTY sees a byte, so the host can refuse the write by throwing (the
@@ -116,7 +116,9 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   rather than replaced by a guess.
 - **A sandboxed terminal is a local PTY around `docker exec -it`.** The host seam
   `setTerminalSpawnResolver(workspaceId)` returns an async spawner for a sandboxed workspace, or null for a
-  local shell; the host supplies it from the sandbox manager. The spawner starts the environment lazily,
+  local shell; the host supplies it from the sandbox manager. Tabs with `scope: "host"` bypass the sandbox
+  resolver (`terminalAttachUsesSandbox` returns `false`) and spawn directly on the host in the user's home
+  directory (`homedir()`), leaving workspace/sandbox terminals untouched. The spawner starts the environment lazily,
   then runs `docker exec -it --workdir <worktree> --user 1000:1000 <container> bash -l`; the local PTY
   carries input/output and resize, and Docker's TTY forwards the size to the container. `terminalCwds`
   and busy-close still inspect the local docker CLI process, so container-child attribution is weaker

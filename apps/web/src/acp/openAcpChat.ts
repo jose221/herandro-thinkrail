@@ -1,4 +1,4 @@
-import type { AcpSessionSnapshot } from "@thinkrail/contracts";
+import type { AcpSessionSnapshot, ImageContent } from "@thinkrail/contracts";
 import { ACP_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	acpChatTabId,
@@ -81,6 +81,11 @@ export async function createAcpChatInTab(
 	clientId: string,
 	targetGroupId?: string,
 	initialModel?: { configId: string; value: string },
+	initialPrompt?: {
+		text: string;
+		images?: ImageContent[];
+		onPromptError?: (error: unknown) => void;
+	},
 ): Promise<boolean> {
 	if (!canOpenAcpChat()) return false;
 	const state = useAppStore.getState();
@@ -127,8 +132,21 @@ export async function createAcpChatInTab(
 			}
 		}
 		const placed = await placeAcpChat(workspaceId, snapshot, generation, navigation);
-		if (!placed) await discardCreatedAcpChat(workspaceId, createdSessionId);
-		return placed;
+		if (!placed) {
+			await discardCreatedAcpChat(workspaceId, createdSessionId);
+			return false;
+		}
+		if (initialPrompt && (initialPrompt.text || initialPrompt.images?.length)) {
+			void getTransport()
+				.request("acp.session.prompt", {
+					workspaceId,
+					sessionId: createdSessionId,
+					text: initialPrompt.text,
+					...(initialPrompt.images?.length ? { images: initialPrompt.images } : {}),
+				})
+				.catch((err) => initialPrompt.onPromptError?.(err));
+		}
+		return true;
 	} catch {
 		if (createdSessionId) await discardCreatedAcpChat(workspaceId, createdSessionId);
 		return false;

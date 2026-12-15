@@ -48,6 +48,7 @@ import {
 	WS_METHODS,
 } from "@thinkrail/contracts";
 import { TodoStore } from "pi-todos/core";
+import type { AcpSessionManager } from "../acp";
 import {
 	type CreateSessionResult,
 	configurePiRuntime,
@@ -84,6 +85,7 @@ import {
 	openReviewForClient,
 	releaseDisabledExtensionQueries,
 	requestMethodDiagnostic,
+	setWorkspaceCreationAcp,
 	shouldRefreshOpenReview,
 	workspaceCreationHandoff,
 } from "./handlers";
@@ -2613,5 +2615,134 @@ test("subagent.setEnabled retains unknown names and rejects malformed payloads w
 		expect(published).toEqual([]);
 	} finally {
 		setSettingsPublisher(null);
+	}
+});
+
+test("acp.client.models resolves project cwd when workspaceId is omitted", async () => {
+	const calls: Array<{
+		workspaceId: string | undefined;
+		clientId: string;
+		fallbackCwd: string | undefined;
+	}> = [];
+	const fakeAcp = {
+		listClientModels: async (
+			workspaceId: string | undefined,
+			clientId: string,
+			fallbackCwd?: string,
+		) => {
+			calls.push({ workspaceId, clientId, fallbackCwd });
+			return [];
+		},
+	} as unknown as AcpSessionManager;
+
+	await handleRequest(
+		"acp.client.models",
+		{ projectId: "p1", clientId: "antigravity" },
+		{
+			...CTX,
+			acp: fakeAcp,
+		},
+	);
+	await handleRequest("acp.client.models", { clientId: "antigravity" }, { ...CTX, acp: fakeAcp });
+
+	expect(calls).toEqual([
+		{ workspaceId: undefined, clientId: "antigravity", fallbackCwd: repo },
+		{ workspaceId: undefined, clientId: "antigravity", fallbackCwd: undefined },
+	]);
+});
+
+test("workspaceCreationHandoff starts an ACP session, sets its model, and sends kickoff prompt", async () => {
+	const actions: unknown[] = [];
+	const fakeAcp = {
+		create: async (workspaceId: string, clientId: string) => {
+			actions.push({ op: "create", workspaceId, clientId });
+			return {
+				summary: {
+					id: "acp_kickoff_1",
+					workspaceId,
+					clientId,
+					clientName: "Antigravity",
+					title: "Antigravity",
+					state: "idle",
+					resumable: false,
+					createdAt: 1,
+					updatedAt: 1,
+				},
+				messages: [],
+				toolCalls: [],
+				plan: [],
+				modes: [],
+				currentMode: null,
+				configOptions: [
+					{
+						id: "model",
+						name: "Model",
+						category: "model",
+						currentValue: "gemini-4-neon",
+						options: [{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" }],
+					},
+				],
+				availableCommands: [],
+				usage: null,
+				permission: null,
+			};
+		},
+		setConfigOption: async (
+			workspaceId: string,
+			sessionId: string,
+			configId: string,
+			value: string,
+		) => {
+			actions.push({ op: "setConfigOption", workspaceId, sessionId, configId, value });
+			return { ok: true as const };
+		},
+		prompt: async (workspaceId: string, sessionId: string, text: string, images: unknown[]) => {
+			actions.push({ op: "prompt", workspaceId, sessionId, text, images });
+			return { ok: true as const };
+		},
+		delete: async (workspaceId: string, sessionId: string) => {
+			actions.push({ op: "delete", workspaceId, sessionId });
+			return { ok: true as const };
+		},
+	} as unknown as AcpSessionManager;
+
+	const workspace = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1" },
+		CTX,
+	)) as Workspace;
+	setWorkspaceCreationAcp(fakeAcp);
+	try {
+		const outcome = await workspaceCreationHandoff(
+			workspace,
+			{
+				text: "Build the feature",
+				acp: {
+					clientId: "antigravity",
+					model: { configId: "model", value: "gemini-4-hydrogen" },
+				},
+			},
+			undefined,
+		);
+		expect(outcome).toEqual({ acpSessionId: "acp_kickoff_1" });
+		expect(actions).toEqual([
+			{ op: "create", workspaceId: workspace.id, clientId: "antigravity" },
+			{
+				op: "setConfigOption",
+				workspaceId: workspace.id,
+				sessionId: "acp_kickoff_1",
+				configId: "model",
+				value: "gemini-4-hydrogen",
+			},
+			{
+				op: "prompt",
+				workspaceId: workspace.id,
+				sessionId: "acp_kickoff_1",
+				text: "Build the feature",
+				images: [],
+			},
+		]);
+	} finally {
+		setWorkspaceCreationAcp(null);
 	}
 });

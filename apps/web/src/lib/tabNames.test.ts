@@ -5,6 +5,8 @@ import {
 	chatDisplayName,
 	chatLabel,
 	chatName,
+	defaultHostTerminalIndex,
+	defaultHostTerminalTitle,
 	defaultTerminalIndex,
 	defaultTerminalTitle,
 	diffTabName,
@@ -18,6 +20,7 @@ afterEach(() => applyLocale("en", {}));
 const GERMAN = {
 	"store.chatTab.defaultName": "Unterhaltung",
 	"store.terminal.defaultTitle": "Konsole {{index}}",
+	"store.terminal.hostTitle": "Basis-Shell {{index}}",
 	"changes.tab.name": "Änderungen",
 	"changes.tab.nameScoped": "Änderungen · {{suffix}}",
 	"changes.scope.uncommittedSuffix": "nicht festgeschrieben",
@@ -31,6 +34,7 @@ test("default names translate at render; a name set by the user or agent shows v
 	expect(chatName(t, "  ")).toBe("Unterhaltung");
 	expect(chatName(t, "Fix login")).toBe("Fix login");
 	expect(terminalName(t, defaultTerminalTitle(3))).toBe("Konsole 3");
+	expect(terminalName(t, defaultHostTerminalTitle(2))).toBe("Basis-Shell 2");
 	expect(terminalName(t, "dev server")).toBe("dev server");
 	expect(planDocumentName(t, "")).toBe("Plan · Unterhaltung");
 	expect(planDocumentName(t, "Fix login")).toBe("Plan · Fix login");
@@ -41,6 +45,9 @@ test("terminal defaults are a language-neutral pattern that numbering reads back
 	expect(defaultTerminalIndex("Terminal 12")).toBe(12);
 	expect(defaultTerminalIndex("Terminal")).toBeNull();
 	expect(defaultTerminalIndex("My Terminal 2")).toBeNull();
+	expect(defaultHostTerminalTitle(2)).toBe("Host shell 2");
+	expect(defaultHostTerminalIndex("Host shell 4")).toBe(4);
+	expect(defaultHostTerminalIndex("Host shell")).toBeNull();
 });
 
 test("Changes and diff tab names tag every non-default scope in the current language", async () => {

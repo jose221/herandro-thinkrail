@@ -58,6 +58,7 @@ const PROGRESS_LINE = /(?:Updating files|Filtering content):\s+(\d+)%\s+\((\d+)\
 
 export interface HandoffOutcome {
 	sessionId?: string;
+	acpSessionId?: string;
 	kickoffError?: string;
 	model?: WireModel | null;
 	thinkingLevel?: ThinkingLevel;
@@ -488,7 +489,7 @@ async function handOff(
 	}
 	const latest = loadWorkspaces().find((candidate) => candidate.id === workspace.id) ?? workspace;
 	deleteCreation(workspace.id);
-	const { sessionId, kickoffError } = outcome;
+	const { sessionId, acpSessionId, kickoffError } = outcome;
 	emitCreation({
 		kind: "removed",
 		removed: {
@@ -496,6 +497,7 @@ async function handOff(
 			projectId: latest.projectId,
 			workspace: latest,
 			...(sessionId ? { sessionId } : {}),
+			...(acpSessionId ? { acpSessionId } : {}),
 			...(kickoffError ? { kickoffError } : {}),
 		},
 	});

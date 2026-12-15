@@ -427,7 +427,8 @@ treatment.
   each tab and PTY, and unmounting kills nothing. Several distinct terminals may be visible in different
   workbench groups; the shell layout visibility gate mounts one body for each locally selected terminal
   identity and no inactive body. `TerminalWorkbenchBody` receives its New-terminal callback from the shell,
-  so it stays arrangement-agnostic while a center placement can capture its owning group. Host attachment
+  offering a `+` menu with **Terminal** (workspace/sandbox) and **Host shell** (`scope: "host"`, running
+  on the host computer outside any sandbox or worktree), so it stays arrangement-agnostic while a center placement can capture its owning group. Host attachment
   remains globally exclusive per identity, so selecting the
   same terminal in another client triggers the existing takeover/detached/reclaim flow. Terminal catalog
   hydration is connection-generation stamped, and its full-snapshot push subscription is established before
@@ -851,6 +852,10 @@ a project picker, the prompt hero, and the reused
   the pill shows a bare Default. The dialog does not choose a competing default: its display and
   newly-created session share the host resolver (see `submodule-server-agent`). Favorites/recents arrive
   through `chat/useModelPreferences`, the same seam the composer uses.
+  When an ACP client/model is chosen through `acp/AcpWorkspacePicker` (in project modes `!chat`),
+  `NewWorkspaceDialog` carries `kickoff.acp` instead of Pi model/effort/extra-params (`useCreationChatHandoff`
+  then opens `acpSessionId` via `openAcpChatInTab`), or starts the ACP chat in the default/legacy
+  workspace via `createAcpChatInTab` with the drafted prompt and images.
   The picker's popover portals into the dialog node (so its list scrolls under the Dialog scroll
   lock). Their catalog is the shared one — `chat/useModelCatalog`, so the dialog and the chat composer
   cannot drift — which means it is **live**: the picker's Refresh row can replace the list underneath a
@@ -2595,7 +2600,7 @@ own section. The kebab menu (`plan-menu`, a
   panes, singleton side tools, terminal bodies, Settings, and `Toaster`), imported **per-file** so
   Monaco/xterm stay lazy. Tab strips, group headers, side stacks, and center topology are not panel
   surfaces; the shell layout module wraps these renderers.
-- **Allowed deps:** `store`, `transport`, `settingsKit` (every Settings block, the walk and the jump),
+- **Allowed deps:** `store`, `transport`, `acp` (`AcpWorkspacePicker`, `SelectedAcpModel`, `openAcpChatInTab`, `createAcpChatInTab`), `settingsKit` (every Settings block, the walk and the jump),
   `components` (`SkeletonRows` — every async panel's pending
   state renders content-shaped skeleton rows, never a bare "Loading…" line; `highlightRanges` for Settings
   search results), `@thinkrail/ui/*` (incl. `popover`/`command`/`textarea` for the

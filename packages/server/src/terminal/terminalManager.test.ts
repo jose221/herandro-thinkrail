@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Workspace, WS_CHANNELS } from "@thinkrail/contracts";
 import { removeTree } from "@thinkrail/shared/removeTree";
@@ -16,7 +16,9 @@ import {
 	resizeTerminal,
 	reviveTerminalSessions,
 	setTerminalPublisher,
+	setTerminalSpawnResolver,
 	setTerminalTabsPublisher,
+	terminalAttachUsesSandbox,
 	terminalCwds,
 	writeTerminal,
 } from "./terminalManager";
@@ -670,4 +672,38 @@ describe("membership survives an ungraceful exit", () => {
 
 		expect(listTerminals(WS)).toHaveLength(0);
 	});
+});
+
+describe("host-scoped terminals", () => {
+	test("bypass sandbox spawn resolver and persist host scope across revival", () => {
+		setTerminalSpawnResolver(() => async () => {
+			throw new Error("should not spawn in sandbox for host scope");
+		});
+		reserveTerminal(WS, "host-1", "Host shell 1", "host");
+		expect(terminalAttachUsesSandbox(WS, "tab-a")).toBe(true);
+		expect(terminalAttachUsesSandbox(WS, "host-1")).toBe(false);
+		expect(terminalAttachUsesSandbox(WS, "host-new", "host")).toBe(false);
+		expect(listTerminals(WS)).toEqual([{ tabKey: "host-1", title: "Host shell 1", scope: "host" }]);
+
+		resetTerminalState();
+		reviveTerminalSessions();
+		expect(listTerminals(WS)).toEqual([{ tabKey: "host-1", title: "Host shell 1", scope: "host" }]);
+		expect(terminalAttachUsesSandbox(WS, "host-1")).toBe(false);
+	});
+
+	test(
+		"spawn directly on the host home directory instead of the workspace worktree",
+		async () => {
+			const attached = attachTerminal(WS, "host-1", "client-1", {
+				title: "Host shell 1",
+				scope: "host",
+			});
+			await waitForTerminalOutput(attached.id);
+			const cmd =
+				process.platform === "win32" ? "echo TR_CWD=%CD%\r" : "printf 'TR_CWD=%s\\n' \"$PWD\"\r";
+			writeTerminal(attached.id, cmd, "client-1");
+			await waitForTerminalOutput(attached.id, `TR_CWD=${realpathSync(homedir())}`);
+		},
+		TERMINAL_TEST_TIMEOUT_MS,
+	);
 });

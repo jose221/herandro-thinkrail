@@ -404,7 +404,7 @@ import {
 	listTerminals,
 	reserveTerminal,
 	resizeTerminal,
-	terminalUsesSandbox,
+	terminalAttachUsesSandbox,
 	writeTerminal,
 } from "../terminal";
 import { readUserThemes, themesDir } from "../themes";
@@ -695,6 +695,11 @@ async function sendUserMessage(
 }
 
 const creationClients = new Map<string, string>();
+let creationAcp: AcpSessionManager | null = null;
+
+export function setWorkspaceCreationAcp(acp: AcpSessionManager | null): void {
+	creationAcp = acp;
+}
 
 export const workspaceCreationHandoff: CreationHandoff = async (workspace, kickoff, origin) => {
 	const clientKey = creationClients.get(workspace.id) ?? "";
@@ -702,6 +707,40 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 	provisionInitialTerminal(workspace);
 	if (!kickoff) return {};
 	await ensureWatch(workspace.id, { prewarm: false });
+	if (kickoff.acp) {
+		if (!creationAcp) return { kickoffError: "ACP chat service is unavailable." };
+		const acp = creationAcp;
+		const snapshot = await acp.create(workspace.id, kickoff.acp.clientId);
+		const acpSessionId = snapshot.summary.id;
+		try {
+			if (kickoff.acp.model) {
+				const { configId, value } = kickoff.acp.model;
+				const option = snapshot.configOptions.find(
+					(candidate) =>
+						candidate.id === configId &&
+						candidate.category === "model" &&
+						candidate.options.some((choice) => choice.value === value),
+				);
+				if (!option) {
+					throw new Error("The selected ACP model is not available.");
+				}
+				await acp.setConfigOption(workspace.id, acpSessionId, configId, value);
+			}
+		} catch (err) {
+			await acp.delete(workspace.id, acpSessionId).catch(() => {});
+			return { kickoffError: err instanceof Error ? err.message : String(err) };
+		}
+		if (!kickoff.text && !kickoff.images?.length) return { acpSessionId };
+		try {
+			await acp.prompt(workspace.id, acpSessionId, kickoff.text, kickoff.images ?? []);
+			return { acpSessionId };
+		} catch (err) {
+			return {
+				acpSessionId,
+				kickoffError: err instanceof Error ? err.message : String(err),
+			};
+		}
+	}
 	const internal = origin === "agent";
 	const chat = await startChatSession(
 		workspace,
@@ -1651,10 +1690,10 @@ const handlers: WsHandlers = {
 	},
 	"terminal.reserve": (p) => {
 		getWorkspace(p.workspaceId);
-		return { tab: reserveTerminal(p.workspaceId, p.tabKey, p.title) };
+		return { tab: reserveTerminal(p.workspaceId, p.tabKey, p.title, p.scope) };
 	},
 	"terminal.attach": (p, ctx) => {
-		return terminalUsesSandbox(p.workspaceId)
+		return terminalAttachUsesSandbox(p.workspaceId, p.tabKey, p.scope)
 			? attachTerminalInSandbox(p.workspaceId, p.tabKey, ctx.clientKey, p)
 			: attachTerminal(p.workspaceId, p.tabKey, ctx.clientKey, p);
 	},
@@ -2458,8 +2497,11 @@ const handlers: WsHandlers = {
 			params.sessionId,
 		),
 	"acp.client.check": (params, ctx) => acpManager(ctx).checkClient(params.clientId),
-	"acp.client.models": (params, ctx) =>
-		acpManager(ctx).listClientModels(params.workspaceId, params.clientId),
+	"acp.client.models": (params, ctx) => {
+		const fallbackCwd =
+			!params.workspaceId && params.projectId ? knownProject(params.projectId).path : undefined;
+		return acpManager(ctx).listClientModels(params.workspaceId, params.clientId, fallbackCwd);
+	},
 	"acp.client.authenticate": (params, ctx) =>
 		acpManager(ctx).authenticateClient(params.clientId, params.methodId, ctx.clientKey),
 	"acp.client.authenticate.cancel": (params, ctx) =>
