@@ -2,9 +2,12 @@ import type { ChatAttachmentResult } from "./attachments";
 import type {
 	AcpClientCheckResult,
 	AcpConfigOption,
+	AcpDistributionKind,
 	AcpSessionEvent,
 	AcpSessionSnapshot,
 	AcpSessionSummary,
+	AcpStoreCatalog,
+	AcpStoreInstallResult,
 	AndroidDisplayMode,
 	AndroidEmulatorDetails,
 	AndroidEmulatorLogs,
@@ -274,7 +277,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 155;
+export const PROTOCOL_VERSION = 156;
+export const ACP_STORE_PROTOCOL_VERSION = 156;
 export const SSH_PROTOCOL_VERSION = 155;
 export const SANDBOX_METRICS_PROTOCOL_VERSION = 152;
 export const SANDBOX_PROTOCOL_VERSION = 153;
@@ -858,6 +862,11 @@ export const WS_METHODS = {
 	acpAuthTerminalWrite: "acp.client.authTerminal.write",
 	acpAuthTerminalResize: "acp.client.authTerminal.resize",
 	acpAuthTerminalStop: "acp.client.authTerminal.stop",
+	acpStoreList: "acp.store.list",
+	acpStoreInstall: "acp.store.install",
+	acpStoreUninstall: "acp.store.uninstall",
+	acpStoreInstallClaudeCli: "acp.store.installClaudeCli",
+	acpClaudeAuthTerminalStart: "acp.claude.authTerminal.start",
 	androidAvdsList: "android.avds.list",
 	androidEmulatorStatus: "android.emulator.status",
 	androidEmulatorStart: "android.emulator.start",
@@ -2269,6 +2278,20 @@ export interface WsMethodMap {
 		result: Ack;
 	};
 	"acp.client.authTerminal.stop": { params: { id: string }; result: Ack };
+	"acp.store.list": { params: { force?: boolean }; result: AcpStoreCatalog };
+	"acp.store.install": {
+		params: { registryId: string; method?: AcpDistributionKind };
+		result: AcpStoreInstallResult;
+	};
+	"acp.store.uninstall": { params: { registryId: string }; result: AcpStoreCatalog };
+	"acp.store.installClaudeCli": {
+		params: Record<string, never>;
+		result: AcpStoreCatalog;
+	};
+	"acp.claude.authTerminal.start": {
+		params: { cols: number; rows: number };
+		result: { id: string };
+	};
 	"android.avds.list": { params: Record<string, never>; result: string[] };
 	"android.emulator.status": { params: Record<string, never>; result: AndroidEmulatorStatus };
 	"android.emulator.start": {

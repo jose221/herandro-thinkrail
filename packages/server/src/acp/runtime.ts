@@ -1,8 +1,8 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { accessSync, promises as fs, constants as fsConstants, statSync } from "node:fs";
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { promises as fs, constants as fsConstants } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import {
@@ -46,6 +46,8 @@ import {
 import { type IPty, spawn as spawnPty } from "bun-pty";
 import { logger } from "../log";
 import { loadAcpSessionData, saveAcpSessionData } from "../persistence";
+import { resolveExecutable } from "./executable";
+import { type ClaudeAuthProbeResult, resolveClaudeCliExecutable } from "./store";
 
 const ACP_V1 = 1;
 const ACP_V2 = 2;
@@ -188,6 +190,10 @@ function stripAnsi(text: string): string {
 function isAgyCli(command: string): boolean {
 	const name = basename(command).toLowerCase();
 	return name === "agy" || name === "agy.exe";
+}
+
+function isClaudeAcpCommand(command: string): boolean {
+	return basename(command).toLowerCase().includes("claude");
 }
 
 export function parseAntigravityLoginStatus(output: string): {
@@ -422,6 +428,7 @@ interface AuthTerminal {
 	exited: Promise<void>;
 	resolveExited: () => void;
 	killTimer?: ReturnType<typeof setTimeout>;
+	skipConfigCheck?: boolean;
 }
 
 export interface AcpMcpHttpServer {
@@ -439,6 +446,7 @@ export interface AcpSessionManagerOptions {
 	publish: (event: AcpSessionEvent) => void;
 	publishAuthTerminal: (clientKey: string, event: AcpAuthTerminalEvent) => boolean;
 	publishAuthEvent?: (clientKey: string, event: AcpAuthStatusEvent) => void;
+	probeClaudeAuth?: () => Promise<ClaudeAuthProbeResult | null>;
 	clientVersion: string;
 }
 
@@ -853,39 +861,6 @@ function hasControlCharacter(value: string): boolean {
 function isExecutableUnavailable(error: Error): boolean {
 	const code = "code" in error && typeof error.code === "string" ? error.code : undefined;
 	return ["EACCES", "ENOENT", "ENOTDIR"].includes(code ?? "");
-}
-
-function resolveExecutable(command: string): string | null {
-	const windows = process.platform === "win32";
-	const inspect = (candidate: string): string | null => {
-		try {
-			accessSync(candidate, windows ? fsConstants.F_OK : fsConstants.X_OK);
-			if (!statSync(candidate).isFile()) return null;
-			return candidate;
-		} catch {
-			return null;
-		}
-	};
-	if (isAbsolute(command) || command.includes("/") || command.includes("\\")) {
-		return inspect(command);
-	}
-	const extensions = windows
-		? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
-		: [""];
-	const directories = (process.env.PATH ?? "").split(delimiter);
-	for (const entry of directories) {
-		const directory = entry.replace(/^"(.*)"$/, "$1");
-		if (!directory) continue;
-		for (const extension of extensions) {
-			const found = inspect(join(directory, `${command}${extension}`));
-			if (found) return found;
-		}
-		if (windows) {
-			const found = inspect(join(directory, command));
-			if (found) return found;
-		}
-	}
-	return null;
 }
 
 function cleanAuthLabel(value: unknown, maxLength: number): string | null {
@@ -1353,17 +1328,23 @@ export class AcpSessionManager {
 		let executableUnavailable = false;
 		let connection: ConnectedAcp | undefined;
 		try {
-			const [conn, cliProbe] = await Promise.all([
+			const [conn, cliProbe, claudeProbe] = await Promise.all([
 				this.connectClient(config, process.cwd(), undefined, (error) => {
 					executableUnavailable ||= isExecutableUnavailable(error);
 				}),
 				probeAntigravityCli(config.command),
+				isClaudeAcpCommand(config.command)
+					? (this.options.probeClaudeAuth?.().catch(() => null) ?? Promise.resolve(null))
+					: Promise.resolve(null),
 			]);
 			connection = conn;
 			let authenticated: boolean | undefined = cliProbe?.authenticated;
 			let accountLabel = cliProbe?.accountLabel ?? connection.initialized.accountLabel;
-			const accountPlan = cliProbe?.accountPlan;
+			const accountPlan = cliProbe?.accountPlan ?? claudeProbe?.plan;
 			const accountQuotas = cliProbe?.accountQuotas;
+			if (authenticated === undefined && claudeProbe !== null) {
+				authenticated = claudeProbe.authenticated;
+			}
 			if (authenticated === undefined) {
 				if (connection.initialized.authMethods.length === 0) {
 					authenticated = true;
@@ -1727,6 +1708,56 @@ export class AcpSessionManager {
 				if (!started) this.activeAuthClients.delete(params.clientId);
 			}
 		}
+	}
+
+	startClaudeAuthTerminal(
+		params: { cols: number; rows: number },
+		clientKey: string,
+	): { id: string } {
+		this.assertGridDimension(params.cols);
+		this.assertGridDimension(params.rows);
+		if (this.authTerminals.size + this.authTerminalStarts.size >= ACP_AUTH_TERMINAL_LIMIT) {
+			throw new Error("Too many ACP sign-in terminals are active.");
+		}
+		const cli = resolveClaudeCliExecutable();
+		if (!cli) {
+			throw new Error("Claude Code CLI is not installed on this machine.");
+		}
+		const id = randomUUID();
+		const env = Object.fromEntries(
+			Object.entries(process.env).filter(
+				(entry): entry is [string, string] => typeof entry[1] === "string",
+			),
+		);
+		const pty = spawnPty(cli.command, [...cli.argsPrefix, "auth", "login"], {
+			name: "xterm-256color",
+			cwd: process.cwd(),
+			cols: params.cols,
+			rows: params.rows,
+			env,
+		});
+		let resolveExited!: () => void;
+		const exited = new Promise<void>((resolve) => {
+			resolveExited = resolve;
+		});
+		const terminal: AuthTerminal = {
+			id,
+			clientId: "__claude-cli__",
+			clientKey,
+			configSignature: "__claude-cli__",
+			pty,
+			outputBytes: 0,
+			cancelled: false,
+			timer: setTimeout(() => this.stopAuthTerminal(id, clientKey), ACP_AUTH_TERMINAL_TIMEOUT_MS),
+			exited,
+			resolveExited,
+			skipConfigCheck: true,
+		};
+		terminal.timer.unref?.();
+		this.authTerminals.set(id, terminal);
+		pty.onData((data) => this.publishAuthTerminalData(terminal, data));
+		pty.onExit(({ exitCode }) => this.finishAuthTerminal(terminal, exitCode === 0));
+		return { id };
 	}
 
 	writeAuthTerminal(id: string, data: string, clientKey: string): { ok: true } {
@@ -2262,6 +2293,7 @@ export class AcpSessionManager {
 	}
 
 	private assertAuthTerminalConfig(terminal: AuthTerminal): void {
+		if (terminal.skipConfigCheck) return;
 		try {
 			const current = this.requireEnabledClient(terminal.clientId);
 			if (sessionSignature(current) === terminal.configSignature) return;

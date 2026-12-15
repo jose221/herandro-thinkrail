@@ -4,3 +4,20 @@ export {
 	parseAntigravityLoginStatus,
 	parseAntigravityUsage,
 } from "./runtime";
+export {
+	ACP_REGISTRY_CACHE_MS,
+	ACP_REGISTRY_URL,
+	ACP_REGISTRY_URL_ENV,
+	type ClaudeAuthProbeResult,
+	defaultAcpStoreRoot,
+	detectHostEnvironment,
+	detectPlatformTarget,
+	installAcpStoreAgent,
+	installClaudeCliCompanion,
+	listAcpStoreCatalog,
+	type ParsedRegistryAgent,
+	parseAcpRegistry,
+	resetAcpStoreCacheForTests,
+	resolveClaudeCliExecutable,
+	uninstallAcpStoreAgent,
+} from "./store";

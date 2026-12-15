@@ -52,9 +52,18 @@ import {
 import { WS_MAX_FRAME_BYTES } from "./wsProtocol";
 
 describe("ACP client catalog", () => {
-	test("ships Droid and Antigravity as editable defaults", () => {
+	test("ships Droid, Antigravity, OpenCode, and Claude as editable defaults", () => {
 		expect(DEFAULT_CONFIG.acpClients).toEqual(DEFAULT_ACP_CLIENTS);
-		expect(DEFAULT_ACP_CLIENTS.map(({ id }) => id)).toEqual(["droid", "antigravity"]);
+		expect(DEFAULT_ACP_CLIENTS.map(({ id }) => id)).toEqual([
+			"droid",
+			"antigravity",
+			"opencode",
+			"claude",
+		]);
+		expect(DEFAULT_ACP_CLIENTS.filter((client) => client.enabled).map(({ id }) => id)).toEqual([
+			"droid",
+			"antigravity",
+		]);
 	});
 
 	test("bounds the host-wide ACP start timeout", () => {

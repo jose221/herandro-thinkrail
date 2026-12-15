@@ -528,3 +528,173 @@ test("new workspace dialog allows picking an available ACP model for project fol
 	});
 	expect(requests.some((r) => r.method === "session.create")).toBe(false);
 });
+
+test("ACP store auto-detects OS, surfaces Antigravity/OpenCode/Claude, and installs from registry", async ({
+	page,
+}) => {
+	let installedClaude = false;
+	const buildCatalog = () => ({
+		source: "registry",
+		registryUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
+		host: {
+			os: "macos",
+			arch: "arm64",
+			target: "darwin-aarch64",
+			hasNpm: true,
+			hasNpx: true,
+			hasBunx: true,
+			hasUvx: false,
+			claudeCliInstalled: true,
+			claudeCliAuthenticated: true,
+			claudeCliPlan: "max",
+		},
+		detectedClients: {
+			droid: { installed: false, managed: false },
+			antigravity: { installed: true, managed: false },
+			opencode: { installed: true, managed: false },
+			claude: { installed: installedClaude, managed: installedClaude },
+		},
+		agents: [
+			{
+				id: "antigravity-acp",
+				clientId: "antigravity",
+				name: "Google Antigravity",
+				version: "1.5.29",
+				description: "Google's AI coding agent",
+				authors: ["Google LLC"],
+				license: "proprietary",
+				availableMethods: ["binary"],
+				preferredMethod: "binary",
+				supportedTargets: ["darwin-aarch64", "linux-x86_64", "windows-x86_64"],
+				command: "agy",
+				args: ["acp"],
+				installed: true,
+				managed: false,
+				installSource: "path",
+				configured: true,
+				enabled: true,
+				featured: true,
+			},
+			{
+				id: "opencode",
+				clientId: "opencode",
+				name: "OpenCode",
+				version: "2.5.1",
+				description: "The open source coding agent",
+				authors: ["Anomaly"],
+				license: "MIT",
+				availableMethods: ["binary"],
+				preferredMethod: "binary",
+				supportedTargets: ["darwin-aarch64", "linux-x86_64", "windows-x86_64"],
+				command: "opencode",
+				args: ["acp"],
+				installed: true,
+				managed: false,
+				installSource: "path",
+				configured: true,
+				enabled: false,
+				featured: true,
+			},
+			{
+				id: "claude-acp",
+				clientId: "claude",
+				name: "Claude Agent",
+				version: "0.117.1",
+				description: "ACP wrapper for Anthropic's Claude",
+				authors: ["Anthropic", "Zed Industries"],
+				license: "proprietary",
+				availableMethods: ["binary", "npx"],
+				preferredMethod: "binary",
+				supportedTargets: ["darwin-aarch64", "linux-x86_64"],
+				command: "claude-agent-acp",
+				args: [],
+				installed: installedClaude,
+				managed: installedClaude,
+				installSource: installedClaude ? "managed" : null,
+				configured: true,
+				enabled: installedClaude,
+				featured: true,
+				requiresClaudeCli: true,
+			},
+		],
+	});
+
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(String(message)) as {
+				id?: string;
+				method?: string;
+				params?: Record<string, unknown>;
+			};
+			if (!frame.id || !frame.method) {
+				server.send(message);
+				return;
+			}
+			if (frame.method === "acp.store.list") {
+				browser.send(JSON.stringify({ id: frame.id, ok: true, result: buildCatalog() }));
+			} else if (
+				frame.method === "acp.store.install" &&
+				frame.params?.registryId === "claude-acp"
+			) {
+				installedClaude = true;
+				browser.send(
+					JSON.stringify({
+						id: frame.id,
+						ok: true,
+						result: {
+							client: {
+								id: "claude",
+								name: "Claude Agent",
+								command: "/tmp/thinkrail/acp/claude-acp/claude-agent-acp",
+								args: [],
+								enabled: true,
+							},
+							catalog: buildCatalog(),
+						},
+					}),
+				);
+			} else if (frame.method === "acp.client.check") {
+				browser.send(
+					JSON.stringify({
+						id: frame.id,
+						ok: true,
+						result: { available: true, authMethods: [] },
+					}),
+				);
+			} else {
+				server.send(message);
+			}
+		});
+		server.onMessage((message) => browser.send(message));
+	});
+
+	await openFixtureProject(page);
+	await enterDefaultWorkspace(page);
+	await page.getByTestId("open-settings").click();
+	await page.getByTestId("settings-nav-acp").click();
+
+	const acpSettings = page.getByTestId("settings-acp");
+	await expect(page.getByTestId("acp-host-os")).toContainText("darwin-aarch64");
+	await expect(page.getByTestId("acp-client-antigravity")).toBeVisible();
+	await expect(page.getByTestId("acp-client-opencode")).toBeVisible();
+	await expect(page.getByTestId("acp-client-claude")).toBeVisible();
+	await expect(page.getByTestId("acp-client-activate-opencode")).toBeVisible();
+	await expect(page.getByTestId("acp-client-installed-badge-claude")).toContainText(
+		"Not installed",
+	);
+	await expect(page.getByTestId("acp-claude-companion")).toContainText("max");
+
+	await page.getByTestId("acp-store-toggle").click();
+	await expect(page.getByTestId("acp-store")).toBeVisible();
+	await expect(page.getByTestId("acp-store-item-claude-acp")).toBeVisible();
+
+	for (const width of [320, 768, 1280]) {
+		await page.setViewportSize({ width, height: 900 });
+		await expectNoHorizontalOverflow(acpSettings, width);
+	}
+	await page.setViewportSize({ width: 1280, height: 900 });
+
+	await page.getByTestId("acp-store-install-claude-acp").click();
+	await expect(page.getByTestId("acp-store-item-claude-acp")).toContainText("Available / Active");
+});

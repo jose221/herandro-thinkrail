@@ -20,10 +20,12 @@ import {
 	ACP_MODEL_CATALOG_PROTOCOL_VERSION,
 	ACP_PROTOCOL_VERSION,
 	ACP_START_TIMEOUT_PROTOCOL_VERSION,
+	ACP_STORE_PROTOCOL_VERSION,
 	ANDROID_EMULATOR_PROTOCOL_VERSION,
 	ANDROID_STREAM_PROTOCOL_VERSION,
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	BROWSER_DEVTOOLS_PROTOCOL_VERSION,
+	DEFAULT_ACP_CLIENTS,
 	HTTP_REQUEST_LIMITS,
 	isControlMessage,
 	isModelExtraParamValues,
@@ -37,7 +39,14 @@ import {
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import type { AcpSessionManager } from "../acp";
+import {
+	type AcpSessionManager,
+	type ClaudeAuthProbeResult,
+	installAcpStoreAgent,
+	installClaudeCliCompanion,
+	listAcpStoreCatalog,
+	uninstallAcpStoreAgent,
+} from "../acp";
 import {
 	abortSession,
 	acknowledgeCompletion,
@@ -2518,6 +2527,62 @@ const handlers: WsHandlers = {
 		acpManager(ctx).resizeAuthTerminal(params.id, params.cols, params.rows, ctx.clientKey),
 	"acp.client.authTerminal.stop": (params, ctx) =>
 		acpManager(ctx).stopAuthTerminal(params.id, ctx.clientKey),
+	"acp.store.list": async (params) =>
+		listAcpStoreCatalog({
+			clients: getConfig().acpClients,
+			...(params.force !== undefined ? { force: params.force } : {}),
+			claudeAuth: await probeClaudeSubscriptionAuth(),
+		}),
+	"acp.store.install": async (params) => {
+		const currentClients = getConfig().acpClients;
+		const client = await installAcpStoreAgent({
+			registryId: params.registryId,
+			...(params.method !== undefined ? { method: params.method } : {}),
+			clients: currentClients,
+		});
+		const existingIndex = currentClients.findIndex((item) => item.id === client.id);
+		const nextClients =
+			existingIndex >= 0
+				? currentClients.map((item, idx) => (idx === existingIndex ? client : item))
+				: [...currentClients, client];
+		updateConfig({ acpClients: nextClients });
+		const catalog = await listAcpStoreCatalog({
+			clients: getConfig().acpClients,
+			claudeAuth: await probeClaudeSubscriptionAuth(),
+		});
+		return { client, catalog };
+	},
+	"acp.store.uninstall": async (params) => {
+		await uninstallAcpStoreAgent({ registryId: params.registryId });
+		const currentClients = getConfig().acpClients;
+		const catalogBefore = await listAcpStoreCatalog({
+			clients: currentClients,
+			claudeAuth: await probeClaudeSubscriptionAuth(),
+		});
+		const entry = catalogBefore.agents.find((item) => item.id === params.registryId);
+		if (entry) {
+			const defaultEntry = DEFAULT_ACP_CLIENTS.find((item) => item.id === entry.clientId);
+			const nextClients = defaultEntry
+				? currentClients.map((item) =>
+						item.id === entry.clientId ? { ...defaultEntry, enabled: false } : item,
+					)
+				: currentClients.filter((item) => item.id !== entry.clientId);
+			updateConfig({ acpClients: nextClients });
+		}
+		return listAcpStoreCatalog({
+			clients: getConfig().acpClients,
+			claudeAuth: await probeClaudeSubscriptionAuth(),
+		});
+	},
+	"acp.store.installClaudeCli": async () => {
+		await installClaudeCliCompanion();
+		return listAcpStoreCatalog({
+			clients: getConfig().acpClients,
+			claudeAuth: await probeClaudeSubscriptionAuth(),
+		});
+	},
+	"acp.claude.authTerminal.start": (params, ctx) =>
+		acpManager(ctx).startClaudeAuthTerminal(params, ctx.clientKey),
 	"acp.session.list": (params, ctx) => acpManager(ctx).list(params.workspaceId),
 	"acp.session.get": (params, ctx) => acpManager(ctx).get(params.workspaceId, params.sessionId),
 	"acp.session.create": (params, ctx) =>
@@ -2905,6 +2970,14 @@ function isWsMethod(method: string): method is WsMethodName {
 	return Object.hasOwn(handlers, method);
 }
 
+async function probeClaudeSubscriptionAuth(): Promise<ClaudeAuthProbeResult> {
+	const accounts = await detectAccounts();
+	const claude = accounts.find((account) => account.source === "claude-code");
+	return claude
+		? { authenticated: true, ...(claude.plan ? { plan: claude.plan } : {}) }
+		: { authenticated: false };
+}
+
 function acpManager(ctx: RequestContext): AcpSessionManager {
 	if (!ctx.acp) throw new Error("ACP chat service is unavailable.");
 	return ctx.acp;
@@ -3060,6 +3133,13 @@ export async function handleRequest(
 		ctx.protocolVersion < ACP_AUTH_PROTOCOL_VERSION
 	) {
 		throw new Error("ACP authentication requires a newer host protocol.");
+	}
+	if (
+		(method.startsWith("acp.store.") || method === "acp.claude.authTerminal.start") &&
+		ctx.protocolVersion !== undefined &&
+		ctx.protocolVersion < ACP_STORE_PROTOCOL_VERSION
+	) {
+		throw new Error("ACP Store requires a newer host protocol.");
 	}
 	if (
 		method === "provider.config.open" &&

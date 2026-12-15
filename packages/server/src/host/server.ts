@@ -140,6 +140,7 @@ import {
 } from "../artifacts";
 import {
 	cancelAllLogins,
+	detectAccounts,
 	setJbcentralAppliedPublisher,
 	setJbcentralChangedPublisher,
 	setLoginPublisher,
@@ -941,6 +942,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			try {
 				ws.send(JSON.stringify({ channel: WS_CHANNELS.acpAuthEvent, data: event }));
 			} catch {}
+		},
+		probeClaudeAuth: async () => {
+			const accounts = await detectAccounts();
+			const claude = accounts.find((account) => account.source === "claude-code");
+			return claude
+				? { authenticated: true, ...(claude.plan ? { plan: claude.plan } : {}) }
+				: { authenticated: false };
 		},
 		clientVersion: appVersion ?? "unknown",
 	});

@@ -26,8 +26,9 @@ browser.
 - **Public surface (barrel):** list/create/load/prompt/cancel/delete ACP sessions, remove every ACP child and
   stored session owned by an archived workspace, answer a pending ACP
   permission request, explicitly check a configured executable and discover its model options, authenticate
-  or cancel a client login, manage an ephemeral terminal-auth PTY, close all child processes, and install
-  the ACP event publisher.
+  or cancel a client login, manage an ephemeral terminal-auth PTY (including explicit Claude CLI login),
+  list/install/uninstall official ACP Store entries and Claude CLI companion installs, close all child
+  processes, and install the ACP event publisher.
 - **Allowed deps:** `contracts`, `persistence`, `log`, `@agentclientprotocol/sdk`, `bun-pty`, and Bun/Node. The host
   injects the validated user ACP definition and the owning workspace cwd; the module never resolves
   projects or workspaces through sibling imports.
@@ -81,10 +82,23 @@ browser.
   `session/load` or v2 `session/resume` only when initialization advertises support; otherwise retain
   readable history and mark the live run interrupted. Never rebuild an ACP prompt from transcript text.
 - The user-owned `AppConfig.acpClients` is the only command source. Droid is configured for
-  `droid exec --output-format acp`; Antigravity uses the locally installed `antigravity-acp` adapter. The
-  adapter is not downloaded or executed during install, Settings save, or status reads. The host-wide
-  catalog is included in `server.welcome` for Settings, so all connected web clients can read command
-  arguments; credentials must never be placed in `args`.
+  `droid exec --output-format acp`; Antigravity uses `agy acp` (or `antigravity-acp`); OpenCode uses
+  `opencode acp`; Claude Agent uses `claude-agent-acp` (disabled until installed/activated). Adapters are
+  never downloaded or executed implicitly during ThinkRail install, Settings save, or status reads.
+  The host-wide catalog is included in `server.welcome` for Settings, so all connected web clients can read
+  command arguments; credentials must never be placed in `args`.
+- **ACP Store & OS detection (`acp.store.*`):** The host fetches and validates the official Agent Client
+  Protocol Registry (`https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`, overridable
+  via `THINKRAIL_ACP_REGISTRY_URL`, honoring `PI_OFFLINE` with a 5-minute cache and a built-in curated
+  offline fallback). The host detects OS/architecture (`darwin-aarch64`, `darwin-x86_64`,
+  `linux-aarch64`, `linux-x86_64`, `windows-aarch64`, `windows-x86_64`), local package runners
+  (`npm`/`npx`/`bunx`/`uvx`), installed binaries on `PATH` or `<dataDir>/acp/<id>/`, and Claude Code CLI
+  presence without spawning agent processes. Explicit user installs download `https:` binary archives with
+  size bounds and **SHA-256 verification** (rejecting path traversal during extraction), or install pinned
+  `npm` packages into isolated `<dataDir>/acp/<id>/` prefixes when no native OS binary is published —
+  never via shell strings. Remote catalog icon URLs are never forwarded to the browser.
+- `acp.claude.authTerminal.start` starts an explicit ephemeral PTY running `claude auth login` using the
+  resolved local `claude` executable so the user can sign in with a Claude subscription inside Settings.
 - `acp.client.check` is an explicit Settings action and returns only bounded auth method labels and types.
   Agent-managed login reopens the adapter, validates the requested method against that process's
   initialization response, then calls `authenticate`. Terminal login repeats that validation and launches

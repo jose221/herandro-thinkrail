@@ -3,6 +3,7 @@ import {
 	RiArrowDownSLine,
 	RiArrowRightSLine,
 	RiDeleteBinLine,
+	RiDownloadLine,
 	RiEditLine,
 	RiExternalLinkLine,
 	RiFileCopyLine,
@@ -10,6 +11,8 @@ import {
 	RiLogoutBoxRLine,
 	RiRefreshLine,
 	RiShieldCheckLine,
+	RiStore2Line,
+	RiTerminalBoxLine,
 	RiToolsLine,
 } from "@remixicon/react";
 import type {
@@ -18,6 +21,8 @@ import type {
 	AcpClientCheckResult,
 	AcpClientConfig,
 	AcpConfigOption,
+	AcpStoreCatalog,
+	AcpStoreEntry,
 } from "@thinkrail/contracts";
 import {
 	ACP_AUTH_PROTOCOL_VERSION,
@@ -25,6 +30,7 @@ import {
 	ACP_START_TIMEOUT_MAX_MS,
 	ACP_START_TIMEOUT_MIN_MS,
 	ACP_START_TIMEOUT_PROTOCOL_VERSION,
+	ACP_STORE_PROTOCOL_VERSION,
 	isAcpClientCatalog,
 	isAcpClientConfig,
 	isAcpStartTimeoutMs,
@@ -35,11 +41,12 @@ import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
 import { Textarea } from "@thinkrail/ui/textarea";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { SettingsNotice } from "@/settingsKit";
 import { toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import { fileName, isRecord } from "../lib/utils";
+import { AcpStorePanel, formatHostOsLabel } from "./AcpStorePanel";
 
 const AcpAuthTerminal = lazy(() => import("./AcpAuthTerminal"));
 
@@ -86,6 +93,20 @@ const ACP_PRESETS: ReadonlyArray<{
 		id: "antigravity",
 		name: "Antigravity",
 		command: "antigravity-acp",
+		args: [],
+	},
+	{
+		labelKey: "settings.acp.presetOpenCode",
+		id: "opencode",
+		name: "OpenCode",
+		command: "opencode",
+		args: ["acp"],
+	},
+	{
+		labelKey: "settings.acp.presetClaude",
+		id: "claude",
+		name: "Claude Agent",
+		command: "claude-agent-acp",
 		args: [],
 	},
 	{
@@ -223,6 +244,7 @@ export function AcpSettings() {
 	const canLoginInline = protocolVersion !== null && protocolVersion >= ACP_AUTH_PROTOCOL_VERSION;
 	const canConfigureStartTimeout =
 		protocolVersion !== null && protocolVersion >= ACP_START_TIMEOUT_PROTOCOL_VERSION;
+	const canUseStore = protocolVersion !== null && protocolVersion >= ACP_STORE_PROTOCOL_VERSION;
 	const savedStartTimeoutSeconds = Math.round(acpStartTimeoutMs / 1000);
 	const minStartTimeoutSeconds = Math.ceil(ACP_START_TIMEOUT_MIN_MS / 1000);
 	const maxStartTimeoutSeconds = Math.floor(ACP_START_TIMEOUT_MAX_MS / 1000);
@@ -256,6 +278,32 @@ export function AcpSettings() {
 	const [formError, setFormError] = useState(false);
 	const [expandedAuthClients, setExpandedAuthClients] = useState<Record<string, boolean>>({});
 	const [showAdvanced, setShowAdvanced] = useState(false);
+	const [showStore, setShowStore] = useState(false);
+	const [storeCatalog, setStoreCatalog] = useState<AcpStoreCatalog | null>(null);
+	const [storeLoading, setStoreLoading] = useState(false);
+	const [installingStoreId, setInstallingStoreId] = useState<string | null>(null);
+	const [uninstallingStoreId, setUninstallingStoreId] = useState<string | null>(null);
+	const [installingClaudeCli, setInstallingClaudeCli] = useState(false);
+	const [claudeCliLoginOpen, setClaudeCliLoginOpen] = useState(false);
+
+	const loadStoreCatalog = useCallback(
+		(force = false) => {
+			if (!canUseStore) return;
+			setStoreLoading(true);
+			void getTransport()
+				.request("acp.store.list", force ? { force: true } : {})
+				.then((next) => setStoreCatalog(next))
+				.catch(() => {
+					if (force) toast.error(t("settings.acp.storeLoadFailed"));
+				})
+				.finally(() => setStoreLoading(false));
+		},
+		[canUseStore, t],
+	);
+
+	useEffect(() => {
+		void loadStoreCatalog(false);
+	}, [loadStoreCatalog, clients]);
 
 	useEffect(() => {
 		setDraft(catalogJson(clients));
@@ -325,7 +373,101 @@ export function AcpSettings() {
 		loggingOutId !== null ||
 		loadingModelsId !== null ||
 		authenticating !== null ||
-		authTerminal !== null;
+		authTerminal !== null ||
+		installingStoreId !== null ||
+		uninstallingStoreId !== null ||
+		installingClaudeCli ||
+		claudeCliLoginOpen;
+
+	const storeByClientId = useMemo(() => {
+		const map = new Map<string, AcpStoreEntry>();
+		for (const agent of storeCatalog?.agents ?? []) {
+			if (!map.has(agent.clientId)) map.set(agent.clientId, agent);
+		}
+		return map;
+	}, [storeCatalog]);
+
+	const missingRecommended = useMemo(() => {
+		if (!storeCatalog) return [];
+		const configuredIds = new Set(clients.map((c) => c.id));
+		return storeCatalog.agents.filter(
+			(agent) => agent.featured && !configuredIds.has(agent.clientId),
+		);
+	}, [clients, storeCatalog]);
+
+	const installFromStore = (entry: AcpStoreEntry) => {
+		if (busy || dirty || !canUseStore) return;
+		setInstallingStoreId(entry.id);
+		void getTransport()
+			.request("acp.store.install", {
+				registryId: entry.id,
+				...(entry.preferredMethod ? { method: entry.preferredMethod } : {}),
+			})
+			.then((res) => {
+				setStoreCatalog(res.catalog);
+				toast.success(t("settings.acp.storeInstalled", { name: entry.name }));
+			})
+			.catch(() => {
+				toast.error(t("settings.acp.storeInstallFailed", { name: entry.name }));
+			})
+			.finally(() => setInstallingStoreId(null));
+	};
+
+	const uninstallFromStore = (entry: AcpStoreEntry) => {
+		if (busy || dirty || !canUseStore) return;
+		setUninstallingStoreId(entry.id);
+		void getTransport()
+			.request("acp.store.uninstall", { registryId: entry.id })
+			.then((catalog) => {
+				setStoreCatalog(catalog);
+				toast.success(t("settings.acp.storeUninstalled", { name: entry.name }));
+			})
+			.catch(() => {
+				toast.error(t("settings.acp.storeUninstallFailed", { name: entry.name }));
+			})
+			.finally(() => setUninstallingStoreId(null));
+	};
+
+	const activateFromSystem = async (entry: AcpStoreEntry) => {
+		if (busy || dirty) return;
+		const existing = clients.find((item) => item.id === entry.clientId);
+		const nextClient: AcpClientConfig = existing
+			? { ...existing, enabled: true }
+			: {
+					id: entry.clientId,
+					name: entry.name,
+					command: entry.command,
+					args: entry.args,
+					enabled: true,
+				};
+		const nextList = existing
+			? clients.map((item) => (item.id === entry.clientId ? nextClient : item))
+			: [...clients, nextClient];
+		if (!isAcpClientCatalog(nextList)) return;
+		setSaving(true);
+		const ok = await persistAcpSettings({ acpClients: nextList });
+		setSaving(false);
+		if (!ok) {
+			toast.error(t("settings.acp.saveFailed"));
+			return;
+		}
+		toast.success(t("settings.acp.activated", { name: nextClient.name }));
+	};
+
+	const installClaudeCli = () => {
+		if (busy || dirty || !canUseStore) return;
+		setInstallingClaudeCli(true);
+		void getTransport()
+			.request("acp.store.installClaudeCli", {})
+			.then((catalog) => {
+				setStoreCatalog(catalog);
+				toast.success(t("settings.acp.claudeCliInstalled"));
+			})
+			.catch(() => {
+				toast.error(t("settings.acp.claudeCliInstallFailed"));
+			})
+			.finally(() => setInstallingClaudeCli(false));
+	};
 
 	const save = async () => {
 		if (
@@ -637,23 +779,115 @@ export function AcpSettings() {
 	return (
 		<section data-testid="settings-acp" className="flex min-w-0 flex-col gap-16">
 			<div className="flex flex-wrap items-start justify-between gap-8">
-				<div className="flex min-w-0 flex-col gap-4">
+				<div className="flex min-w-0 flex-1 flex-col gap-4">
 					<h3 className="tr-title-section text-text-default">{t("settings.acp.title")}</h3>
 					<p className="text-text-muted tr-text-metadata">{t("settings.acp.description")}</p>
 					<p className="text-text-muted tr-text-metadata">{t("settings.acp.installHint")}</p>
+					{storeCatalog ? (
+						<p data-testid="acp-host-os" className="text-text-subtle tr-text-metadata">
+							{formatHostOsLabel(storeCatalog.host, t)}
+						</p>
+					) : null}
 				</div>
-				<Button
-					type="button"
-					variant="primary"
-					size="m"
-					iconLeft={RiAddLine}
-					disabled={busy || dirty}
-					onClick={openAddForm}
-					data-testid="acp-client-add"
-				>
-					{t("settings.acp.addClient")}
-				</Button>
+				<div className="flex flex-wrap items-center gap-6">
+					{canUseStore ? (
+						<Button
+							type="button"
+							variant={showStore ? "primary" : "outline"}
+							size="m"
+							iconLeft={RiStore2Line}
+							disabled={busy || dirty}
+							onClick={() => {
+								const next = !showStore;
+								setShowStore(next);
+								if (next && !storeCatalog) void loadStoreCatalog(false);
+							}}
+							data-testid="acp-store-toggle"
+						>
+							{showStore ? t("settings.acp.storeButtonClose") : t("settings.acp.storeButton")}
+						</Button>
+					) : null}
+					<Button
+						type="button"
+						variant="primary"
+						size="m"
+						iconLeft={RiAddLine}
+						disabled={busy || dirty}
+						onClick={openAddForm}
+						data-testid="acp-client-add"
+					>
+						{t("settings.acp.addClient")}
+					</Button>
+				</div>
 			</div>
+
+			{showStore && canUseStore ? (
+				<AcpStorePanel
+					catalog={storeCatalog}
+					loading={storeLoading}
+					busy={busy || dirty}
+					installingId={installingStoreId}
+					uninstallingId={uninstallingStoreId}
+					onRefresh={() => void loadStoreCatalog(true)}
+					onInstall={(entry) => void installFromStore(entry)}
+					onUninstall={(entry) => void uninstallFromStore(entry)}
+					onActivateFromSystem={(entry) => void activateFromSystem(entry)}
+				/>
+			) : null}
+
+			{missingRecommended.length > 0 ? (
+				<div
+					data-testid="acp-recommended"
+					className="flex min-w-0 flex-col gap-8 rounded-md border border-border-default bg-container-content-bg p-12"
+				>
+					<span className="tr-text-label-pill text-text-muted">
+						{t("settings.acp.recommendedTitle")}
+					</span>
+					<ul className="flex min-w-0 flex-col gap-8">
+						{missingRecommended.map((entry) => (
+							<li
+								key={entry.id}
+								className="flex min-w-0 flex-wrap items-center justify-between gap-8 rounded-sm border border-border-default bg-control-bg px-12 py-8"
+							>
+								<div className="flex min-w-0 flex-1 flex-wrap items-center gap-8">
+									<span className="tr-title-compact text-text-default">{entry.name}</span>
+									<span className="rounded-sm border border-border-default bg-container-content-bg px-6 py-2 tr-text-metadata text-text-muted">
+										{entry.installed
+											? t("settings.acp.detectedPathBadge")
+											: t("settings.acp.notInstalledBadge")}
+									</span>
+								</div>
+								<div className="flex flex-wrap items-center gap-6">
+									{entry.installed ? (
+										<Button
+											type="button"
+											variant="primary"
+											size="s"
+											disabled={busy || dirty}
+											onClick={() => void activateFromSystem(entry)}
+										>
+											{t("settings.acp.activate")}
+										</Button>
+									) : entry.preferredMethod !== null ? (
+										<Button
+											type="button"
+											variant="primary"
+											size="s"
+											iconLeft={RiDownloadLine}
+											disabled={busy || dirty}
+											onClick={() => void installFromStore(entry)}
+										>
+											{installingStoreId === entry.id
+												? t("settings.acp.storeInstalling")
+												: t("settings.acp.installFromStore")}
+										</Button>
+									) : null}
+								</div>
+							</li>
+						))}
+					</ul>
+				</div>
+			) : null}
 
 			<SettingsNotice variant="warning" testId="settings-acp-v2-warning">
 				{t("settings.acp.v2Warning")}
@@ -809,12 +1043,23 @@ export function AcpSettings() {
 			<ul className="flex min-w-0 flex-col gap-12">
 				{clients.map((client) => {
 					const result = checkResults[client.id];
+					const detected = storeCatalog?.detectedClients[client.id];
+					const storeEntry = storeByClientId.get(client.id);
+					const isClaudeClient =
+						client.id === "claude" || fileName(client.command).toLowerCase().includes("claude");
 					const authMethods: AcpAuthMethodSummary[] = result?.authMethods ?? [];
 					const clientModelCatalog = modelCatalogs[client.id];
 					const liveAuth = authLive[client.id];
 					const logoutState = logoutFeedback[client.id];
 					const isAuthenticatingThis = authenticating?.clientId === client.id;
 					const isSignedIn = Boolean(result?.available && result.authenticated === true);
+					const isReady = Boolean(
+						client.enabled && result?.available && result.authenticated !== false,
+					);
+					const isNotInstalled = Boolean(
+						(detected && !detected.installed) ||
+							(result && !result.available && result.issue === "executable"),
+					);
 					const showAuthSection =
 						canLoginInline &&
 						result?.available &&
@@ -843,6 +1088,15 @@ export function AcpSettings() {
 													: result.agentTitle}
 											</span>
 										) : null}
+										{isReady && !isSignedIn ? (
+											<span
+												data-testid={`acp-client-ready-badge-${client.id}`}
+												className="inline-flex items-center gap-4 rounded-sm border border-feedback-success bg-feedback-success-subtle px-6 py-2 tr-text-metadata text-feedback-success"
+											>
+												<RiShieldCheckLine className="size-12 shrink-0" aria-hidden="true" />
+												{t("settings.acp.readyBadge")}
+											</span>
+										) : null}
 										{isSignedIn ? (
 											<span
 												data-testid={`acp-client-auth-badge-${client.id}`}
@@ -869,7 +1123,22 @@ export function AcpSettings() {
 												{t("settings.acp.checking")}
 											</span>
 										) : null}
-										{!client.enabled ? (
+										{!client.enabled && detected?.installed ? (
+											<span className="rounded-sm border border-border-default bg-container-content-bg px-6 py-2 tr-text-metadata text-text-default">
+												{detected.managed
+													? t("settings.acp.installedManagedBadge")
+													: t("settings.acp.detectedPathBadge")}
+											</span>
+										) : null}
+										{isNotInstalled ? (
+											<span
+												data-testid={`acp-client-installed-badge-${client.id}`}
+												className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted"
+											>
+												{t("settings.acp.notInstalledBadge")}
+											</span>
+										) : null}
+										{!client.enabled && !isNotInstalled && !detected?.installed ? (
 											<span className="rounded-sm border border-border-default px-6 py-2 tr-text-metadata text-text-muted">
 												{t("settings.acp.disabledBadge")}
 											</span>
@@ -993,12 +1262,42 @@ export function AcpSettings() {
 								) : null}
 
 								<div className="flex flex-wrap items-center gap-6 border-border-default border-t pt-8">
+									{!client.enabled && detected?.installed ? (
+										<Button
+											type="button"
+											variant="primary"
+											size="m"
+											disabled={dirty || busy}
+											onClick={() => void toggleClientEnabled(client, true)}
+											data-testid={`acp-client-activate-${client.id}`}
+										>
+											{t("settings.acp.activate")}
+										</Button>
+									) : null}
+									{isNotInstalled &&
+									storeEntry &&
+									storeEntry.preferredMethod !== null &&
+									canUseStore ? (
+										<Button
+											type="button"
+											variant="primary"
+											size="m"
+											iconLeft={RiDownloadLine}
+											disabled={dirty || busy}
+											onClick={() => void installFromStore(storeEntry)}
+											data-testid={`acp-client-install-${client.id}`}
+										>
+											{installingStoreId === storeEntry.id
+												? t("settings.acp.storeInstalling")
+												: t("settings.acp.installFromStore")}
+										</Button>
+									) : null}
 									<Button
 										type="button"
 										variant="outline"
 										size="m"
 										iconLeft={RiRefreshLine}
-										disabled={dirty || busy}
+										disabled={dirty || busy || !client.enabled}
 										onClick={() => void check(client.id)}
 										data-testid={`acp-client-check-${client.id}`}
 									>
@@ -1070,6 +1369,114 @@ export function AcpSettings() {
 								</div>
 							</div>
 							<div className="flex min-w-0 flex-col gap-8">
+								{isClaudeClient && storeCatalog ? (
+									<div
+										data-testid="acp-claude-companion"
+										className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default bg-container-content-bg p-12"
+									>
+										<div className="flex flex-wrap items-center justify-between gap-8">
+											<span className="tr-text-label-pill text-text-muted">
+												{t("settings.acp.claudeCompanionTitle")}
+											</span>
+											<div className="flex flex-wrap items-center gap-6">
+												<span
+													className={
+														storeCatalog.host.claudeCliInstalled
+															? "rounded-sm border border-border-default bg-control-bg px-6 py-2 tr-text-metadata text-text-default"
+															: "rounded-sm border border-feedback-warning bg-feedback-warning-subtle px-6 py-2 tr-text-metadata text-feedback-warning"
+													}
+												>
+													{storeCatalog.host.claudeCliInstalled
+														? t("settings.acp.claudeCliInstalled")
+														: t("settings.acp.claudeCliMissing")}
+												</span>
+												{storeCatalog.host.claudeCliAuthenticated ? (
+													<span className="inline-flex items-center gap-4 rounded-sm border border-feedback-success bg-feedback-success-subtle px-6 py-2 tr-text-metadata text-feedback-success">
+														<RiShieldCheckLine className="size-12 shrink-0" aria-hidden="true" />
+														{storeCatalog.host.claudeCliPlan
+															? t("settings.acp.claudeCliSignedInPlan", {
+																	plan: storeCatalog.host.claudeCliPlan,
+																})
+															: t("settings.acp.claudeCliSignedIn")}
+													</span>
+												) : null}
+											</div>
+										</div>
+										{!storeCatalog.host.claudeCliInstalled ? (
+											<div className="flex flex-wrap items-center gap-8">
+												{storeCatalog.host.hasNpm ? (
+													<Button
+														type="button"
+														variant="outline"
+														size="s"
+														iconLeft={RiDownloadLine}
+														disabled={busy || dirty}
+														onClick={() => void installClaudeCli()}
+														data-testid="acp-claude-cli-install"
+													>
+														{installingClaudeCli
+															? t("settings.acp.claudeCliInstalling")
+															: t("settings.acp.claudeCliInstall")}
+													</Button>
+												) : (
+													<p className="tr-text-metadata text-text-muted">
+														{t("settings.acp.claudeCliNpmMissing")}
+													</p>
+												)}
+											</div>
+										) : !storeCatalog.host.claudeCliAuthenticated ? (
+											<div className="flex flex-wrap items-center gap-8">
+												<Button
+													type="button"
+													variant="primary"
+													size="s"
+													iconLeft={RiTerminalBoxLine}
+													disabled={busy || dirty}
+													onClick={() => setClaudeCliLoginOpen(true)}
+													data-testid="acp-claude-cli-login"
+												>
+													{t("settings.acp.claudeCliSignIn")}
+												</Button>
+											</div>
+										) : null}
+										{claudeCliLoginOpen ? (
+											<div className="flex min-w-0 flex-col gap-4">
+												<Suspense
+													fallback={
+														<p role="status" className="tr-text-metadata text-text-muted">
+															{t("settings.acp.terminalLoading")}
+														</p>
+													}
+												>
+													<AcpAuthTerminal
+														clientId="claude"
+														methodId="claude-cli"
+														claudeCliAuth
+														onExit={(success) => {
+															setClaudeCliLoginOpen(false);
+															void loadStoreCatalog(false);
+															if (success) {
+																toast.success(t("settings.acp.loginSucceeded"));
+																if (client.enabled) void check(client.id);
+															} else {
+																toast.error(t("settings.acp.loginFailed"));
+															}
+														}}
+													/>
+												</Suspense>
+												<Button
+													type="button"
+													variant="outline"
+													size="s"
+													className="self-start"
+													onClick={() => setClaudeCliLoginOpen(false)}
+												>
+													{t("settings.acp.cancelLogin")}
+												</Button>
+											</div>
+										) : null}
+									</div>
+								) : null}
 								{result && !result.available ? (
 									<span
 										data-testid={`acp-client-status-${client.id}`}

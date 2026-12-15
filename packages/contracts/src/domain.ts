@@ -2160,6 +2160,20 @@ export const DEFAULT_ACP_CLIENTS: AcpClientConfig[] = [
 		args: ["acp"],
 		enabled: true,
 	},
+	{
+		id: "opencode",
+		name: "OpenCode",
+		command: "opencode",
+		args: ["acp"],
+		enabled: false,
+	},
+	{
+		id: "claude",
+		name: "Claude Agent",
+		command: "claude-agent-acp",
+		args: [],
+		enabled: false,
+	},
 ];
 
 export function isAcpClientConfig(value: unknown): value is AcpClientConfig {
@@ -2339,6 +2353,71 @@ export interface AcpClientCheckResult {
 	mcpHttpSupported?: boolean;
 	agentTitle?: string;
 	agentVersion?: string;
+}
+
+export type AcpPlatformTarget =
+	| "darwin-aarch64"
+	| "darwin-x86_64"
+	| "linux-aarch64"
+	| "linux-x86_64"
+	| "windows-aarch64"
+	| "windows-x86_64";
+
+export type AcpDistributionKind = "binary" | "npx" | "uvx";
+
+export interface AcpHostEnvironment {
+	os: "macos" | "linux" | "windows";
+	arch: "arm64" | "x64";
+	target: AcpPlatformTarget | null;
+	hasNpm: boolean;
+	hasNpx: boolean;
+	hasBunx: boolean;
+	hasUvx: boolean;
+	claudeCliInstalled: boolean;
+	claudeCliAuthenticated: boolean;
+	claudeCliPlan?: string;
+}
+
+export interface AcpClientDetection {
+	installed: boolean;
+	managed: boolean;
+}
+
+export interface AcpStoreEntry {
+	id: string;
+	clientId: string;
+	name: string;
+	version: string;
+	description: string;
+	authors: string[];
+	license?: string;
+	repository?: string;
+	website?: string;
+	availableMethods: AcpDistributionKind[];
+	preferredMethod: AcpDistributionKind | null;
+	supportedTargets: string[];
+	command: string;
+	args: string[];
+	installed: boolean;
+	managed: boolean;
+	installSource: "managed" | "path" | null;
+	configured: boolean;
+	enabled: boolean;
+	featured: boolean;
+	requiresClaudeCli?: boolean;
+}
+
+export interface AcpStoreCatalog {
+	source: "registry" | "fallback";
+	registryUrl: string;
+	host: AcpHostEnvironment;
+	detectedClients: Record<string, AcpClientDetection>;
+	agents: AcpStoreEntry[];
+}
+
+export interface AcpStoreInstallResult {
+	client: AcpClientConfig;
+	catalog: AcpStoreCatalog;
 }
 
 export interface ExtensionCatalogEntry {

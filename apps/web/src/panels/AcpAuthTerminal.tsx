@@ -30,6 +30,7 @@ interface Props {
 	clientId: string;
 	methodId: string;
 	workspaceId?: string;
+	claudeCliAuth?: boolean;
 	onExit: (success: boolean) => void;
 }
 
@@ -92,7 +93,13 @@ function fitTerminal(fit: FitAddon): void {
 	} catch {}
 }
 
-export default function AcpAuthTerminal({ clientId, methodId, workspaceId, onExit }: Props) {
+export default function AcpAuthTerminal({
+	clientId,
+	methodId,
+	workspaceId,
+	claudeCliAuth = false,
+	onExit,
+}: Props) {
 	const t = useT();
 	const hostRef = useRef<HTMLDivElement>(null);
 	const [detectedAuth, setDetectedAuth] = useState<{ url: string; code?: string } | null>(null);
@@ -201,6 +208,7 @@ export default function AcpAuthTerminal({ clientId, methodId, workspaceId, onExi
 			}
 		};
 		const cancelStart = (): void => {
+			if (claudeCliAuth) return;
 			void transport.request("acp.client.authTerminal.cancelStart", { clientId }).catch(() => {});
 		};
 		const handleStartResult = (result: { id: string }): void => {
@@ -233,11 +241,16 @@ export default function AcpAuthTerminal({ clientId, methodId, workspaceId, onExi
 				const startParams = workspaceId
 					? { workspaceId, clientId, methodId, ...startSize }
 					: { clientId, methodId, ...startSize };
+				const startRequest = claudeCliAuth
+					? transport.request("acp.claude.authTerminal.start", startSize, {
+							timeoutMs: 60_000,
+						})
+					: transport.request("acp.client.authTerminal.start", startParams, {
+							timeoutMs: 60_000,
+						});
 				startRequestPending = true;
 				try {
-					const result = await transport.request("acp.client.authTerminal.start", startParams, {
-						timeoutMs: 60_000,
-					});
+					const result = await startRequest;
 					startRequestPending = false;
 					sizeSync.acknowledge(startSize);
 					handleStartResult(result);

@@ -20,6 +20,7 @@ import {
 	ACP_MODEL_CATALOG_PROTOCOL_VERSION,
 	ACP_SESSION_TITLE_PROTOCOL_VERSION,
 	ACP_START_TIMEOUT_PROTOCOL_VERSION,
+	ACP_STORE_PROTOCOL_VERSION,
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ANDROID_EMULATOR_CAPTURE_PROTOCOL_VERSION,
@@ -244,6 +245,16 @@ test("ACP session title updates are versioned at protocol v103", () => {
 test("ACP start timeout configuration is versioned at protocol v104", () => {
 	expect(ACP_START_TIMEOUT_PROTOCOL_VERSION).toBe(104);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ACP_START_TIMEOUT_PROTOCOL_VERSION);
+});
+
+test("ACP store and detection methods are versioned at protocol v156", () => {
+	expect(ACP_STORE_PROTOCOL_VERSION).toBe(156);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ACP_STORE_PROTOCOL_VERSION);
+	expect(WS_METHODS.acpStoreList).toBe("acp.store.list");
+	expect(WS_METHODS.acpStoreInstall).toBe("acp.store.install");
+	expect(WS_METHODS.acpStoreUninstall).toBe("acp.store.uninstall");
+	expect(WS_METHODS.acpStoreInstallClaudeCli).toBe("acp.store.installClaudeCli");
+	expect(WS_METHODS.acpClaudeAuthTerminalStart).toBe("acp.claude.authTerminal.start");
 });
 
 test("Android emulator controls are versioned at protocol v100", () => {
@@ -1098,7 +1109,7 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(SANDBOX_PROTOCOL_VERSION).toBe(153);
 	expect(SANDBOX_TERMINAL_PROTOCOL_VERSION).toBe(154);
 	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
-	expect(PROTOCOL_VERSION).toBe(155);
+	expect(PROTOCOL_VERSION).toBe(156);
 	expect(SSH_PROTOCOL_VERSION).toBe(155);
 	expect(WS_METHODS.sshExec).toBe("ssh.exec");
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");
