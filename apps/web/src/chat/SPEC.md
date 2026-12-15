@@ -346,8 +346,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   user stopped the parent) is unanswered, so the round closer goes before it.
 - `divider` — the round-end summary (`TurnDivider` + pure `turnDivider` deriver), anchored the instant a
   round ends. It is **one footer line centered between two thin rules**, led by the outcome and time —
-  “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips. In a
-  narrow column the items wrap as whole units and the rules shrink away. The store's textless success
+  “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips, each an `InlineButton` set in the line's own type
+  ([[module-ui]] § Inline actions). In a narrow column the items wrap as whole units and the rules shrink away. The store's textless success
   marker renders no row; it times the round and marks it done. The
   outcome comes from the round's last reply first (a failed or `aborted` reply), then the closer, so a
   reloaded chat, which has no success markers, reads the same as a live one. Only a closer error (one with a
@@ -365,9 +365,11 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   construction even before the graph snapshot catches up. Why it matters: a spec is often **gitignored**
   scratch (`.thinkrail/context/`), so counting it as a "changed file" deep-linked the user to a Changes view
   that structurally cannot show it. Each chip now routes to the panel that owns the artifact.
-  **One artifact → the chip is a direct deep link; several → it is a disclosure** that expands the round's
-  set as a list right here in the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one
-  path. The set is kept in the chat rather than framed over the panels on purpose: it belongs to *this
+  **Every chip is a disclosure, whatever its count**: it expands the round's set as a list right here in
+  the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one path. A chip with one
+  artifact expands a one-row list too, so a click on a chip always means "show the round's list" and
+  opening a file is always a row click. *Superseded (2026-12, user-settled):* a one-artifact chip used to be
+  a direct deep link, so the same click sometimes expanded the chip and sometimes navigated away. The set is kept in the chat rather than framed over the panels on purpose: it belongs to *this
   round*, while the panels show *now* — a round from days ago would mark rows that have since moved on (or,
   for Changes, are no longer in the diff at all). It also keeps the count honest: clicking "5 files changed"
   can never quietly surface just the first one, and the handlers take exactly ONE path, so nothing
@@ -381,12 +383,13 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   opener-to-next-opener rule as the receipts below; the host stamps a round with the delivered prompt's own
   timestamp, so a follow-up queued into a running agent gets its own round — and a later round that touches
   a file again lists it too without taking it from the earlier one. Rows are named by their path inside the artifacts folder; the chip reveals the
-  Artifacts tool and opens a file through the transcript's `onOpenFile`.
+  Artifacts tool and a row opens its file through the transcript's `onOpenFile`.
 - The chips are a **switch, not independent folds**: at most one list is open, choosing another
   side replaces it, and re-choosing the open one clears the selection. That invariant is *structural* — the
   divider stores the **selected key** (`useSelection`, one entry per divider row), so no state exists in
   which both are expanded. Expanding also **reveals the owning singleton side tool** (`onReveal` → the
-  store's arrangement-agnostic tool-reveal intent) without surfacing any path, which is what makes the pair
+  store's arrangement-agnostic tool-reveal intent, with `focus: false` so keyboard focus stays on the chip
+  and Tab still reaches the list) without surfacing any path, which is what makes the pair
   read as switching between Specs and Changes; closing is “never mind” and leaves the tool where the user
   last sent it.
 - **The host's turn receipt beats tool arguments.** `deriveRows` also takes **this chat's** recorded agent
@@ -440,7 +443,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
 Row/step ids are stable across streaming snapshots (the outer run's first atomic-step id, each thinking
 block's message-anchored index, and each tool's own id — pi appends, never reorders), so fold state survives
 re-derivation and virtualization: **every fold surface (outer activity groups, nested thinking groups, tool
-rows, `ToolCard`, the divider's multi-artifact chips) records manual toggles in the shared `foldState` cache**
+rows, `ToolCard`, the divider's artifact chips) records manual toggles in the shared `foldState` cache**
 (`foldState.ts`, keyed by row/step id. Two hooks over that module: **`useFold`** for independent booleans,
 and **`useSelection`** for a single-choice group — the divider's chips, which store the *selected key* under
 `${rowId}:artifacts` rather than a boolean per side, so "only one list open" cannot be violated;
@@ -1372,7 +1375,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   in every connected client), and a
   **zoomed-stage preview pane** + **scope picker** — see the next bullet),
   **`ModelEffortPicker`** (the one **model · effort pill** — or, as `variant="bubble"`, the composer's
-  ring-and-glyph bubble trigger over the same popover —, also mounted by `NewWorkspaceDialog` in
+  glyph-only bubble trigger over the same popover, its effort on a ring or, given `frame`, on the button's
+  own border —, also mounted by `NewWorkspaceDialog` in
   pre-session mode and by Settings › Models for its Chat model and Review model pairs — the Settings
   props are below). Decision: a chat's model and effort
   are **one fact with two parts**, shown by one borderless trigger (`[vendor glyph] name ▂▄▆ level
@@ -1639,9 +1643,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     click never expands the box under the pointer (the frame then focuses the field); a press on the field's
     own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
   - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
-    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph inside an **effort
-    ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'
-    scale; empty for off) in the level's tone. Hover names `model · effort`; a click opens the same picker
+    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph (16px in the 36px
+    bubble) with the effort drawn **on the button's frame** (`EffortFrame`, user-settled 2026-12,
+    `effort-border` mockup A): a 2px band over the 1px border, clockwise from the top centre, as long as
+    the level's rank among the model's reasoning levels (`effortShare`, the bars' scale) in the level's
+    tone — so the top level, **max** where the model has it, closes the contour, and off shows the plain
+    border. The band is one `pathLength`-normalised SVG rect on the padding box (`rx` = the 6px radius less
+    the border); its start offset is the top edge's half-straight over the perimeter, computed from the
+    island's `modelSize` in `composerGeometry`, so the 24px header bubble starts at its own centre too.
+    *Superseded:* an effort ring inside the button around a 14px glyph — two concentric outlines in 36px.
+    The expanded composer's narrow-footer bubble (`PICKER_BUBBLE`, 28px, borderless) keeps the ring
+    (user decision: the expanded composer does not change). Hover names `model · effort`; a click opens the same picker
     popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
     even over an unfocused draft. Expanded, it is gone: the footer has the picker. With no current model it
     is a labelled **Select model** chip (review finding, 2026-12), and under a 320px chat it hides so the
@@ -1708,8 +1720,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     picker and the widths `footerFit` reserves, the island and header-island heights (model bubble, shell,
     collapsed editor, island controls, Stop and Send) and the bubble heights per placement — so the fit
     math and the classes cannot drift. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
-    resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
-    reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
+    resources are visible, the Resources tool open or not, and always open the card (*Superseded (2026-12):*
+    revealing the tool instead while it showed, and before that hiding them while the inspector was open;
     *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:
     the host removes a queued message by draining and re-queueing the lane, and the transient empty
     `queue_update` would otherwise unmount the bubble under the card. Held rows show with Edit and
@@ -2390,8 +2402,8 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
   bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
   rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
   Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
-  It also closes whenever it stops floating (it docks, the tool shows, resources become unavailable, or
-  nothing runs and no server needs attention — the card would have no column), so it never reappears on
+  It also closes whenever it stops floating (it docks, resources become unavailable, or nothing runs and
+  no server needs attention — the card would have no column), so it never reappears on
   its own when that ends.
 - **Docked** while **pinned** and the chat has live work or an MCP server needing attention
   (`DockedResourcesCard`): at the bottom edge between the transcript and the message box, or first under
@@ -2400,8 +2412,11 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
 - **Nothing** while no work runs and no MCP server needs attention, pinned or not: every column would be
   empty (*Card* in [[submodule-web-chat-resources]]). *Superseded (2026-12):* a pinned card opened while idle
   floated.
-- **Absent** while the Resources tool shows in the workspace (`selectLayoutToolShowing`): the tool is the
-  fuller view, and the bubbles reveal it instead.
+- **Beside the tool** (user-settled 2026-12, `resources` mockup 3.5): the card and the Resources tool
+  live independently — a bubble always opens the card and a pinned card stays docked while the tool shows;
+  Open all still reveals the tool. *Superseded:* no card while the tool showed, the bubbles revealing the
+  tool instead — the card is the glance next to the chat you type in, the tool the full list, and hiding
+  one for the other made a bubble's behaviour depend on a pane elsewhere.
 **Edge in newest first** (user-settled 2026-12, `resources-composer-card` mockup A/B): under the header
 by default, since the card then opens next to the bubble that called it and mirrors with the rest of the
 chrome; *At the bottom* frees the newest messages at the cost of "pressed here, appeared there". At the
