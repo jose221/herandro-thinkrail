@@ -314,7 +314,8 @@ try {
 	console.log(
 		`check-extension-packages: node ${run("node", ["--version"], repoRoot).trim()}, npm ${run("npm", ["--version"], repoRoot).trim()}, bun ${Bun.version}`,
 	);
-	assertDocumentedRanges(sharedApi(sdk.dir));
+	const api = sharedApi(sdk.dir);
+	assertDocumentedRanges(api);
 	const tarballs = new Map<PiPackage, string>();
 	for (const pkg of packages) {
 		const tarball = packPiPackage(pkg, scratch);
@@ -348,7 +349,7 @@ try {
 			type: "module",
 			keywords: ["thinkrail-extension"],
 			thinkrail: {
-				api: "1.0",
+				api,
 				server: "./server/index.ts",
 				web: "./dist/web.js",
 				styles: "./dist/web.css",
