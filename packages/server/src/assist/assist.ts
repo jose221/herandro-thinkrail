@@ -141,7 +141,7 @@ function clip(text: string, max: number): string {
 	return text.length <= max ? text : `${text.slice(0, max)}…`;
 }
 
-const PR_DESCRIPTION_SYSTEM =
+export const PR_DESCRIPTION_SYSTEM =
 	"Write the description of a pull request from its branch facts: the commit subjects, a diff stat, " +
 	"and, when present, the author's work plan. Output GitHub Markdown only, no preamble and no code " +
 	"fence around the whole body. Explain what changed and why for a reviewer; never invent tests, " +
@@ -185,7 +185,7 @@ export async function suggestPrDescription(input: PrDescriptionInput): Promise<s
 	}
 }
 
-function buildPrDescriptionPrompt(input: PrDescriptionInput): string | null {
+export function buildPrDescriptionPrompt(input: PrDescriptionInput): string | null {
 	const commits = input.commits.map((c) => c.trim()).filter(Boolean);
 	const stat = input.diffStat.trim();
 	if (commits.length === 0 && !stat) return null;
@@ -232,7 +232,9 @@ export interface CommitMessageInput {
 	extraParams?: Record<string, unknown> | undefined;
 }
 
-export async function suggestCommitMessage(input: CommitMessageInput): Promise<string | null> {
+export function buildCommitMessageRequest(
+	input: CommitMessageInput,
+): { system: string; prompt: string } | null {
 	if (input.files.length === 0 && !input.diff.trim()) return null;
 	const custom = input.systemPrompt?.trim();
 	const resolvedCustom = custom ? custom.replaceAll("$GIT_BRANCH_NAME", input.branch) : "";
@@ -249,10 +251,27 @@ export async function suggestCommitMessage(input: CommitMessageInput): Promise<s
 	if (input.diff.trim()) {
 		parts.push(`Diff excerpt:\n${clip(input.diff, 9000)}`);
 	}
+	return { system, prompt: parts.join("\n\n") };
+}
+
+export function cleanCommitMessage(text: string): string | null {
+	const clean = text
+		.trim()
+		.replace(/^```[a-z]*\n?/i, "")
+		.replace(/\n?```$/, "")
+		.trim()
+		.slice(0, COMMIT_MESSAGE_MAX_LENGTH)
+		.trim();
+	return hasTitleContent(clean) ? clean : null;
+}
+
+export async function suggestCommitMessage(input: CommitMessageInput): Promise<string | null> {
+	const built = buildCommitMessageRequest(input);
+	if (!built) return null;
 	try {
 		const { text } = await runOneShot({
-			system,
-			prompt: parts.join("\n\n"),
+			system: built.system,
+			prompt: built.prompt,
 			tier: "cheap",
 			...(input.model ? { model: input.model } : {}),
 			...(input.thinking ? { thinking: input.thinking } : {}),
@@ -260,14 +279,7 @@ export async function suggestCommitMessage(input: CommitMessageInput): Promise<s
 			maxTokens: COMMIT_MESSAGE_MAX_TOKENS,
 			signal: AbortSignal.timeout(COMMIT_MESSAGE_TIMEOUT_MS),
 		});
-		const clean = text
-			.trim()
-			.replace(/^```[a-z]*\n?/i, "")
-			.replace(/\n?```$/, "")
-			.trim()
-			.slice(0, COMMIT_MESSAGE_MAX_LENGTH)
-			.trim();
-		return hasTitleContent(clean) ? clean : null;
+		return cleanCommitMessage(text);
 	} catch {
 		return null;
 	}

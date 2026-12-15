@@ -1,5 +1,10 @@
 export { AcpChatPane } from "./AcpChatPane";
-export { AcpModelPicker, AcpWorkspacePicker, type SelectedAcpModel } from "./AcpModelPicker";
+export {
+	AcpModelPicker,
+	AcpWorkspacePicker,
+	type SelectedAcpEffort,
+	type SelectedAcpModel,
+} from "./AcpModelPicker";
 export { AcpNewChatDialog } from "./AcpNewChatDialog";
 export type { AcpStreamingDraft } from "./acpStore";
 export { useAcpStore } from "./acpStore";

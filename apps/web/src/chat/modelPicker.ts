@@ -1,6 +1,19 @@
 import type { ProviderAuthKind, ThinkingLevel, WireModel } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
+import {
+	COSTLY_LEVELS,
+	EFFORT_BAR_HEIGHTS,
+	effortPosition,
+	effortShareValue,
+	effortTone,
+	LEVEL_HINT,
+	LEVEL_LABEL,
+	type LevelTone,
+	litEffortBars,
+} from "../components/EffortControl";
+
+export { COSTLY_LEVELS, EFFORT_BAR_HEIGHTS, LEVEL_HINT, LEVEL_LABEL, type LevelTone };
 
 export function formatContext(tokens: number): string {
 	if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`.replace(".0", "");
@@ -62,60 +75,24 @@ export function describeAuth(t: Translator, model: WireModel): string | null {
 	return model.auth.detail ? `${label} · ${model.auth.detail}` : label;
 }
 
-export const LEVEL_HINT = {
-	off: "chat.modelPicker.levelHint.off",
-	minimal: "chat.modelPicker.levelHint.minimal",
-	low: "chat.modelPicker.levelHint.low",
-	medium: "chat.modelPicker.levelHint.medium",
-	high: "chat.modelPicker.levelHint.high",
-	xhigh: "chat.modelPicker.levelHint.xhigh",
-	max: "chat.modelPicker.levelHint.max",
-} satisfies Record<ThinkingLevel, MessageKey>;
-
-export const LEVEL_LABEL = {
-	off: "chat.modelPicker.level.off",
-	minimal: "chat.modelPicker.level.minimal",
-	low: "chat.modelPicker.level.low",
-	medium: "chat.modelPicker.level.medium",
-	high: "chat.modelPicker.level.high",
-	xhigh: "chat.modelPicker.level.xhigh",
-	max: "chat.modelPicker.level.max",
-} satisfies Record<ThinkingLevel, MessageKey>;
-
-/** Levels whose cost deserves a warning beside the hint (what Codex and Claude.ai flag). */
-export const COSTLY_LEVELS: ReadonlySet<ThinkingLevel> = new Set<ThinkingLevel>(["xhigh", "max"]);
-
-export type LevelTone = "cool" | "accent" | "hot";
-
 /** The colour temperature a level reads at: cool for the no/low-reasoning end, hot for the costly tiers. */
 export function levelTone(level: ThinkingLevel): LevelTone {
-	if (COSTLY_LEVELS.has(level)) return "hot";
-	return level === "off" || level === "minimal" || level === "low" ? "cool" : "accent";
+	return effortTone(level);
 }
 
 /** Where `level` sits on the model's own scale, 0 → 100; the slider handle's position. */
 export function levelPosition(level: ThinkingLevel, levels: readonly ThinkingLevel[]): number {
-	const index = levels.indexOf(level);
-	if (index < 0 || levels.length < 2) return 0;
-	return (index / (levels.length - 1)) * 100;
+	return effortPosition(level, levels);
 }
-
-/** The effort bars, shortest first; their count is the scale `litBars` maps a level onto. */
-export const EFFORT_BAR_HEIGHTS = ["h-4", "h-6", "h-8", "h-12"] as const;
 
 /** How many effort bars light up: none for `off`, otherwise the level's rank among the model's reasoning levels scaled onto the bars (never zero). */
 export function litBars(level: ThinkingLevel, levels: readonly ThinkingLevel[]): number {
-	const reasoning: readonly ThinkingLevel[] = levels.filter((candidate) => candidate !== "off");
-	const rank = reasoning.indexOf(level);
-	if (rank < 0) return 0;
-	return Math.max(1, Math.round(((rank + 1) / reasoning.length) * EFFORT_BAR_HEIGHTS.length));
+	return litEffortBars(level, levels);
 }
 
 /** How much of the effort ring fills, 0 → 1: none for `off`, otherwise the level's rank among the model's reasoning levels. */
 export function effortShare(level: ThinkingLevel, levels: readonly ThinkingLevel[]): number {
-	const reasoning: readonly ThinkingLevel[] = levels.filter((candidate) => candidate !== "off");
-	const rank = reasoning.indexOf(level);
-	return rank < 0 ? 0 : (rank + 1) / reasoning.length;
+	return effortShareValue(level, levels);
 }
 
 export interface ProviderGroup {

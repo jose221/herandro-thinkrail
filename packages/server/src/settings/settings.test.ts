@@ -1098,6 +1098,34 @@ test("a malformed defaultModel or reviewModel rejects the whole update before pe
 	expect(existsSync(join(dataDir, "config.json"))).toBe(false);
 });
 
+test("defaultAcp persists, clears via null, and rejects malformed values", () => {
+	const selection = {
+		clientId: "claude",
+		clientName: "Claude Agent",
+		model: { configId: "model", value: "opus", label: "Opus" },
+		effort: { configId: "effort", value: "high", label: "High" },
+	};
+	updateConfig({ defaultAcp: selection });
+	resetConfigCache();
+	expect(getConfig().defaultAcp).toEqual(selection);
+
+	const cleared = updateConfig({ defaultAcp: null });
+	expect("defaultAcp" in cleared).toBe(false);
+	resetConfigCache();
+	expect(getConfig().defaultAcp).toBeUndefined();
+
+	for (const bad of [
+		"claude",
+		{},
+		{ clientId: "" },
+		{ clientId: "claude", model: { configId: "m" } },
+	]) {
+		expect(() => updateConfig({ defaultAcp: bad } as unknown as AppConfigUpdate)).toThrow(
+			"defaultAcp must be an ACP selection or null",
+		);
+	}
+});
+
 test("loadConfig ignores the old layout settings object", () => {
 	writeFileSync(
 		join(dataDir, "config.json"),

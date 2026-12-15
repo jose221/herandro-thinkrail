@@ -2033,6 +2033,8 @@ export interface AppConfig extends ThemePreference {
 	defaultModel?: WireModel;
 	/** New-chat effort; unset defaults to medium. */
 	defaultEffort?: ThinkingLevel;
+	/** Optional default ACP client/model/effort override when using ACP instead of a provider model. */
+	defaultAcp?: AcpModelSelection;
 	/** The model the plan reviewer runs on; unset uses the host's new-chat model default. */
 	reviewModel?: WireModel;
 	/** Reviewer thinking level; unset uses the host's new-chat effort default, never the worker's inherited effort. */
@@ -2119,6 +2121,21 @@ export interface ExtensionWebHalf {
 	url: string;
 	styles?: string;
 	shadowed?: string[];
+}
+
+export interface AcpModelSelection {
+	clientId: string;
+	clientName?: string;
+	model?: {
+		configId: string;
+		value: string;
+		label?: string;
+	};
+	effort?: {
+		configId: string;
+		value: string;
+		label?: string;
+	};
 }
 
 export interface AcpClientConfig {
@@ -2507,6 +2524,7 @@ export type AppConfigUpdate = Partial<
 		AppConfig,
 		| "defaultModel"
 		| "defaultEffort"
+		| "defaultAcp"
 		| "reviewModel"
 		| "reviewEffort"
 		| "recentModels"
@@ -2520,6 +2538,7 @@ export type AppConfigUpdate = Partial<
 	pullRequestFilters?: Record<string, PullRequestFilter | null>;
 	defaultModel?: WireModel | null;
 	defaultEffort?: ThinkingLevel | null;
+	defaultAcp?: AcpModelSelection | null;
 	reviewModel?: WireModel | null;
 	reviewEffort?: ThinkingLevel | null;
 };

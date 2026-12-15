@@ -47,12 +47,15 @@ typed host transport.
   and never enter Pi provider/model state.
 - The shell injects a distinct ACP model picker into the Pi composer's right-hand action group, and
   `NewWorkspaceDialog` mounts `AcpWorkspacePicker` in project modes (`!chat`). Opening either discovers
-  enabled clients' models one at a time and retains the results until the workspace, project, client
-  catalog, or connection generation changes; closing it stops undispatched discoveries. In the composer,
-  choosing a value creates a separate ACP session and applies that model before opening the chat; in
-  `NewWorkspaceDialog`, choosing a value selects that ACP client/model for workspace creation (replacing the
-  Pi model/extra-params pickers until cleared) without changing the active Pi model. An already-open ACP
-  chat is restored through `acp.session.get`, never Pi session methods.
+  enabled clients' models and `thought_level` options one at a time and retains the results until the
+  workspace, project, client catalog, or connection generation changes; closing it stops undispatched
+  discoveries. When a client exposes a `thought_level` option, both pickers dock the shared `EffortSlider`
+  progressive bar into the popover and `AcpChatPane` renders the `EffortBars` + `EffortSlider` control in
+  its header. In the composer, choosing a value creates a separate ACP session and applies that model and
+  chosen effort before opening the chat; in `NewWorkspaceDialog`, choosing a value selects that ACP
+  client/model/effort for workspace creation (replacing the Pi model/extra-params pickers until cleared)
+  without changing the active Pi model. An already-open ACP chat is restored through `acp.session.get`,
+  never Pi session methods.
 - A reconnect rehydrates the host's ACP snapshot before applying live updates for the new generation.
   Events received during hydration are buffered with a bound, replayed onto the snapshot, and discarded
   when the request or connection generation becomes stale.

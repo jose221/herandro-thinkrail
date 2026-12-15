@@ -39,7 +39,8 @@ surface** — no wire method; consumers are host-side flows.
     their bodies; `toPrDescription(raw)` is the output guard (strip a code fence, clamp length, `null` when
     empty).
 - **Public surface (barrel):** `setOneShotRunner`, `suggestPlanSummary`, `toPlanSummary`,
-  `suggestPrDescription`, `suggestCommitMessage`, `toPrDescription`, `CommitMessageInput`,
+  `suggestPrDescription`, `suggestCommitMessage`, `toPrDescription`, `buildCommitMessageRequest`,
+  `cleanCommitMessage`, `buildPrDescriptionPrompt`, `PR_DESCRIPTION_SYSTEM`, `CommitMessageInput`,
   `OneShotRunner`, `PlanSummaryStep`, `PrDescriptionInput`.
 - **Allowed deps:** `agent` (the `completeOnce`/`OneShotRequest`/`OneShotResult` primitive, via its
   barrel); Node.

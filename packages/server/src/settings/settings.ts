@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import {
+	type AcpModelSelection,
 	type AppConfig,
 	type AppConfigUpdate,
 	CODE_FONT_SIZE,
@@ -69,6 +70,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	favoriteModels: true,
 	defaultModel: true,
 	defaultEffort: true,
+	defaultAcp: true,
 	reviewModel: true,
 	reviewEffort: true,
 	reviewAutoFix: true,
@@ -135,6 +137,34 @@ function isWireModelRef(value: unknown): value is WireModel {
 		record.id.length > 0 &&
 		typeof record.name === "string" &&
 		Array.isArray(record.thinkingLevels)
+	);
+}
+
+function isAcpConfigChoice(
+	value: unknown,
+): value is { configId: string; value: string; label?: string } {
+	if (!isPlainObject(value)) return false;
+	return (
+		typeof value.configId === "string" &&
+		value.configId.length > 0 &&
+		value.configId.length <= 256 &&
+		typeof value.value === "string" &&
+		value.value.length > 0 &&
+		value.value.length <= 512 &&
+		(value.label === undefined || (typeof value.label === "string" && value.label.length <= 256))
+	);
+}
+
+function isAcpModelSelection(value: unknown): value is AcpModelSelection {
+	if (!isPlainObject(value)) return false;
+	return (
+		typeof value.clientId === "string" &&
+		value.clientId.length > 0 &&
+		value.clientId.length <= 128 &&
+		(value.clientName === undefined ||
+			(typeof value.clientName === "string" && value.clientName.length <= 256)) &&
+		(value.model === undefined || isAcpConfigChoice(value.model)) &&
+		(value.effort === undefined || isAcpConfigChoice(value.effort))
 	);
 }
 
@@ -323,6 +353,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		worktreeDirectory,
 		defaultModel,
 		defaultEffort,
+		defaultAcp,
 		reviewModel,
 		reviewEffort,
 		favoriteModels,
@@ -367,6 +398,9 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		if (value !== undefined && value !== null && !isWireModelRef(value)) {
 			throw new Error(`${name} must be a model or null`);
 		}
+	}
+	if (defaultAcp !== undefined && defaultAcp !== null && !isAcpModelSelection(defaultAcp)) {
+		throw new Error("defaultAcp must be an ACP selection or null");
 	}
 	if (subagentsEnabled !== undefined && typeof subagentsEnabled !== "boolean") {
 		throw new Error("subagentsEnabled must be a boolean");
@@ -531,6 +565,10 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	if (defaultEffort !== undefined) {
 		if (defaultEffort === null) delete next.defaultEffort;
 		else next.defaultEffort = defaultEffort;
+	}
+	if (defaultAcp !== undefined) {
+		if (defaultAcp === null) delete next.defaultAcp;
+		else next.defaultAcp = defaultAcp;
 	}
 	if (reviewModel !== undefined) {
 		if (reviewModel === null) delete next.reviewModel;

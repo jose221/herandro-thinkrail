@@ -2,28 +2,12 @@ import type { ThinkingLevel } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
+import { EffortBars, TONE_STROKE, TONE_TEXT } from "../components/EffortControl";
 import { useChatActions } from "./ChatActions";
-import {
-	EFFORT_BAR_HEIGHTS,
-	effortShare,
-	LEVEL_LABEL,
-	type LevelTone,
-	levelTone,
-	litBars,
-} from "./modelPicker";
+import { effortShare, LEVEL_LABEL, levelTone } from "./modelPicker";
 import { ProviderGlyph } from "./ProviderGlyph";
 
-export const TONE_TEXT: Record<LevelTone, string> = {
-	cool: "text-feedback-info",
-	accent: "text-primary",
-	hot: "text-feedback-warning",
-};
-
-const TONE_STROKE: Record<LevelTone, string> = {
-	cool: "stroke-feedback-info",
-	accent: "stroke-primary",
-	hot: "stroke-feedback-warning",
-};
+export { TONE_TEXT };
 
 export function EffortRing({
 	level,
@@ -110,28 +94,6 @@ export function EffortFrame({
 				className={TONE_STROKE[levelTone(level)]}
 			/>
 		</svg>
-	);
-}
-
-function EffortBars({
-	level,
-	levels,
-	className,
-}: {
-	level: ThinkingLevel;
-	levels: readonly ThinkingLevel[];
-	className?: string;
-}) {
-	const lit = litBars(level, levels);
-	return (
-		<span aria-hidden className={cn("inline-flex h-12 shrink-0 items-end gap-2", className)}>
-			{EFFORT_BAR_HEIGHTS.map((height, index) => (
-				<span
-					key={height}
-					className={cn("w-2 rounded-xs bg-current", height, index >= lit && "opacity-30")}
-				/>
-			))}
-		</span>
 	);
 }
 

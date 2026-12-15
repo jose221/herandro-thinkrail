@@ -113,6 +113,7 @@ import {
 	supportsChatAttachments,
 	uploadPromptFiles,
 } from "@/transport";
+import { toSelectedAcpModel } from "./AiModelConfigControl";
 import { BranchPicker } from "./BranchPicker";
 import { useBranchList } from "./branches";
 import { canStartProjectlessChat, startProjectlessChat } from "./chatActions";
@@ -379,10 +380,21 @@ export function NewWorkspaceDialog({
 								},
 							}
 						: {}),
+					...(retryAcp.effort
+						? {
+								effort: {
+									configId: retryAcp.effort.configId,
+									value: retryAcp.effort.value,
+									label: retryAcp.effort.value,
+								},
+							}
+						: {}),
 				});
 			} else {
 				setSelectedAcp(null);
 			}
+		} else if (opened.defaultAcp && initialTarget !== "chat") {
+			setSelectedAcp(toSelectedAcpModel(opened.defaultAcp, opened.acpClients));
 		} else {
 			setSelectedAcp(null);
 		}
@@ -651,6 +663,14 @@ export function NewWorkspaceDialog({
 									},
 								}
 							: {}),
+						...(selectedAcp.effort
+							? {
+									effort: {
+										configId: selectedAcp.effort.configId,
+										value: selectedAcp.effort.value,
+									},
+								}
+							: {}),
 					}
 				: undefined;
 		if (target === "chat") {
@@ -741,6 +761,7 @@ export function NewWorkspaceDialog({
 									toast.error(errorText(err), t("panels.newWorkspace.chatStartFailed")),
 							}
 						: undefined,
+					acpKickoff.effort,
 				);
 				if (!opened) {
 					toast.error(t("acp.chat.new.openFailed"), t("panels.newWorkspace.chatStartFailed"));

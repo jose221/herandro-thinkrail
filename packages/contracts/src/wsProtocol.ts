@@ -3,6 +3,7 @@ import type {
 	AcpClientCheckResult,
 	AcpConfigOption,
 	AcpDistributionKind,
+	AcpModelSelection,
 	AcpSessionEvent,
 	AcpSessionSnapshot,
 	AcpSessionSummary,
@@ -541,13 +542,7 @@ export interface WorkspaceRemoved {
 export type WorkspaceCreationState = "running" | "interrupted" | "failed";
 export type WorkspaceCreationPhase = "preparing" | "checking-out";
 
-export interface WorkspaceAcpKickoff {
-	clientId: string;
-	model?: {
-		configId: string;
-		value: string;
-	};
-}
+export type WorkspaceAcpKickoff = AcpModelSelection;
 
 export interface WorkspaceKickoff {
 	text: string;
@@ -2608,6 +2603,7 @@ export interface WsMethodMap {
 			model?: string;
 			thinking?: string;
 			extraParams?: Record<string, unknown>;
+			acp?: WorkspaceAcpKickoff;
 		};
 		result: { message: string | null };
 	};

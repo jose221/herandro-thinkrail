@@ -30,9 +30,11 @@ import {
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
+import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { EffortBars, EffortSlider, effortTone, TONE_TEXT } from "../components/EffortControl";
 import { QuietScrollArea } from "../components/QuietScrollArea";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
@@ -187,6 +189,62 @@ function ConfigControl({
 				))}
 			</select>
 		</label>
+	);
+}
+
+function AcpEffortSelect({
+	clientName,
+	option,
+	onChange,
+}: {
+	clientName: string;
+	option: AcpConfigOption;
+	onChange: (value: string) => void;
+}) {
+	const t = useT();
+	const [open, setOpen] = useState(false);
+	const values = option.options.map((choice) => choice.value);
+	const activeChoice =
+		option.options.find((choice) => choice.value === option.currentValue) ?? option.options[0];
+	const activeValue = activeChoice?.value ?? option.currentValue;
+	const activeLabel = activeChoice?.name || activeValue;
+
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger
+				type="button"
+				data-open={open}
+				data-testid="acp-effort-select"
+				aria-label={t("acp.chat.effort")}
+				className="flex min-h-32 min-w-0 items-center gap-6 rounded-full border border-border-default bg-control-bg px-8 py-2 text-text-default tr-text-ui transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:border-control-border-active data-[open=true]:bg-control-bg-selected"
+			>
+				<span className="shrink-0 text-text-muted tr-text-metadata">{t("acp.chat.effort")}</span>
+				<EffortBars
+					level={activeValue}
+					levels={values}
+					className={TONE_TEXT[effortTone(activeValue, values)]}
+				/>
+				<span className="truncate capitalize">{activeLabel}</span>
+				<RiArrowDownSLine aria-hidden className="size-14 shrink-0 text-text-muted" />
+			</PopoverTrigger>
+			<PopoverContent align="start" className="flex w-416 max-w-[calc(100vw-16px)] flex-col p-0">
+				<EffortSlider
+					subject={clientName}
+					value={activeValue}
+					choices={option.options.map((choice) => ({
+						value: choice.value,
+						label: choice.name || choice.value,
+					}))}
+					ariaLabel={t("chat.modelPicker.effortFor", { model: clientName })}
+					fallbackHint={option.description}
+					className="border-t-0 py-8"
+					sectionTestId="acp-chat-thinking-section"
+					sliderTestId="acp-chat-thinking-slider"
+					optionTestId="acp-chat-thinking-option"
+					onChange={onChange}
+				/>
+			</PopoverContent>
+		</Popover>
 	);
 }
 
@@ -609,16 +667,11 @@ export function AcpChatPane({
 								/>
 							))}
 							{effortOptions.map((option) => (
-								<PillSelect
+								<AcpEffortSelect
 									key={option.id}
-									label={t("acp.chat.effort")}
-									value={option.currentValue}
-									options={option.options.map((choice) => ({
-										value: choice.value,
-										label: choice.name,
-									}))}
+									clientName={snapshot.summary.clientName}
+									option={option}
 									onChange={(value) => void setConfigOption(option, value)}
-									testId="acp-effort-select"
 								/>
 							))}
 							{snapshot.modes.length ? (

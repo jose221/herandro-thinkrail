@@ -645,7 +645,10 @@ export function AcpSettings() {
 				.then((options) =>
 					setModelCatalogs((current) => ({
 						...current,
-						[clientId]: { workspaceId, options },
+						[clientId]: {
+							workspaceId,
+							options: options.filter((option) => option.category === "model"),
+						},
 					})),
 				)
 				.catch(() =>

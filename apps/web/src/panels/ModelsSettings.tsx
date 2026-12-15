@@ -23,6 +23,11 @@ import {
 } from "@/settingsKit";
 import { selectCatalogModel, selectPickerModels, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
+import {
+	AiModelConfigControl,
+	toAcpModelSelection,
+	toSelectedAcpModel,
+} from "./AiModelConfigControl";
 import { CacheWarmingSettings } from "./CacheWarmingSettings";
 import { useCustomEndpoints } from "./CustomEndpointsSettings";
 import { ModelContextSettings } from "./ModelContextSettings";
@@ -49,6 +54,7 @@ export const REVIEW_PAIR_RESET: AppConfigUpdate = {
 function useDefaultPair(models: readonly WireModel[]) {
 	const defaultModel = useAppStore((s) => s.defaultModel);
 	const defaultEffort = useAppStore((s) => s.defaultEffort);
+	const defaultAcp = useAppStore((s) => s.defaultAcp);
 	const [resolved, setResolved] = useState<ModelDefault | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [optimistic, setOptimistic] = useState<ModelPair | null>(null);
@@ -94,13 +100,17 @@ function useDefaultPair(models: readonly WireModel[]) {
 		save,
 		changed:
 			!isConfigDefault("defaultModel", defaultModel) ||
-			!isConfigDefault("defaultEffort", defaultEffort),
+			!isConfigDefault("defaultEffort", defaultEffort) ||
+			Boolean(defaultAcp),
 	};
 }
 
 export function ModelsSettings() {
 	const t = useT();
 	const container = useSettingsDialogContainer();
+	const defaultAcp = useAppStore((s) => s.defaultAcp);
+	const acpClients = useAppStore((s) => s.acpClients);
+	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
 	const reviewModel = useAppStore((s) => s.reviewModel);
 	const reviewEffort = useAppStore((s) => s.reviewEffort);
 	const autoFix = useAppStore((s) => s.reviewAutoFix);
@@ -132,6 +142,11 @@ export function ModelsSettings() {
 		: chatModel;
 	const reviewLevel = reviewEffort ?? chat.resolved?.thinkingLevel ?? chatLevel;
 	const followsDefault = !reviewModel && !reviewEffort;
+
+	const selectedDefaultAcp = useMemo(
+		() => toSelectedAcpModel(defaultAcp, acpClients),
+		[defaultAcp, acpClients],
+	);
 
 	const saveReview = (config: AppConfigUpdate) =>
 		void saveSettings(config, t("settings.models.reviewModelFailed"));
@@ -175,32 +190,51 @@ export function ModelsSettings() {
 							>
 								{t("common.retry")}
 							</Button>
-						) : chat.ready ? (
-							<ModelEffortPicker
+						) : chat.ready || selectedDefaultAcp ? (
+							<AiModelConfigControl
 								{...pickerProps}
 								models={selectPickerModels(allModels, hiddenModels, [chatModel])}
-								current={chatModel}
+								currentModel={chatModel}
 								level={chatLevel}
-								onSelect={({ model, level }) =>
+								selectedAcp={selectedDefaultAcp}
+								{...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {})}
+								onSelectNormal={({ model, level }) =>
 									chat.save(
-										{ defaultModel: model, ...(level ? { defaultEffort: level } : {}) },
+										{
+											defaultModel: model,
+											defaultAcp: null,
+											...(level ? { defaultEffort: level } : {}),
+										},
 										{ model, level: level ?? chatLevel },
 										t("settings.models.saveModelFailed"),
 									)
 								}
-								onSelectLevel={(level) =>
+								onSelectNormalLevel={(level) =>
 									chat.save(
-										{ defaultEffort: level },
+										{ defaultEffort: level, defaultAcp: null },
 										{ model: chatModel, level },
 										t("settings.models.saveEffortFailed"),
 									)
 								}
+								onSelectAcp={(selection) =>
+									void saveSettings(
+										{ defaultAcp: toAcpModelSelection(selection) },
+										t("settings.models.saveModelFailed"),
+									)
+								}
+								acpTriggerTestId="default-acp-picker-trigger"
+								acpClearTestId="default-acp-clear"
 							/>
 						) : null
 					}
 					reset={{
 						changed: chat.changed,
-						onReset: () => chat.save(CHAT_PAIR_RESET, null, t("settings.models.saveModelFailed")),
+						onReset: () =>
+							chat.save(
+								{ ...CHAT_PAIR_RESET, ...(defaultAcp ? { defaultAcp: null } : {}) },
+								null,
+								t("settings.models.saveModelFailed"),
+							),
 					}}
 				/>
 			</SettingsGroup>

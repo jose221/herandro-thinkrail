@@ -13,6 +13,7 @@ import { join } from "node:path";
 import * as AcpV2 from "@agentclientprotocol/sdk/experimental/v2";
 import type {
 	AcpAuthTerminalEvent,
+	AcpClientConfig,
 	AcpPermissionRequest,
 	AcpSessionEvent,
 } from "@thinkrail/contracts";
@@ -1635,6 +1636,239 @@ test("cancels pending and active auth terminal starts for the owning client", as
 			id: terminal.id,
 			success: false,
 		});
+	} finally {
+		await manager.closeAll();
+	}
+});
+
+test("listClientModels returns model and thought_level options while excluding mode options", async () => {
+	tempDirectory = mkdtempSync(join(tmpdir(), "thinkrail-acp-effort-catalog-"));
+	const agentPath = join(tempDirectory, "fake-agent.mjs");
+	const configOptions = [
+		{
+			configId: "model",
+			name: "Model",
+			type: "select",
+			category: "model",
+			currentValue: "claude-opus",
+			options: [{ value: "claude-opus", name: "Opus" }],
+		},
+		{
+			configId: "effort",
+			name: "Effort",
+			type: "select",
+			category: "thought_level",
+			currentValue: "medium",
+			options: [
+				{ value: "low", name: "Low" },
+				{ value: "medium", name: "Medium" },
+				{ value: "high", name: "High" },
+			],
+		},
+		{
+			configId: "mode",
+			name: "Mode",
+			type: "select",
+			category: "mode",
+			currentValue: "code",
+			options: [{ value: "code", name: "Code" }],
+		},
+	];
+	writeFileSync(
+		agentPath,
+		`const methods = ${JSON.stringify({
+			initialize: AcpV2.methods.agent.initialize,
+			create: AcpV2.methods.agent.session.new,
+		})};
+let buffered = "";
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+	buffered += chunk;
+	const lines = buffered.split(/\\r?\\n/);
+	buffered = lines.pop() ?? "";
+	for (const line of lines) {
+		if (!line.trim()) continue;
+		const message = JSON.parse(line);
+		if (message.method === methods.initialize) {
+			if (!message.params.capabilities) {
+				send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "ACP v2 required" } });
+			} else {
+				send({
+					jsonrpc: "2.0",
+					id: message.id,
+					result: {
+						protocolVersion: 2,
+						info: { name: "Effort ACP", version: "test" },
+						capabilities: { session: {} },
+						authMethods: [],
+					},
+				});
+			}
+		} else if (message.method === methods.create) {
+			send({
+				jsonrpc: "2.0",
+				id: message.id,
+				result: { sessionId: "fake-effort-session", configOptions: ${JSON.stringify(configOptions)} },
+			});
+		}
+	}
+});`,
+	);
+	const config: AcpClientConfig = {
+		id: "effort-acp",
+		name: "Effort ACP",
+		command: process.execPath,
+		args: [agentPath],
+		enabled: true,
+	};
+	const manager = new AcpSessionManager({
+		getClient: (id) => (id === config.id ? config : undefined),
+		resolveWorkspaceCwd: () => tempDirectory,
+		publish: () => {},
+		publishAuthTerminal: () => false,
+		clientVersion: "test",
+	});
+	try {
+		expect(await manager.listClientModels(tempDirectory, config.id)).toEqual([
+			{
+				id: "model",
+				name: "Model",
+				category: "model",
+				currentValue: "claude-opus",
+				options: [{ value: "claude-opus", name: "Opus" }],
+			},
+			{
+				id: "effort",
+				name: "Effort",
+				category: "thought_level",
+				currentValue: "medium",
+				options: [
+					{ value: "low", name: "Low" },
+					{ value: "medium", name: "Medium" },
+					{ value: "high", name: "High" },
+				],
+			},
+		]);
+	} finally {
+		await manager.closeAll();
+	}
+});
+
+test("runOneShotPrompt sets model and effort, collects assistant text, and cleans up without persisting a session", async () => {
+	tempDirectory = mkdtempSync(join(tmpdir(), "thinkrail-acp-oneshot-"));
+	const agentPath = join(tempDirectory, "fake-oneshot-agent.mjs");
+	const configOptions = [
+		{
+			configId: "model",
+			name: "Model",
+			type: "select",
+			category: "model",
+			currentValue: "default",
+			options: [{ value: "claude-opus", name: "Opus" }],
+		},
+		{
+			configId: "effort",
+			name: "Effort",
+			type: "select",
+			category: "thought_level",
+			currentValue: "medium",
+			options: [{ value: "high", name: "High" }],
+		},
+	];
+	writeFileSync(
+		agentPath,
+		`const methods = ${JSON.stringify({
+			initialize: AcpV2.methods.agent.initialize,
+			create: AcpV2.methods.agent.session.new,
+			setConfigOption: AcpV2.methods.agent.session.setConfigOption,
+			prompt: AcpV2.methods.agent.session.prompt,
+			close: AcpV2.methods.agent.session.close,
+			update: AcpV2.methods.client.session.update,
+		})};
+let buffered = "";
+let applied = [];
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+	buffered += chunk;
+	const lines = buffered.split(/\\r?\\n/);
+	buffered = lines.pop() ?? "";
+	for (const line of lines) {
+		if (!line.trim()) continue;
+		const message = JSON.parse(line);
+		if (message.method === methods.initialize) {
+			if (!message.params.capabilities) {
+				send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "ACP v2 required" } });
+			} else {
+				send({
+					jsonrpc: "2.0",
+					id: message.id,
+					result: {
+						protocolVersion: 2,
+						info: { name: "OneShot ACP", version: "test" },
+						capabilities: { session: {} },
+						authMethods: [],
+					},
+				});
+			}
+		} else if (message.method === methods.create) {
+			send({
+				jsonrpc: "2.0",
+				id: message.id,
+				result: { sessionId: "oneshot-1", configOptions: ${JSON.stringify(configOptions)} },
+			});
+		} else if (message.method === methods.setConfigOption) {
+			applied.push(message.params.configId + "=" + message.params.value);
+			send({ jsonrpc: "2.0", id: message.id, result: { configOptions: ${JSON.stringify(configOptions)} } });
+		} else if (message.method === methods.prompt) {
+			send({
+				jsonrpc: "2.0",
+				method: methods.update,
+				params: {
+					sessionId: "oneshot-1",
+					update: {
+						sessionUpdate: "agent_message_chunk",
+						messageId: "msg-oneshot-1",
+						content: { type: "text", text: "feat(acp): " + applied.join(",") },
+					},
+				},
+			});
+			send({
+				jsonrpc: "2.0",
+				method: methods.update,
+				params: { sessionId: "oneshot-1", update: { sessionUpdate: "state_update", state: "idle" } },
+			});
+			send({ jsonrpc: "2.0", id: message.id, result: { messageId: "user-message-oneshot" } });
+		} else if (message.method === methods.close) {
+			send({ jsonrpc: "2.0", id: message.id, result: {} });
+		}
+	}
+});`,
+	);
+	const config: AcpClientConfig = {
+		id: "oneshot-acp",
+		name: "OneShot ACP",
+		command: process.execPath,
+		args: [agentPath],
+		enabled: true,
+	};
+	const manager = new AcpSessionManager({
+		getClient: (id) => (id === config.id ? config : undefined),
+		resolveWorkspaceCwd: () => tempDirectory,
+		publish: () => {},
+		publishAuthTerminal: () => false,
+		clientVersion: "test",
+	});
+	try {
+		const output = await manager.runOneShotPrompt(tempDirectory, {
+			clientId: config.id,
+			model: { configId: "model", value: "claude-opus" },
+			effort: { configId: "effort", value: "high" },
+			prompt: "Suggest a commit",
+		});
+		expect(output).toBe("feat(acp): model=claude-opus,effort=high");
+		expect(manager.list(tempDirectory)).toEqual([]);
 	} finally {
 		await manager.closeAll();
 	}

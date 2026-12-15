@@ -1,5 +1,6 @@
 import type {
 	AcpClientConfig,
+	AcpModelSelection,
 	AppConfig,
 	AppSurvey,
 	ChatContinuation,
@@ -1440,6 +1441,7 @@ interface AppState {
 	density: Density;
 	defaultModel: WireModel | undefined;
 	defaultEffort: ThinkingLevel | undefined;
+	defaultAcp: AcpModelSelection | undefined;
 	reviewModel: WireModel | undefined;
 	reviewEffort: ThinkingLevel | undefined;
 	favoriteModels: WireModel[];
@@ -1993,6 +1995,7 @@ function configPatch(config: AppConfig) {
 		customLayoutPresets: config.customLayoutPresets ?? DEFAULT_CONFIG.customLayoutPresets,
 		defaultModel: config.defaultModel,
 		defaultEffort: config.defaultEffort,
+		defaultAcp: config.defaultAcp,
 		reviewModel: config.reviewModel,
 		reviewEffort: config.reviewEffort,
 		favoriteModels: config.favoriteModels ?? DEFAULT_CONFIG.favoriteModels,
@@ -3042,6 +3045,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
 	defaultModel: DEFAULT_CONFIG.defaultModel,
 	defaultEffort: DEFAULT_CONFIG.defaultEffort,
+	defaultAcp: DEFAULT_CONFIG.defaultAcp,
 	reviewModel: DEFAULT_CONFIG.reviewModel,
 	reviewEffort: DEFAULT_CONFIG.reviewEffort,
 	favoriteModels: DEFAULT_CONFIG.favoriteModels,

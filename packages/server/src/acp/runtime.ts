@@ -1954,7 +1954,7 @@ export class AcpSessionManager {
 				connection = await this.connectClient(config, cwd);
 				const created = await this.createAgentSession(connection, cwd, timeoutMs);
 				return created.configOptions
-					.filter((option) => option.category === "model")
+					.filter((option) => option.category === "model" || option.category === "thought_level")
 					.slice(0, ACP_CONFIG_OPTION_LIMIT)
 					.map((option) => ({
 						...option,
@@ -2270,6 +2270,173 @@ export class AcpSessionManager {
 		this.persist();
 		this.emit({ type: "deleted", sessionId: record.snapshot.summary.id });
 		return { ok: true };
+	}
+
+	async runOneShotPrompt(
+		workspaceId: string,
+		options: {
+			clientId: string;
+			prompt: string;
+			model?: { configId: string; value: string } | undefined;
+			effort?: { configId: string; value: string } | undefined;
+			timeoutMs?: number | undefined;
+		},
+	): Promise<string | null> {
+		if (!options.prompt.trim()) return null;
+		let config: AcpClientConfig;
+		try {
+			config = this.getConfiguredClient(options.clientId);
+		} catch {
+			return null;
+		}
+		if (!config.enabled) return null;
+		const cwd = this.options.resolveWorkspaceCwd(workspaceId);
+		const startTimeout = this.startTimeoutMs();
+		const turnTimeoutMs = options.timeoutMs ?? 45_000;
+		const chunks: string[] = [];
+		let activeAgentSessionId: string | null = null;
+		let v2SawActivity = false;
+		let resolveV2Turn: (() => void) | null = null;
+		const v2TurnDone = new Promise<void>((resolve) => {
+			resolveV2Turn = resolve;
+		});
+
+		const appV1 = client();
+		appV1.onNotification(methods.client.session.update, ({ params }) => {
+			if (!activeAgentSessionId || params.sessionId !== activeAgentSessionId) return;
+			const update = params.update as {
+				sessionUpdate?: string;
+				content?: { type?: string; text?: string };
+			};
+			if (
+				update?.sessionUpdate === "agent_message_chunk" &&
+				update.content?.type === "text" &&
+				typeof update.content.text === "string"
+			) {
+				chunks.push(update.content.text);
+			}
+		});
+		appV1.onRequest(methods.client.session.requestPermission, () => ({
+			outcome: { outcome: "cancelled" as const },
+		}));
+
+		const appV2 = AcpV2.client();
+		appV2.onNotification(AcpV2.methods.client.session.update, ({ params }) => {
+			if (!isRecord(params) || !activeAgentSessionId || params.sessionId !== activeAgentSessionId) {
+				return;
+			}
+			const update = isRecord(params.update) ? params.update : null;
+			if (!update || typeof update.sessionUpdate !== "string") return;
+			if (update.sessionUpdate === "agent_message_chunk" && isRecord(update.content)) {
+				if (update.content.type === "text" && typeof update.content.text === "string") {
+					chunks.push(update.content.text);
+					v2SawActivity = true;
+				}
+			} else if (update.sessionUpdate === "agent_message" && Array.isArray(update.content)) {
+				v2SawActivity = true;
+				const parts: string[] = [];
+				for (const item of update.content) {
+					if (isRecord(item) && item.type === "text" && typeof item.text === "string") {
+						parts.push(item.text);
+					}
+				}
+				if (parts.length > 0 && chunks.length === 0) chunks.push(parts.join(""));
+			} else if (
+				update.sessionUpdate === "state_update" &&
+				v2SawActivity &&
+				(update.state === "idle" || update.state === "failed" || update.state === "interrupted")
+			) {
+				resolveV2Turn?.();
+			}
+		});
+		appV2.onRequest(AcpV2.methods.client.session.requestPermission, () => ({
+			outcome: { outcome: "cancelled" as const },
+		}));
+
+		let connection: ConnectedAcp | undefined;
+		try {
+			connection = await this.connectClient(config, cwd, { v1: appV1, v2: appV2 });
+			const created = await this.createAgentSession(connection, cwd, startTimeout);
+			activeAgentSessionId = created.sessionId;
+			let activeOptions = created.configOptions;
+			const booleanIds = new Set(created.booleanConfigOptionIds);
+			const setConfig = async (configId: string, value: string): Promise<void> => {
+				if (connection?.version === ACP_V1) {
+					const updated = await connection.connection.agent.request(
+						methods.agent.session.setConfigOption,
+						{ sessionId: created.sessionId, configId, value },
+					);
+					activeOptions = normalizeV1ConfigOptions(updated.configOptions);
+					return;
+				}
+				if (!connection) return;
+				const params = booleanIds.has(configId)
+					? {
+							sessionId: created.sessionId,
+							configId,
+							type: "boolean" as const,
+							value: value === "true",
+						}
+					: { sessionId: created.sessionId, configId, type: "id" as const, value };
+				const updated = await connection.connection.agent.request(
+					AcpV2.methods.agent.session.setConfigOption,
+					params,
+				);
+				activeOptions = normalizeV2ConfigOptions(updated.configOptions).configOptions;
+			};
+
+			if (options.model) {
+				const modelOpt = activeOptions.find(
+					(candidate) =>
+						candidate.id === options.model?.configId &&
+						candidate.category === "model" &&
+						candidate.options.some((choice) => choice.value === options.model?.value),
+				);
+				if (modelOpt && modelOpt.currentValue !== options.model.value) {
+					await setConfig(options.model.configId, options.model.value);
+				}
+			}
+			if (options.effort) {
+				const effortOpt = activeOptions.find(
+					(candidate) =>
+						candidate.id === options.effort?.configId &&
+						candidate.category === "thought_level" &&
+						candidate.options.some((choice) => choice.value === options.effort?.value),
+				);
+				if (effortOpt && effortOpt.currentValue !== options.effort.value) {
+					await setConfig(options.effort.configId, options.effort.value);
+				}
+			}
+
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const timeoutPromise = new Promise<never>((_resolve, reject) => {
+				timer = setTimeout(() => reject(new Error("ACP one-shot timed out.")), turnTimeoutMs);
+			});
+			try {
+				await Promise.race([
+					(async () => {
+						if (!connection) return;
+						await this.promptAgentSession(connection, created.sessionId, [
+							{ type: "text", text: options.prompt },
+						]);
+						if (connection.version === ACP_V2 && v2SawActivity) await v2TurnDone;
+					})(),
+					timeoutPromise,
+				]);
+			} finally {
+				if (timer) clearTimeout(timer);
+			}
+			const result = chunks.join("").trim();
+			return result.length > 0 ? result : null;
+		} catch (error) {
+			log.warn("ACP one-shot prompt failed", error);
+			return null;
+		} finally {
+			if (connection && activeAgentSessionId) {
+				await this.closeAgentSession(connection, activeAgentSessionId).catch(() => {});
+			}
+			if (connection) await this.closeChild(connection);
+		}
 	}
 
 	removeWorkspace(workspaceId: string): Promise<void> {

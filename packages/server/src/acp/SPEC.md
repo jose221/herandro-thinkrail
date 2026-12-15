@@ -112,7 +112,7 @@ browser.
 - `acp.client.models` serves explicit model discovery from Settings, the composer's ACP picker, and New
   Workspace creation (which request enabled clients when opened). It creates a temporary ACP session in the
   selected workspace (or project / host cwd when no workspace exists yet), returns only bounded
-  `category: model` options, and closes the child without persisting a session or projecting the options
+  `category: model` and `category: thought_level` options, and closes the child without persisting a session or projecting the options
   into Pi's provider/model catalog. Executable launch errors are distinguished from ACP handshake and
   protocol failures without returning raw OS error details.
 - When a disconnected client's replay-retention window expires, cancel its pending login and stop its

@@ -86,6 +86,7 @@ export async function createAcpChatInTab(
 		images?: ImageContent[];
 		onPromptError?: (error: unknown) => void;
 	},
+	initialEffort?: { configId: string; value: string },
 ): Promise<boolean> {
 	if (!canOpenAcpChat()) return false;
 	const state = useAppStore.getState();
@@ -129,6 +130,33 @@ export async function createAcpChatInTab(
 			) {
 				await discardCreatedAcpChat(workspaceId, createdSessionId);
 				return false;
+			}
+		}
+		if (initialEffort) {
+			const effortOption = snapshot.configOptions.find(
+				(candidate) =>
+					candidate.id === initialEffort.configId &&
+					candidate.category === "thought_level" &&
+					candidate.options.some((choice) => choice.value === initialEffort.value),
+			);
+			if (effortOption && effortOption.currentValue !== initialEffort.value) {
+				await getTransport().request("acp.session.setConfigOption", {
+					workspaceId,
+					sessionId: createdSessionId,
+					configId: initialEffort.configId,
+					value: initialEffort.value,
+				});
+				snapshot = await getTransport().request("acp.session.get", {
+					workspaceId,
+					sessionId: createdSessionId,
+				});
+				if (
+					snapshot.summary.id !== createdSessionId ||
+					snapshot.summary.workspaceId !== workspaceId
+				) {
+					await discardCreatedAcpChat(workspaceId, createdSessionId);
+					return false;
+				}
 			}
 		}
 		const placed = await placeAcpChat(workspaceId, snapshot, generation, navigation);

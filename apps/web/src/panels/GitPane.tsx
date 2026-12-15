@@ -25,6 +25,7 @@ import {
 	type GitControlLogEntry,
 	type GitControlStashEntry,
 	type GitControlStatus,
+	type ThinkingLevel,
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
@@ -39,9 +40,18 @@ import {
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SelectedAcpModel } from "@/acp";
+import { parseModelRef } from "@/chat/ModelEffortLabel";
+import { useModelCatalog } from "@/chat/useModelCatalog";
+import { useModelPreferences } from "@/chat/useModelPreferences";
 import { copyText } from "../lib";
-import { selectWorkspaceById, toast, useAppStore } from "../store";
+import { selectPickerModels, selectWorkspaceById, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
+import {
+	AiModelConfigControl,
+	toAcpModelSelection,
+	toSelectedAcpModel,
+} from "./AiModelConfigControl";
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PatchView, parsePatch } from "./GitPatch";
@@ -53,10 +63,65 @@ const COMMIT_PROMPT_STORAGE_KEY = "thinkrail:git:commit-prompt";
 const AUTO_STAGE_STORAGE_KEY = "thinkrail:git:auto-stage";
 const COMMIT_MODEL_STORAGE_KEY = "thinkrail:git:commit-model";
 const COMMIT_THINKING_STORAGE_KEY = "thinkrail:git:commit-thinking";
+const COMMIT_ACP_STORAGE_KEY = "thinkrail:git:commit-acp";
 const COMMIT_EXTRA_PARAMS_STORAGE_KEY = "thinkrail:git:commit-extra-params";
 const FS_REFRESH_DELAY_MS = 1_500;
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+const THINKING_LEVELS: readonly ThinkingLevel[] = [
+	"off",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+];
+
+function parseThinkingLevel(value: string): ThinkingLevel {
+	return THINKING_LEVELS.find((candidate) => candidate === value) ?? "off";
+}
+
+function readStoredAcp(raw: string): SelectedAcpModel | null {
+	if (!raw.trim()) return null;
+	try {
+		const parsed = JSON.parse(raw) as unknown;
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+		const rec = parsed as Record<string, unknown>;
+		if (typeof rec.clientId !== "string" || !rec.clientId) return null;
+		const model =
+			rec.model && typeof rec.model === "object" && !Array.isArray(rec.model)
+				? (rec.model as { configId?: unknown; value?: unknown; label?: unknown })
+				: undefined;
+		const effort =
+			rec.effort && typeof rec.effort === "object" && !Array.isArray(rec.effort)
+				? (rec.effort as { configId?: unknown; value?: unknown; label?: unknown })
+				: undefined;
+		return {
+			clientId: rec.clientId,
+			clientName: typeof rec.clientName === "string" ? rec.clientName : rec.clientId,
+			...(model && typeof model.configId === "string" && typeof model.value === "string"
+				? {
+						model: {
+							configId: model.configId,
+							value: model.value,
+							label: typeof model.label === "string" ? model.label : model.value,
+						},
+					}
+				: {}),
+			...(effort && typeof effort.configId === "string" && typeof effort.value === "string"
+				? {
+						effort: {
+							configId: effort.configId,
+							value: effort.value,
+							label: typeof effort.label === "string" ? effort.label : effort.value,
+						},
+					}
+				: {}),
+		};
+	} catch {
+		return null;
+	}
+}
 
 function readStorage(key: string, fallback = ""): string {
 	try {
@@ -142,7 +207,18 @@ function fileDir(path: string): string {
 export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
-	const availableModels = useAppStore((state) => state.models);
+	const hiddenModels = useAppStore((state) => state.hiddenModels);
+	const acpClients = useAppStore((state) => state.acpClients);
+	const workspaceProjectId = useAppStore(
+		(state) => selectWorkspaceById(state, workspaceId)?.projectId,
+	);
+	const [commitSettingsOpen, setCommitSettingsOpen] = useState(false);
+	const [commitDialogEl, setCommitDialogEl] = useState<HTMLDivElement | null>(null);
+	const {
+		models: catalogModels,
+		refreshing: modelsRefreshing,
+		refresh: refreshCatalogModels,
+	} = useModelCatalog(commitSettingsOpen);
 	const supported = protocolVersion !== null && protocolVersion >= WORKSPACE_TOOLS_PROTOCOL_VERSION;
 	const [status, setStatus] = useState<GitControlStatus | null>(null);
 	const [branches, setBranches] = useState<GitControlBranches | null>(null);
@@ -163,13 +239,51 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		() => readStorage(AUTO_STAGE_STORAGE_KEY) === "true",
 	);
 	const [commitModel, setCommitModel] = useState(() => readStorage(COMMIT_MODEL_STORAGE_KEY));
-	const [commitThinking, setCommitThinking] = useState(
-		() => readStorage(COMMIT_THINKING_STORAGE_KEY) || "off",
+	const [commitThinking, setCommitThinking] = useState<ThinkingLevel>(() =>
+		parseThinkingLevel(readStorage(COMMIT_THINKING_STORAGE_KEY)),
+	);
+	const [commitAcpRaw, setCommitAcpRaw] = useState<SelectedAcpModel | null>(() =>
+		readStoredAcp(readStorage(COMMIT_ACP_STORAGE_KEY)),
+	);
+	const commitAcp = useMemo(
+		() => toSelectedAcpModel(toAcpModelSelection(commitAcpRaw), acpClients),
+		[commitAcpRaw, acpClients],
 	);
 	const [commitExtraParams, setCommitExtraParams] = useState(() =>
 		readStorage(COMMIT_EXTRA_PARAMS_STORAGE_KEY),
 	);
-	const [commitSettingsOpen, setCommitSettingsOpen] = useState(false);
+	const parsedCommitModelRef = commitModel ? parseModelRef(commitModel) : null;
+	const currentCommitWireModel = useMemo(
+		() =>
+			parsedCommitModelRef
+				? (catalogModels.find(
+						(m) => m.provider === parsedCommitModelRef.provider && m.id === parsedCommitModelRef.id,
+					) ?? null)
+				: null,
+		[catalogModels, parsedCommitModelRef],
+	);
+	const pickerCommitModels = useMemo(
+		() =>
+			selectPickerModels(
+				catalogModels,
+				hiddenModels,
+				currentCommitWireModel ? [currentCommitWireModel] : [],
+			),
+		[catalogModels, hiddenModels, currentCommitWireModel],
+	);
+	const commitPreferences = useModelPreferences(pickerCommitModels);
+	const saveCommitModel = (next: string) => {
+		setCommitModel(next);
+		writeStorage(COMMIT_MODEL_STORAGE_KEY, next);
+	};
+	const saveCommitThinking = (next: ThinkingLevel) => {
+		setCommitThinking(next);
+		writeStorage(COMMIT_THINKING_STORAGE_KEY, next);
+	};
+	const saveCommitAcp = (next: SelectedAcpModel | null) => {
+		setCommitAcpRaw(next);
+		writeStorage(COMMIT_ACP_STORAGE_KEY, next ? JSON.stringify(next) : "");
+	};
 	const [branchName, setBranchName] = useState("");
 	const [createOpen, setCreateOpen] = useState(false);
 	const [mergeOpen, setMergeOpen] = useState(false);
@@ -456,12 +570,17 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const generateCommitWithAi = () =>
 		run("ai-commit", async () => {
 			const extraParams = parseExtraParamsJson(commitExtraParams);
+			const acpSelection = toAcpModelSelection(commitAcp);
 			const res = await getTransport().request("git.control.suggestCommitMessage", {
 				workspaceId,
 				...(commitPrompt.trim() ? { systemPrompt: commitPrompt.trim() } : {}),
-				...(commitModel ? { model: commitModel } : {}),
-				...(commitThinking && commitThinking !== "off" ? { thinking: commitThinking } : {}),
-				...(extraParams ? { extraParams } : {}),
+				...(acpSelection
+					? { acp: acpSelection }
+					: {
+							...(commitModel ? { model: commitModel } : {}),
+							...(commitThinking && commitThinking !== "off" ? { thinking: commitThinking } : {}),
+							...(extraParams ? { extraParams } : {}),
+						}),
 			});
 			if (res.message) {
 				setCommitMessage(res.message);
@@ -2052,7 +2171,11 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 				</div>
 			) : null}
 			<Dialog open={commitSettingsOpen} onOpenChange={setCommitSettingsOpen}>
-				<DialogContent className="max-w-[32rem]" data-testid="git-commit-settings-modal">
+				<DialogContent
+					ref={setCommitDialogEl}
+					className="max-w-[32rem]"
+					data-testid="git-commit-settings-modal"
+				>
 					<DialogHeader>
 						<DialogTitle>{t("git.commitSettings")}</DialogTitle>
 					</DialogHeader>
@@ -2070,54 +2193,44 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							<span>{t("git.autoStageOnCommit")}</span>
 						</label>
 
-						<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
-							<label className="flex min-w-0 flex-col gap-4">
-								<span className="tr-text-metadata text-text-muted">
-									{t("git.commitModelLabel")}
-								</span>
-								<select
-									value={commitModel}
-									onChange={(event) => {
-										const next = event.currentTarget.value;
-										setCommitModel(next);
-										writeStorage(COMMIT_MODEL_STORAGE_KEY, next);
-									}}
-									className={INPUT_CLASS}
-									data-testid="git-commit-model-select"
-								>
-									<option value="">{t("git.commitModelAuto")}</option>
-									{availableModels.map((m) => {
-										const value = `${m.provider}/${m.id}`;
-										return (
-											<option key={value} value={value}>
-												{m.provider} · {m.name || m.id}
-											</option>
-										);
-									})}
-								</select>
-							</label>
-
-							<label className="flex min-w-0 flex-col gap-4">
-								<span className="tr-text-metadata text-text-muted">
-									{t("git.commitThinkingLabel")}
-								</span>
-								<select
-									value={commitThinking}
-									onChange={(event) => {
-										const next = event.currentTarget.value;
-										setCommitThinking(next);
-										writeStorage(COMMIT_THINKING_STORAGE_KEY, next);
-									}}
-									className={INPUT_CLASS}
-									data-testid="git-commit-thinking-select"
-								>
-									{THINKING_LEVELS.map((lvl) => (
-										<option key={lvl} value={lvl}>
-											{lvl}
-										</option>
-									))}
-								</select>
-							</label>
+						<div className="flex min-w-0 flex-col gap-6">
+							<span className="tr-text-metadata text-text-muted">{t("git.commitModelLabel")}</span>
+							<AiModelConfigControl
+								models={pickerCommitModels}
+								currentModel={currentCommitWireModel}
+								level={commitThinking}
+								refreshing={modelsRefreshing}
+								onRefresh={refreshCatalogModels}
+								preferences={commitPreferences}
+								selectedAcp={commitAcp}
+								defaultOption={{
+									resolved: null,
+									active: !commitModel && !commitAcp,
+									label: t("git.commitModelAuto"),
+									description: t("git.commitModelAutoDescription"),
+									onSelect: () => {
+										saveCommitAcp(null);
+										saveCommitModel("");
+									},
+								}}
+								onSelectNormal={({ model, level }) => {
+									saveCommitAcp(null);
+									saveCommitModel(`${model.provider}/${model.id}`);
+									if (level) {
+										saveCommitThinking(level);
+									} else if (!model.thinkingLevels.includes(commitThinking)) {
+										saveCommitThinking(model.thinkingLevels[0] ?? "off");
+									}
+								}}
+								onSelectNormalLevel={(level) => saveCommitThinking(level)}
+								onSelectAcp={(nextAcp) => saveCommitAcp(nextAcp)}
+								workspaceId={workspaceId}
+								{...(workspaceProjectId ? { projectId: workspaceProjectId } : {})}
+								container={commitDialogEl}
+								testId="git-commit-model-select"
+								acpTriggerTestId="git-commit-acp-trigger"
+								acpClearTestId="git-commit-acp-clear"
+							/>
 						</div>
 
 						<label className="flex min-w-0 flex-col gap-4">

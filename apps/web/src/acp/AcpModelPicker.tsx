@@ -2,7 +2,7 @@ import { RiArrowDownSLine, RiCheckLine, RiCloseLine, RiRobot2Line } from "@remix
 import type { AcpConfigOption } from "@thinkrail/contracts";
 import { ACP_MODEL_CATALOG_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { IconButton } from "@thinkrail/ui/button";
+import { Button, IconButton } from "@thinkrail/ui/button";
 import {
 	COMMAND_PICKER,
 	Command,
@@ -15,9 +15,16 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { EffortBars, EffortSlider, effortTone, TONE_TEXT } from "../components/EffortControl";
 import { useAppStore } from "../store";
 import { getTransport } from "../transport";
 import { createAcpChatInTab } from "./openAcpChat";
+
+export interface SelectedAcpEffort {
+	configId: string;
+	value: string;
+	label: string;
+}
 
 export interface SelectedAcpModel {
 	clientId: string;
@@ -27,6 +34,41 @@ export interface SelectedAcpModel {
 		value: string;
 		label: string;
 	};
+	effort?: SelectedAcpEffort;
+}
+
+function resolveThoughtOption(options: AcpConfigOption[] | undefined): AcpConfigOption | undefined {
+	return options?.find(
+		(option) => option.category === "thought_level" && option.options.length > 0,
+	);
+}
+
+function resolveEffortSelection(
+	option: AcpConfigOption | undefined,
+	draft: SelectedAcpEffort | undefined,
+	preferredValue?: string | null,
+): SelectedAcpEffort | undefined {
+	if (!option || option.options.length === 0) return draft;
+	if (draft && draft.configId === option.id) {
+		const matched = option.options.find((choice) => choice.value === draft.value);
+		if (matched)
+			return { configId: option.id, value: matched.value, label: matched.name || matched.value };
+	}
+	if (preferredValue) {
+		const preferred = option.options.find((choice) => choice.value === preferredValue);
+		if (preferred) {
+			return {
+				configId: option.id,
+				value: preferred.value,
+				label: preferred.name || preferred.value,
+			};
+		}
+	}
+	const current =
+		option.options.find((choice) => choice.value === option.currentValue) ?? option.options[0];
+	return current
+		? { configId: option.id, value: current.value, label: current.name || current.value }
+		: undefined;
 }
 
 function useAcpModelDiscovery({
@@ -160,6 +202,7 @@ function AcpModelPopover({
 	footer,
 	onPickModel,
 	onPickClient,
+	onSelectEffort,
 	onOpenChange,
 }: {
 	discovery: ReturnType<typeof useAcpModelDiscovery>;
@@ -177,8 +220,12 @@ function AcpModelPopover({
 		configOptionId: string,
 		value: string,
 		label: string,
+		effort?: SelectedAcpEffort,
 	) => void;
-	onPickClient?: ((clientId: string, clientName: string) => void) | undefined;
+	onPickClient?:
+		| ((clientId: string, clientName: string, effort?: SelectedAcpEffort) => void)
+		| undefined;
+	onSelectEffort?: ((clientId: string, effort: SelectedAcpEffort) => void) | undefined;
 	onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
 	const t = useT();
@@ -191,6 +238,29 @@ function AcpModelPopover({
 		failedClientIds,
 		listModels,
 	} = discovery;
+	const [draftEfforts, setDraftEfforts] = useState<Record<string, SelectedAcpEffort>>({});
+	const [preferredEffortValue, setPreferredEffortValue] = useState<string | null>(null);
+	const [focusedClientId, setFocusedClientId] = useState<string | null>(null);
+
+	const sliderClient =
+		enabledClients.find(
+			(client) => client.id === focusedClientId && resolveThoughtOption(catalogs[client.id]),
+		) ??
+		enabledClients.find(
+			(client) => client.id === selected?.clientId && resolveThoughtOption(catalogs[client.id]),
+		) ??
+		enabledClients.find((client) => resolveThoughtOption(catalogs[client.id])) ??
+		null;
+	const sliderOption = sliderClient ? resolveThoughtOption(catalogs[sliderClient.id]) : undefined;
+	const sliderDraft = sliderClient
+		? (draftEfforts[sliderClient.id] ??
+			(selected?.clientId === sliderClient.id ? selected.effort : undefined))
+		: undefined;
+	const activeSliderEffort = resolveEffortSelection(
+		sliderOption,
+		sliderDraft,
+		preferredEffortValue,
+	);
 
 	return (
 		<Popover
@@ -206,18 +276,28 @@ function AcpModelPopover({
 				align={align}
 				container={container}
 				{...(container ? { collisionBoundary: container } : {})}
-				className="w-[min(24rem,calc(100vw-16px))] p-0"
+				className="flex w-416 max-w-[calc(100vw-16px)] flex-col p-0"
 				data-testid={popoverTestId}
 			>
 				<Command
 					label={t("chat.acpPicker.search")}
-					className={cn("min-h-0 bg-transparent", container && COMMAND_PICKER)}
+					className={cn("min-h-0 flex-1 bg-transparent", container && COMMAND_PICKER)}
 				>
 					<CommandInput placeholder={t("chat.acpPicker.search")} />
 					<CommandList className="max-h-[min(50dvh,24rem)]">
 						<CommandEmpty>{t("chat.acpPicker.noMatches")}</CommandEmpty>
 						{enabledClients.map((client) => {
 							const options = catalogs[client.id];
+							const modelOptions = options?.filter(
+								(option) => option.category === "model" && option.options.length > 0,
+							);
+							const thoughtOption = resolveThoughtOption(options);
+							const clientEffort = resolveEffortSelection(
+								thoughtOption,
+								draftEfforts[client.id] ??
+									(selected?.clientId === client.id ? selected.effort : undefined),
+								preferredEffortValue,
+							);
 							return (
 								<CommandGroup key={client.id} heading={client.name}>
 									{failedClientIds[client.id] ? (
@@ -232,7 +312,7 @@ function AcpModelPopover({
 										>
 											{t("chat.acpPicker.loadFailed")} {t("chat.acpPicker.retry")}
 										</CommandItem>
-									) : options === undefined ? (
+									) : modelOptions === undefined ? (
 										<CommandItem
 											value={`${client.name} ${t("chat.acpPicker.listModels")}`}
 											disabled={loadingClientId !== null || busyClientId !== null}
@@ -246,13 +326,15 @@ function AcpModelPopover({
 												? t("chat.acpPicker.loadingModels")
 												: t("chat.acpPicker.listModels")}
 										</CommandItem>
-									) : options.length === 0 ? (
+									) : modelOptions.length === 0 ? (
 										allowClientFallback && onPickClient ? (
 											<CommandItem
 												value={`${client.name} ${t("panels.newWorkspace.useAcpClient", { name: client.name })}`}
 												disabled={busyClientId !== null || loadingClientId !== null}
 												data-testid={`acp-client-option-${client.id}`}
-												onSelect={() => onPickClient(client.id, client.name)}
+												onMouseEnter={() => setFocusedClientId(client.id)}
+												onFocus={() => setFocusedClientId(client.id)}
+												onSelect={() => onPickClient(client.id, client.name, clientEffort)}
 											>
 												<span className="min-w-0 flex-1 truncate">
 													{t("panels.newWorkspace.useAcpClient", { name: client.name })}
@@ -267,7 +349,7 @@ function AcpModelPopover({
 											</CommandItem>
 										)
 									) : (
-										options.flatMap((option) =>
+										modelOptions.flatMap((option) =>
 											option.options.map((choice) => {
 												const choiceLabel = choice.name || choice.value;
 												const isSelected =
@@ -284,6 +366,8 @@ function AcpModelPopover({
 														data-client-id={client.id}
 														data-config-id={option.id}
 														data-model-value={choice.value}
+														onMouseEnter={() => setFocusedClientId(client.id)}
+														onFocus={() => setFocusedClientId(client.id)}
 														onSelect={() =>
 															onPickModel(
 																client.id,
@@ -291,11 +375,12 @@ function AcpModelPopover({
 																option.id,
 																choice.value,
 																choiceLabel,
+																clientEffort,
 															)
 														}
 													>
 														<span className="min-w-0 flex-1 truncate">
-															{option.options.length > 1 || options.length > 1
+															{option.options.length > 1 || modelOptions.length > 1
 																? `${option.name}: ${choiceLabel}`
 																: choiceLabel}
 														</span>
@@ -313,6 +398,34 @@ function AcpModelPopover({
 						})}
 					</CommandList>
 				</Command>
+				{sliderClient && sliderOption && activeSliderEffort ? (
+					<EffortSlider
+						subject={sliderClient.name}
+						value={activeSliderEffort.value}
+						choices={sliderOption.options.map((choice) => ({
+							value: choice.value,
+							label: choice.name || choice.value,
+						}))}
+						defaultValue={sliderOption.currentValue}
+						ariaLabel={t("chat.modelPicker.effortFor", { model: sliderClient.name })}
+						fallbackHint={sliderOption.description}
+						disabled={busyClientId !== null}
+						sectionTestId="acp-thinking-section"
+						sliderTestId="acp-thinking-slider"
+						optionTestId="acp-thinking-option"
+						onChange={(value) => {
+							const choice = sliderOption.options.find((candidate) => candidate.value === value);
+							const nextEffort: SelectedAcpEffort = {
+								configId: sliderOption.id,
+								value,
+								label: choice?.name || value,
+							};
+							setDraftEfforts((current) => ({ ...current, [sliderClient.id]: nextEffort }));
+							setPreferredEffortValue(value);
+							onSelectEffort?.(sliderClient.id, nextEffort);
+						}}
+					/>
+				) : null}
 				<div className="flex flex-col gap-4 border-border-default border-t px-8 py-8">{footer}</div>
 			</PopoverContent>
 		</Popover>
@@ -348,14 +461,23 @@ export function AcpModelPicker({
 		_clientName: string,
 		configOptionId: string,
 		value: string,
+		_label: string,
+		effort?: SelectedAcpEffort,
 	) => {
 		if (busyClientId !== null || discovery.loadingClientId !== null) return;
 		setBusyClientId(clientId);
 		setStartFailed(false);
-		void createAcpChatInTab(workspaceId, clientId, undefined, {
-			configId: configOptionId,
-			value,
-		})
+		void createAcpChatInTab(
+			workspaceId,
+			clientId,
+			undefined,
+			{
+				configId: configOptionId,
+				value,
+			},
+			undefined,
+			effort ? { configId: effort.configId, value: effort.value } : undefined,
+		)
 			.then((opened) => {
 				if (opened) {
 					discovery.setPickerOpen(false);
@@ -407,19 +529,25 @@ export function AcpWorkspacePicker({
 	selected,
 	disabled = false,
 	container,
+	triggerVariant = "icon",
+	triggerTestId = "ws-acp-picker-trigger",
+	clearTestId = "ws-acp-clear",
 	onSelect,
 }: {
-	projectId: string;
+	projectId?: string | undefined;
 	workspaceId?: string | undefined;
 	selected: SelectedAcpModel | null;
 	disabled?: boolean | undefined;
 	container?: HTMLElement | null | undefined;
+	triggerVariant?: "icon" | "button" | undefined;
+	triggerTestId?: string | undefined;
+	clearTestId?: string | undefined;
 	onSelect: (selection: SelectedAcpModel | null) => void;
 }) {
 	const t = useT();
 	const discovery = useAcpModelDiscovery({
 		...(workspaceId ? { workspaceId } : {}),
-		projectId,
+		...(projectId ? { projectId } : {}),
 	});
 
 	if (!discovery.supported || discovery.enabledClients.length === 0) return null;
@@ -429,6 +557,15 @@ export function AcpWorkspacePicker({
 			? `${selected.clientName} · ${selected.model.label}`
 			: selected.clientName
 		: null;
+	const selectedThoughtOption = selected
+		? resolveThoughtOption(discovery.catalogs[selected.clientId])
+		: undefined;
+	const selectedEffort = selected
+		? resolveEffortSelection(selectedThoughtOption, selected.effort)
+		: undefined;
+	const selectedEffortValues =
+		selectedThoughtOption?.options.map((choice) => choice.value) ??
+		(selectedEffort ? [selectedEffort.value] : []);
 
 	return (
 		<div className="flex min-w-0 max-w-full items-center gap-4">
@@ -439,13 +576,23 @@ export function AcpWorkspacePicker({
 				allowClientFallback
 				selected={selected}
 				popoverTestId="ws-acp-picker"
-				onPickModel={(clientId, clientName, configId, value, label) => {
-					onSelect({ clientId, clientName, model: { configId, value, label } });
+				onPickModel={(clientId, clientName, configId, value, label, effort) => {
+					onSelect({
+						clientId,
+						clientName,
+						model: { configId, value, label },
+						...(effort ? { effort } : {}),
+					});
 					discovery.setPickerOpen(false);
 				}}
-				onPickClient={(clientId, clientName) => {
-					onSelect({ clientId, clientName });
+				onPickClient={(clientId, clientName, effort) => {
+					onSelect({ clientId, clientName, ...(effort ? { effort } : {}) });
 					discovery.setPickerOpen(false);
+				}}
+				onSelectEffort={(clientId, effort) => {
+					if (selected?.clientId === clientId) {
+						onSelect({ ...selected, effort });
+					}
 				}}
 				trigger={
 					selected ? (
@@ -453,12 +600,41 @@ export function AcpWorkspacePicker({
 							type="button"
 							disabled={disabled}
 							data-open={discovery.open}
-							data-testid="ws-acp-picker-trigger"
+							data-testid={triggerTestId}
 							className={WORKSPACE_ACP_PILL}
 						>
 							<RiRobot2Line className="size-14 shrink-0 text-primary" aria-hidden />
 							<span className="truncate">{selectedLabel}</span>
+							{selectedEffort ? (
+								<span
+									data-testid="ws-acp-effort-pill"
+									className="flex shrink-0 items-center gap-4 text-text-muted tr-text-metadata capitalize"
+								>
+									{selectedEffortValues.length > 0 ? (
+										<EffortBars
+											level={selectedEffort.value}
+											levels={selectedEffortValues}
+											className={TONE_TEXT[effortTone(selectedEffort.value, selectedEffortValues)]}
+										/>
+									) : null}
+									{selectedEffort.label}
+								</span>
+							) : null}
 							<RiArrowDownSLine className="size-16 shrink-0 text-text-muted" aria-hidden />
+						</PopoverTrigger>
+					) : triggerVariant === "button" ? (
+						<PopoverTrigger asChild>
+							<Button
+								type="button"
+								variant="outline"
+								size="m"
+								iconLeft={RiRobot2Line}
+								disabled={disabled}
+								data-testid={triggerTestId}
+								onMouseDown={(e) => e.preventDefault()}
+							>
+								{t("chat.acpPicker.modelsButton")}
+							</Button>
 						</PopoverTrigger>
 					) : (
 						<PopoverTrigger asChild>
@@ -466,7 +642,7 @@ export function AcpWorkspacePicker({
 								icon={RiRobot2Line}
 								label={t("chat.acpPicker.open")}
 								disabled={disabled}
-								data-testid="ws-acp-picker-trigger"
+								data-testid={triggerTestId}
 								onMouseDown={(e) => e.preventDefault()}
 							/>
 						</PopoverTrigger>
@@ -484,7 +660,7 @@ export function AcpWorkspacePicker({
 					size="s"
 					label={t("panels.newWorkspace.clearAcp")}
 					disabled={disabled}
-					data-testid="ws-acp-clear"
+					data-testid={clearTestId}
 					onClick={() => onSelect(null)}
 				/>
 			) : null}

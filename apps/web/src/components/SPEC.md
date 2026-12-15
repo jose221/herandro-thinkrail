@@ -109,7 +109,9 @@ primitives live in [[module-ui]] (`@thinkrail/ui/*`), not this module.
   via `@/components/CountBadge`; `CustomIcon`,
   `CustomIconName` via `@/components/CustomIcon`; `QuietScrollArea`, `QuietScrollFrame`, and the
   `QuietScrollEdges` type via `@/components/QuietScrollArea`; `preloadedLazy` via
-  `@/components/preloadedLazy`; `useNow()` via `@/components/useNow` (the
+  `@/components/preloadedLazy`; `EffortSlider`, `EffortBars`, and the effort scale helpers via
+  `@/components/EffortControl` (reused by both the Pi model/effort picker and ACP effort controls);
+  `useNow()` via `@/components/useNow` (the
   wall clock as a `useSyncExternalStore` value on a shared 30 s ticker, so a render never calls `Date.now`
   itself).
 - **Allowed deps:** React, `@remixicon/react`, `@thinkrail/ui/utils` (`cn`), `@thinkrail/ui/button` (the

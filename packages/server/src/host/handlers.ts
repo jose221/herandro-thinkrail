@@ -140,7 +140,15 @@ import {
 	restoreArtifact,
 	withUserRemoval,
 } from "../artifacts";
-import { suggestCommitMessage, suggestPrDescription } from "../assist";
+import {
+	buildCommitMessageRequest,
+	buildPrDescriptionPrompt,
+	cleanCommitMessage,
+	PR_DESCRIPTION_SYSTEM,
+	suggestCommitMessage,
+	suggestPrDescription,
+	toPrDescription,
+} from "../assist";
 import {
 	cancelLogin,
 	connectJbcentral,
@@ -723,9 +731,10 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 		const snapshot = await acp.create(workspace.id, kickoff.acp.clientId);
 		const acpSessionId = snapshot.summary.id;
 		try {
+			let activeSnapshot = snapshot;
 			if (kickoff.acp.model) {
 				const { configId, value } = kickoff.acp.model;
-				const option = snapshot.configOptions.find(
+				const option = activeSnapshot.configOptions.find(
 					(candidate) =>
 						candidate.id === configId &&
 						candidate.category === "model" &&
@@ -735,6 +744,25 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 					throw new Error("The selected ACP model is not available.");
 				}
 				await acp.setConfigOption(workspace.id, acpSessionId, configId, value);
+				if (kickoff.acp.effort && typeof acp.get === "function") {
+					try {
+						activeSnapshot = acp.get(workspace.id, acpSessionId);
+					} catch {
+						// Keep the initial snapshot if reading the updated one fails.
+					}
+				}
+			}
+			if (kickoff.acp.effort) {
+				const { configId, value } = kickoff.acp.effort;
+				const effortOption = activeSnapshot.configOptions.find(
+					(candidate) =>
+						candidate.id === configId &&
+						candidate.category === "thought_level" &&
+						candidate.options.some((choice) => choice.value === value),
+				);
+				if (effortOption && effortOption.currentValue !== value) {
+					await acp.setConfigOption(workspace.id, acpSessionId, configId, value);
+				}
 			}
 		} catch (err) {
 			await acp.delete(workspace.id, acpSessionId).catch(() => {});
@@ -1298,9 +1326,25 @@ const handlers: WsHandlers = {
 				? { ...params, source: "plan" }
 				: params,
 		),
-	"pr.generate": async (params) => ({
-		body: await suggestPrDescription(await prDraftInput(params)),
-	}),
+	"pr.generate": async (params, ctx) => {
+		const draft = await prDraftInput(params);
+		const piBody = await suggestPrDescription(draft);
+		if (piBody) return { body: piBody };
+		const fallbackAcp = getConfig().defaultAcp;
+		if (fallbackAcp && ctx.acp) {
+			const promptText = buildPrDescriptionPrompt(draft);
+			if (promptText) {
+				const raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+					clientId: fallbackAcp.clientId,
+					model: fallbackAcp.model,
+					effort: fallbackAcp.effort,
+					prompt: `${PR_DESCRIPTION_SYSTEM}\n\n${promptText}`,
+				});
+				if (raw) return { body: toPrDescription(raw) };
+			}
+		}
+		return { body: null };
+	},
 	"pr.ready": async (p) => {
 		recordWorkspaceActivity(p.workspaceId);
 		await readyPr(p);
@@ -2389,7 +2433,7 @@ const handlers: WsHandlers = {
 	"git.control.unstage": (params) => gitControlUnstage(params.workspaceId, params.paths),
 	"git.control.commit": (params) =>
 		gitControlCommit(params.workspaceId, params.message, params.amend),
-	"git.control.suggestCommitMessage": async (params) => {
+	"git.control.suggestCommitMessage": async (params, ctx) => {
 		const status = await gitControlStatus(params.workspaceId);
 		const staged = status.files.filter((f) => f.staged);
 		const targetFiles = staged.length > 0 ? staged : status.files;
@@ -2406,7 +2450,7 @@ const handlers: WsHandlers = {
 				}
 			} catch {}
 		}
-		const message = await suggestCommitMessage({
+		const input = {
 			branch: status.branch,
 			files: targetFiles.map((f) => `${f.status}: ${f.path}`),
 			diff: diffChunks.join("\n\n"),
@@ -2414,8 +2458,34 @@ const handlers: WsHandlers = {
 			model: params.model,
 			thinking: params.thinking,
 			extraParams: params.extraParams,
-		});
-		return { message };
+		};
+		const acpTarget = params.acp ?? (!params.model ? getConfig().defaultAcp : undefined);
+		if (params.acp && ctx.acp) {
+			const built = buildCommitMessageRequest(input);
+			if (!built) return { message: null };
+			const raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+				clientId: params.acp.clientId,
+				model: params.acp.model,
+				effort: params.acp.effort,
+				prompt: `${built.system}\n\n${built.prompt}`,
+			});
+			return { message: raw ? cleanCommitMessage(raw) : null };
+		}
+		const message = await suggestCommitMessage(input);
+		if (message) return { message };
+		if (acpTarget && ctx.acp) {
+			const built = buildCommitMessageRequest(input);
+			if (built) {
+				const raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+					clientId: acpTarget.clientId,
+					model: acpTarget.model,
+					effort: acpTarget.effort,
+					prompt: `${built.system}\n\n${built.prompt}`,
+				});
+				return { message: raw ? cleanCommitMessage(raw) : null };
+			}
+		}
+		return { message: null };
 	},
 	"git.control.fetch": (params) => gitControlFetch(params.workspaceId),
 	"git.control.pull": (params) => gitControlPull(params.workspaceId),
