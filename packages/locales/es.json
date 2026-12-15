@@ -2362,7 +2362,6 @@
 	"resources.card.failed_many": "{{count}} fallidas",
 	"resources.card.failed_one": "{{count}} fallida",
 	"resources.card.failed_other": "{{count}} fallidas",
-	"resources.card.mcp": "MCP",
 	"resources.card.openAll": "Abrir todo",
 	"resources.card.pin": "Fijar — mantener abierto al perder el foco",
 	"resources.card.unpin": "Desfijar",
