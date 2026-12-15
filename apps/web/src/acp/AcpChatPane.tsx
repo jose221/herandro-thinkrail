@@ -369,21 +369,17 @@ function CompactSelect({
 	return (
 		<span
 			title={label}
-			className="relative inline-grid h-24 max-w-192 min-w-0 shrink-0 items-center rounded-sm px-6 text-text-muted transition-colors hover:bg-control-bg-hovered hover:text-text-default"
+			className="relative inline-flex h-24 max-w-192 min-w-0 shrink items-center gap-4 rounded-sm px-6 text-text-default tr-text-metadata transition-colors hover:bg-control-bg-hovered has-[select:focus-visible]:focus-ring"
 		>
-			<span
-				aria-hidden
-				className="invisible col-start-1 row-start-1 truncate pr-16 tr-text-metadata"
-			>
-				{activeLabel}
-			</span>
+			<span className="min-w-0 truncate">{activeLabel}</span>
+			<RiArrowDownSLine aria-hidden className="size-14 shrink-0 text-text-muted" />
 			<select
 				aria-label={label}
 				data-testid={testId}
 				value={value}
 				disabled={disabled}
 				onChange={(event) => onChange(event.currentTarget.value)}
-				className="col-start-1 row-start-1 h-full w-full min-w-0 cursor-pointer appearance-none truncate rounded-sm bg-transparent pr-16 text-text-default tr-text-metadata focus-visible:focus-ring disabled:cursor-default disabled:text-control-disabled-text"
+				className="absolute inset-0 size-full cursor-pointer appearance-none opacity-0 disabled:cursor-default"
 			>
 				{options.map((option) => (
 					<option key={option.value} value={option.value}>
@@ -391,10 +387,6 @@ function CompactSelect({
 					</option>
 				))}
 			</select>
-			<RiArrowDownSLine
-				aria-hidden
-				className="pointer-events-none col-start-1 row-start-1 size-14 justify-self-end text-text-muted"
-			/>
 		</span>
 	);
 }
@@ -578,6 +570,36 @@ function ToolCallGroup({ toolCalls }: { toolCalls: AcpToolCallSummary[] }) {
 	);
 }
 
+async function dispatchAcpPrompt(params: {
+	workspaceId: string;
+	sessionId: string;
+	connectionGeneration: number;
+	resumeFirst: boolean;
+	text: string;
+	images: Array<AcpPromptImagesController["images"][number]["content"]>;
+}): Promise<void> {
+	const { workspaceId, sessionId, connectionGeneration, resumeFirst, text, images } = params;
+	if (resumeFirst) {
+		useAcpStore.getState().beginSnapshotHydration(sessionId, connectionGeneration);
+		try {
+			const resumed = await getTransport().request("acp.session.resume", {
+				workspaceId,
+				sessionId,
+			});
+			useAcpStore.getState().installSnapshot(resumed, connectionGeneration);
+		} catch (error) {
+			useAcpStore.getState().cancelSnapshotHydration(sessionId, connectionGeneration);
+			throw error;
+		}
+	}
+	await getTransport().request("acp.session.prompt", {
+		workspaceId,
+		sessionId,
+		text,
+		...(images.length > 0 ? { images } : {}),
+	});
+}
+
 export function AcpChatPane({
 	workspaceId,
 	sessionId,
@@ -680,9 +702,11 @@ export function AcpChatPane({
 	const hasContent = text.trim().length > 0 || attachments.images.length > 0;
 	const isRunning = snapshot?.summary.state === "running";
 	const isInterrupted = snapshot?.summary.state === "interrupted";
+	const canResumeOnSend = isInterrupted && Boolean(snapshot?.summary.resumable);
+	const canType = supported && (!isInterrupted || Boolean(snapshot?.summary.resumable));
 	const isBlocked =
 		isRunning ||
-		isInterrupted ||
+		(isInterrupted && !snapshot?.summary.resumable) ||
 		snapshot?.permission !== null ||
 		sending ||
 		attachments.pending > 0;
@@ -735,13 +759,14 @@ export function AcpChatPane({
 		if (!snapshot || !hasContent || isBlocked) return;
 		const images = attachments.images.map((image) => image.content);
 		setSending(true);
-		void getTransport()
-			.request("acp.session.prompt", {
-				workspaceId,
-				sessionId,
-				text: message,
-				...(images.length > 0 ? { images } : {}),
-			})
+		void dispatchAcpPrompt({
+			workspaceId,
+			sessionId,
+			connectionGeneration,
+			resumeFirst: canResumeOnSend,
+			text: message,
+			images,
+		})
 			.then(() => {
 				setText("");
 				attachments.reset();
@@ -1117,14 +1142,15 @@ export function AcpChatPane({
 									onPaste={imageHandlers.onPaste}
 									onDrop={imageHandlers.onDrop}
 									onDragOver={(event) => event.preventDefault()}
-									rows={2}
+									rows={1}
 									maxLength={100_000}
-									disabled={!supported || isBlocked}
+									disabled={!canType}
+									aria-description={t("acp.chat.promptHint")}
 									placeholder={t("acp.chat.promptPlaceholder")}
-									className="max-h-192 min-h-40 w-full min-w-0 resize-none border-0 bg-transparent px-12 py-8 shadow-none focus-visible:ring-0 tr-text-ui"
+									className="max-h-192 min-h-32 w-full min-w-0 resize-none border-0 bg-transparent px-8 py-6 shadow-none focus-visible:ring-0 tr-text-ui"
 								/>
-								<div className="flex flex-wrap items-center justify-between gap-4 px-4">
-									<div className="flex min-w-0 flex-wrap items-center gap-4">
+								<div className="flex min-w-0 items-center justify-between gap-8 px-4 pt-2">
+									<div className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden">
 										{modelOptions.map((option) => (
 											<CompactSelect
 												key={option.id}
@@ -1168,7 +1194,7 @@ export function AcpChatPane({
 											/>
 										))}
 										{isRunning ? (
-											<span className="inline-flex items-center gap-4 px-4 text-text-muted tr-text-metadata">
+											<span className="inline-flex shrink-0 items-center gap-4 px-4 text-text-muted tr-text-metadata">
 												<RiLoader4Line
 													aria-hidden
 													className="size-12 shrink-0 animate-spin motion-reduce:animate-none"
@@ -1177,33 +1203,33 @@ export function AcpChatPane({
 											</span>
 										) : null}
 									</div>
-									<div className="ml-auto flex shrink-0 items-center gap-4">
-										<span className="hidden truncate text-text-muted tr-text-metadata lg:inline">
-											{t("acp.chat.promptHint")}
-										</span>
+									<div className="flex shrink-0 items-center gap-4">
 										{slashCommands.length > 0 ? (
 											<IconButton
+												size="s"
 												icon={RiSparkling2Line}
 												label={t("acp.chat.commands")}
 												onClick={() => {
 													setText((prev) => (prev.startsWith("/") ? prev : `/${prev}`));
 													requestAnimationFrame(() => promptRef.current?.focus());
 												}}
-												disabled={!supported || isBlocked}
+												disabled={!canType}
 												data-testid="acp-commands-trigger"
 											/>
 										) : null}
 										<IconButton
+											size="s"
 											icon={RiImageAddLine}
 											label={t("acp.chat.attachImage")}
 											onClick={() => imageInputRef.current?.click()}
-											disabled={!supported || isBlocked}
+											disabled={!canType}
 											data-testid="acp-attach-image"
 										/>
 										<Button
 											type="submit"
 											variant="primary"
 											size="s"
+											aria-description={t("acp.chat.promptHint")}
 											iconLeft={RiSendPlane2Line}
 											disabled={!supported || isBlocked || !hasContent}
 										>

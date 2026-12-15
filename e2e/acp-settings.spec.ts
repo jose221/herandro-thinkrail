@@ -882,6 +882,27 @@ test("ACP effort progressive bar works in workspace creation, ACP chat, Settings
 	await expect(page.getByTestId("acp-chat-pane")).toBeVisible();
 	await expect(page.getByTestId("acp-effort-select")).toContainText("High");
 
+	// Verify ACP composer controls stay compact, single-row aligned, and prompt accepts typing
+	const modelBox = await page.getByTestId("acp-model-select").boundingBox();
+	const effortBox = await page.getByTestId("acp-effort-select").boundingBox();
+	const attachBox = await page.getByTestId("acp-attach-image").boundingBox();
+	const sendBox = await page
+		.getByTestId("acp-chat-pane")
+		.locator('button[type="submit"]')
+		.boundingBox();
+	if (!modelBox || !effortBox || !attachBox || !sendBox) {
+		throw new Error("Missing ACP composer control bounding box");
+	}
+	expect(modelBox.width).toBeLessThan(120);
+	const rowY = (b: NonNullable<typeof modelBox>) => b.y + b.height / 2;
+	expect(Math.abs(rowY(modelBox) - rowY(effortBox))).toBeLessThanOrEqual(4);
+	expect(Math.abs(rowY(effortBox) - rowY(attachBox))).toBeLessThanOrEqual(4);
+	expect(Math.abs(rowY(attachBox) - rowY(sendBox))).toBeLessThanOrEqual(4);
+	await expect(page.getByTestId("acp-prompt")).toBeEnabled();
+	await page.getByTestId("acp-prompt").fill("Testing composer input");
+	await expect(page.getByTestId("acp-prompt")).toHaveValue("Testing composer input");
+	await page.getByTestId("acp-prompt").fill("");
+
 	// Active ACP chat opens progressive bar popover to change effort
 	await page.getByTestId("acp-effort-select").click();
 	await expect(page.getByTestId("acp-chat-thinking-slider")).toBeVisible();
