@@ -1,6 +1,8 @@
 import {
 	RiArrowDownSLine,
-	RiCheckboxCircleLine,
+	RiArrowRightSLine,
+	RiBrainLine,
+	RiCheckLine,
 	RiCloseLine,
 	RiDeleteBinLine,
 	RiErrorWarningLine,
@@ -9,10 +11,12 @@ import {
 	RiPlayLine,
 	RiRobot2Line,
 	RiSendPlane2Line,
+	RiSparkling2Line,
+	RiStackLine,
 	RiStopLine,
-	RiToolsLine,
 } from "@remixicon/react";
 import type {
+	AcpAvailableCommand,
 	AcpConfigOption,
 	AcpPermissionOption,
 	AcpToolCallSummary,
@@ -33,9 +37,17 @@ import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { CopyButton } from "../chat/CopyButton";
+import { BlockMarkdown, Markdown } from "../chat/Markdown";
 import { EffortBars, EffortSlider, effortTone, TONE_TEXT } from "../components/EffortControl";
 import { QuietScrollArea } from "../components/QuietScrollArea";
+import {
+	type SlashCommandItem,
+	SlashCommandMenu,
+	selectedSlashCommandValue,
+	useSlashCommandCompletion,
+} from "../prompt/SlashCommandCompletion";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { useAcpStore } from "./acpStore";
@@ -47,19 +59,6 @@ import {
 } from "./useAcpImages";
 
 const SAFE_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-
-function roleKey(role: AcpTranscriptEntry["role"]) {
-	switch (role) {
-		case "user":
-			return "acp.chat.role.user";
-		case "assistant":
-			return "acp.chat.role.assistant";
-		case "thought":
-			return "acp.chat.role.thought";
-		case "notice":
-			return "acp.chat.role.notice";
-	}
-}
 
 function permissionOptionKey(option: AcpPermissionOption) {
 	switch (option.kind) {
@@ -117,27 +116,143 @@ function ImageList({ images }: { images: AcpTranscriptEntry["images"] }) {
 	);
 }
 
-function MessageRow({ entry }: { entry: AcpTranscriptEntry }) {
+function formatCharCount(length: number): string {
+	return length >= 1000 ? `${(length / 1000).toFixed(1)}k` : String(length);
+}
+
+function formatCompactCount(n: number): string {
+	return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
+
+function toSlashCommandItems(commands: AcpAvailableCommand[]): SlashCommandItem[] {
+	return commands.map((command) => ({
+		name: command.name,
+		...(command.description || command.inputHint
+			? {
+					description: [command.description, command.inputHint].filter(Boolean).join(" · "),
+				}
+			: {}),
+		source: "builtin",
+		sourceInfo: {
+			path: command.name,
+			source: "built-in",
+			scope: "temporary",
+			origin: "top-level",
+		},
+	}));
+}
+
+function AcpThoughtRow({
+	testId,
+	text,
+	images,
+	live = false,
+}: {
+	testId: string;
+	text: string;
+	images?: AcpTranscriptEntry["images"] | undefined;
+	live?: boolean;
+}) {
 	const t = useT();
-	const user = entry.role === "user";
+	const [expanded, setExpanded] = useState(live);
+	const chars = formatCharCount(text.length);
 	return (
-		<article
-			data-testid={`acp-message-${entry.id}`}
-			className={cn(
-				"flex min-w-0 flex-col gap-4 rounded-lg border px-12 py-8",
-				user
-					? "ml-auto w-fit max-w-[85%] border-border-default bg-control-bg"
-					: "mr-auto w-full max-w-full border-border-default bg-container-sidebar-bg",
-			)}
-		>
-			<span className="text-text-muted tr-text-metadata">{t(roleKey(entry.role))}</span>
-			{entry.text ? (
-				<p className="min-w-0 whitespace-pre-wrap break-words text-text-default tr-text-ui">
-					{entry.text}
-				</p>
+		<div data-testid={testId} className="text-text-muted tr-text-metadata">
+			<button
+				type="button"
+				aria-expanded={expanded}
+				onClick={() => setExpanded((prev) => !prev)}
+				className="flex min-h-activity-row w-full cursor-pointer select-none items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
+			>
+				<RiArrowRightSLine
+					aria-hidden
+					className={cn("size-16 shrink-0 transition-transform", expanded && "rotate-90")}
+				/>
+				{live ? (
+					<RiLoader4Line
+						aria-hidden
+						className="size-12 shrink-0 animate-spin motion-reduce:animate-none"
+					/>
+				) : (
+					<RiBrainLine aria-hidden className="size-12 shrink-0" />
+				)}
+				<span className="shrink-0 text-text-default">{t("chat.activity.thinking")}</span>
+				<span className="min-w-0 truncate">{t("chat.activity.chars", { chars })}</span>
+			</button>
+			{expanded ? (
+				<div className="flex flex-col gap-4 px-8 py-4 pl-16 tr-text-metadata text-text-muted">
+					{text ? (
+						<Markdown
+							text={text}
+							className="break-words tr-text-metadata [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_p]:my-4"
+						/>
+					) : null}
+					<ImageList images={images} />
+				</div>
 			) : null}
-			<ImageList images={entry.images} />
-		</article>
+		</div>
+	);
+}
+
+function MessageRow({ entry }: { entry: AcpTranscriptEntry }) {
+	if (entry.role === "user") {
+		return (
+			<div
+				data-testid={`acp-message-${entry.id}`}
+				data-role="user"
+				className="group relative flex flex-col items-end"
+			>
+				<div className="w-fit max-w-[85%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border border-bubble-user-border bg-bubble-user-bg bg-clip-padding px-12 py-8 pr-24 tr-text-reading text-text-muted">
+					{entry.images?.length ? (
+						<div className="pb-4">
+							<ImageList images={entry.images} />
+						</div>
+					) : null}
+					{entry.text}
+				</div>
+				{entry.text ? (
+					<CopyButton getText={() => entry.text} className="absolute right-0 bottom-8 z-10" />
+				) : null}
+			</div>
+		);
+	}
+	if (entry.role === "thought") {
+		return (
+			<AcpThoughtRow testId={`acp-message-${entry.id}`} text={entry.text} images={entry.images} />
+		);
+	}
+	if (entry.role === "notice") {
+		return (
+			<div
+				data-testid={`acp-message-${entry.id}`}
+				data-role="notice"
+				className="flex min-w-0 items-start gap-8 rounded-sm border border-border-default bg-container-content-bg px-12 py-8 tr-text-ui text-text-muted"
+			>
+				<RiErrorWarningLine aria-hidden className="mt-2 size-14 shrink-0 text-feedback-error" />
+				<div className="flex min-w-0 flex-1 flex-col gap-4">
+					{entry.text ? (
+						<Markdown
+							text={entry.text}
+							className="break-words tr-text-ui [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+						/>
+					) : null}
+					<ImageList images={entry.images} />
+				</div>
+			</div>
+		);
+	}
+	return (
+		<div
+			data-testid={`acp-message-${entry.id}`}
+			data-role="assistant"
+			className="group relative flex flex-col items-start"
+		>
+			<div className="w-full min-w-0 tr-text-reading text-text-default [&>div>*:last-child]:mb-0">
+				{entry.text ? <BlockMarkdown text={entry.text} /> : null}
+				<ImageList images={entry.images} />
+			</div>
+			{entry.text ? <CopyButton getText={() => entry.text} className="mt-4" /> : null}
+		</div>
 	);
 }
 
@@ -146,16 +261,14 @@ function ConfigControl({
 	sessionId,
 	option,
 	onError,
-	displayAsModel = false,
 }: {
 	workspaceId: string;
 	sessionId: string;
 	option: AcpConfigOption;
 	onError: () => void;
-	displayAsModel?: boolean;
 }) {
 	const t = useT();
-	const label = displayAsModel ? t("acp.chat.model") : option.name || t("acp.chat.configOption");
+	const label = option.name || t("acp.chat.configOption");
 	const setOption = async (value: string) => {
 		try {
 			await getTransport().request("acp.session.setConfigOption", {
@@ -169,26 +282,15 @@ function ConfigControl({
 		}
 	};
 	return (
-		<label
-			className={displayAsModel ? "flex min-w-0 items-center gap-4" : "flex min-w-0 flex-col gap-2"}
-		>
-			<span className={displayAsModel ? "sr-only" : "truncate text-text-muted tr-text-metadata"}>
-				{label}
-			</span>
-			<select
-				aria-label={label}
-				data-testid={displayAsModel ? "acp-model-select" : undefined}
-				value={option.currentValue}
-				onChange={(event) => void setOption(event.currentTarget.value)}
-				className="min-h-40 max-w-full min-w-0 rounded-sm border border-border-default bg-control-bg px-8 text-text-default tr-text-metadata"
-			>
-				{option.options.map((choice) => (
-					<option key={choice.value} value={choice.value}>
-						{choice.name}
-					</option>
-				))}
-			</select>
-		</label>
+		<CompactSelect
+			label={label}
+			value={option.currentValue}
+			options={option.options.map((choice) => ({
+				value: choice.value,
+				label: choice.name,
+			}))}
+			onChange={(value) => void setOption(value)}
+		/>
 	);
 }
 
@@ -216,9 +318,9 @@ function AcpEffortSelect({
 				data-open={open}
 				data-testid="acp-effort-select"
 				aria-label={t("acp.chat.effort")}
-				className="flex min-h-32 min-w-0 items-center gap-6 rounded-full border border-border-default bg-control-bg px-8 py-2 text-text-default tr-text-ui transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:border-control-border-active data-[open=true]:bg-control-bg-selected"
+				title={t("acp.chat.effort")}
+				className="inline-flex h-24 min-w-0 shrink-0 items-center gap-4 rounded-sm px-6 text-text-default tr-text-metadata transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected"
 			>
-				<span className="shrink-0 text-text-muted tr-text-metadata">{t("acp.chat.effort")}</span>
 				<EffortBars
 					level={activeValue}
 					levels={values}
@@ -248,7 +350,7 @@ function AcpEffortSelect({
 	);
 }
 
-function PillSelect({
+function CompactSelect({
 	label,
 	value,
 	options,
@@ -260,33 +362,40 @@ function PillSelect({
 	value: string;
 	options: Array<{ value: string; label: string }>;
 	onChange: (value: string) => void;
-	testId: string;
+	testId?: string;
 	disabled?: boolean;
 }) {
+	const activeLabel = options.find((option) => option.value === value)?.label ?? value;
 	return (
-		<label className="flex min-h-32 min-w-0 items-center gap-6 rounded-full border border-border-default bg-control-bg py-2 pr-8 pl-8">
-			<span className="shrink-0 text-text-muted tr-text-metadata">{label}</span>
-			<span className="relative min-w-0">
-				<select
-					aria-label={label}
-					data-testid={testId}
-					value={value}
-					disabled={disabled}
-					onChange={(event) => onChange(event.currentTarget.value)}
-					className="max-w-224 min-w-0 appearance-none truncate rounded-sm bg-transparent pr-16 text-text-default tr-text-ui focus-visible:focus-ring disabled:text-control-disabled-text"
-				>
-					{options.map((option) => (
-						<option key={option.value} value={option.value}>
-							{option.label}
-						</option>
-					))}
-				</select>
-				<RiArrowDownSLine
-					aria-hidden
-					className="pointer-events-none absolute top-1/2 right-0 size-14 -translate-y-1/2 text-text-muted"
-				/>
+		<span
+			title={label}
+			className="relative inline-grid h-24 max-w-192 min-w-0 shrink-0 items-center rounded-sm px-6 text-text-muted transition-colors hover:bg-control-bg-hovered hover:text-text-default"
+		>
+			<span
+				aria-hidden
+				className="invisible col-start-1 row-start-1 truncate pr-16 tr-text-metadata"
+			>
+				{activeLabel}
 			</span>
-		</label>
+			<select
+				aria-label={label}
+				data-testid={testId}
+				value={value}
+				disabled={disabled}
+				onChange={(event) => onChange(event.currentTarget.value)}
+				className="col-start-1 row-start-1 h-full w-full min-w-0 cursor-pointer appearance-none truncate rounded-sm bg-transparent pr-16 text-text-default tr-text-metadata focus-visible:focus-ring disabled:cursor-default disabled:text-control-disabled-text"
+			>
+				{options.map((option) => (
+					<option key={option.value} value={option.value}>
+						{option.label}
+					</option>
+				))}
+			</select>
+			<RiArrowDownSLine
+				aria-hidden
+				className="pointer-events-none col-start-1 row-start-1 size-14 justify-self-end text-text-muted"
+			/>
+		</span>
 	);
 }
 
@@ -350,32 +459,122 @@ function AcpImageChips({ controller }: { controller: AcpPromptImagesController }
 	);
 }
 
+function ToolStepIcon({ status }: { status: AcpToolCallSummary["status"] }) {
+	if (status === "failed") {
+		return <RiCloseLine aria-hidden className="size-12 shrink-0 text-feedback-error" />;
+	}
+	if (status === "completed") {
+		return <RiCheckLine aria-hidden className="size-12 shrink-0 text-feedback-success" />;
+	}
+	return (
+		<RiLoader4Line
+			aria-hidden
+			className="size-12 shrink-0 animate-spin text-text-muted motion-reduce:animate-none"
+		/>
+	);
+}
+
 function ToolCallRow({ toolCall }: { toolCall: AcpToolCallSummary }) {
 	const t = useT();
+	const [expanded, setExpanded] = useState(false);
 	const failed = toolCall.status === "failed";
-	const completed = toolCall.status === "completed";
 	return (
-		<li
-			data-testid={`acp-tool-${toolCall.id}`}
-			className="flex min-w-0 items-center gap-8 rounded-sm border border-border-default bg-control-bg px-8 py-6"
-		>
-			{failed ? (
-				<RiErrorWarningLine className="size-14 shrink-0 text-feedback-error" />
-			) : completed ? (
-				<RiCheckboxCircleLine className="size-14 shrink-0 text-feedback-success" />
-			) : (
-				<RiToolsLine className="size-14 shrink-0 text-text-muted" />
-			)}
-			<span className="min-w-0 flex-1 truncate text-text-default tr-text-ui">{toolCall.title}</span>
-			<span
-				className={cn(
-					"shrink-0 tr-text-metadata",
-					failed ? "text-feedback-error" : completed ? "text-feedback-success" : "text-text-muted",
-				)}
+		<div data-testid={`acp-tool-${toolCall.id}`} className="text-text-muted tr-text-metadata">
+			<button
+				type="button"
+				aria-expanded={expanded}
+				onClick={() => setExpanded((prev) => !prev)}
+				className="flex min-h-activity-row w-full cursor-pointer select-none items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 			>
-				{t(toolStateKey(toolCall.status))}
-			</span>
-		</li>
+				<ToolStepIcon status={toolCall.status} />
+				<span className="shrink-0 text-text-default">{toolCall.kind || "tool"}</span>
+				<span className="min-w-0 flex-1 truncate" title={toolCall.title}>
+					{toolCall.title}
+				</span>
+				<RiArrowRightSLine
+					aria-hidden
+					className={cn("size-16 shrink-0 transition-transform", expanded && "rotate-90")}
+				/>
+			</button>
+			{expanded ? (
+				<div className="flex flex-col gap-4 px-8 pb-4 pl-16">
+					<pre
+						className={cn(
+							"overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border-default bg-container-header-bg px-8 py-4 tr-code-text-small",
+							failed ? "text-feedback-error" : "text-text-default",
+						)}
+					>
+						{toolCall.title}
+					</pre>
+					<span className={failed ? "text-feedback-error" : "text-text-muted"}>
+						{t(toolStateKey(toolCall.status))}
+					</span>
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+function summarizeToolKinds(toolCalls: AcpToolCallSummary[]): string {
+	const counts = new Map<string, number>();
+	for (const tool of toolCalls) {
+		const name = tool.kind || "tool";
+		counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
+	return [...counts.entries()]
+		.slice(0, 4)
+		.map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
+		.join(", ");
+}
+
+function ToolCallGroup({ toolCalls }: { toolCalls: AcpToolCallSummary[] }) {
+	const t = useT();
+	const active = toolCalls.find(
+		(tool) => tool.status === "pending" || tool.status === "in-progress",
+	);
+	const [expanded, setExpanded] = useState(Boolean(active));
+	if (toolCalls.length === 0) return null;
+	if (toolCalls.length === 1 && toolCalls[0]) {
+		return <ToolCallRow toolCall={toolCalls[0]} />;
+	}
+	const summary = active
+		? `${active.kind || "tool"} · ${active.title}`
+		: summarizeToolKinds(toolCalls);
+	return (
+		<div className="text-text-muted tr-text-metadata">
+			<button
+				type="button"
+				aria-expanded={expanded}
+				onClick={() => setExpanded((prev) => !prev)}
+				className="flex min-h-activity-row w-full cursor-pointer select-none items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
+			>
+				<RiArrowRightSLine
+					aria-hidden
+					className={cn("size-16 shrink-0 transition-transform", expanded && "rotate-90")}
+				/>
+				{active ? (
+					<RiLoader4Line
+						aria-hidden
+						className="size-12 shrink-0 animate-spin motion-reduce:animate-none"
+					/>
+				) : (
+					<RiStackLine aria-hidden className="size-12 shrink-0" />
+				)}
+				<span className="shrink-0 text-text-default">
+					{t("chat.activity.steps", { count: toolCalls.length })}
+				</span>
+				<span className="min-w-0 flex-1 truncate" title={summary}>
+					{summary}
+				</span>
+			</button>
+			{expanded ? (
+				<div className="flex flex-col gap-px pl-12">
+					{toolCalls.map((toolCall) => (
+						<ToolCallRow key={toolCall.id} toolCall={toolCall} />
+					))}
+				</div>
+			) : null}
+		</div>
 	);
 }
 
@@ -395,18 +594,71 @@ export function AcpChatPane({
 	const snapshot = useAcpStore((state) => state.snapshotsBySession[sessionId]);
 	const snapshotGeneration = useAcpStore((state) => state.snapshotGenerationBySession[sessionId]);
 	const draft = useAcpStore((state) => state.draftsBySession[sessionId]);
-	const messageRows = useMemo(
-		() => snapshot?.messages.map((entry) => <MessageRow key={entry.id} entry={entry} />),
-		[snapshot?.messages],
-	);
 	const attachments = useAcpImages();
 	const imageInputRef = useRef<HTMLInputElement>(null);
+	const promptRef = useRef<HTMLTextAreaElement>(null);
 	const [text, setText] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [sending, setSending] = useState(false);
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [deleting, setDeleting] = useState(false);
+	const slashCommands = useMemo(
+		() => toSlashCommandItems(snapshot?.availableCommands ?? []),
+		[snapshot?.availableCommands],
+	);
+	const slashCompletion = useSlashCommandCompletion({
+		value: text,
+		commands: slashCommands,
+		onSelect: (command) => {
+			setText(selectedSlashCommandValue(command));
+			requestAnimationFrame(() => promptRef.current?.focus());
+		},
+	});
+	const timelineRows = useMemo(() => {
+		if (!snapshot) return null;
+		const messages = snapshot.messages;
+		const messageIds = new Set(messages.map((entry) => entry.id));
+		const byAnchor = new Map<string, AcpToolCallSummary[]>();
+		const unanchored: AcpToolCallSummary[] = [];
+		for (const toolCall of snapshot.toolCalls) {
+			if (toolCall.afterMessageId && messageIds.has(toolCall.afterMessageId)) {
+				const list = byAnchor.get(toolCall.afterMessageId) ?? [];
+				list.push(toolCall);
+				byAnchor.set(toolCall.afterMessageId, list);
+			} else {
+				unanchored.push(toolCall);
+			}
+		}
+		let legacyAnchorIndex = -1;
+		if (unanchored.length > 0 && messages.length > 0) {
+			let lastUserIndex = -1;
+			for (let index = messages.length - 1; index >= 0; index -= 1) {
+				if (messages[index]?.role === "user") {
+					lastUserIndex = index;
+					break;
+				}
+			}
+			legacyAnchorIndex = lastUserIndex >= 0 ? lastUserIndex : messages.length - 1;
+			for (let index = legacyAnchorIndex + 1; index < messages.length; index += 1) {
+				if (messages[index]?.role === "thought") legacyAnchorIndex = index;
+				else break;
+			}
+		}
+		const nodes: ReactNode[] = [];
+		messages.forEach((entry, index) => {
+			nodes.push(<MessageRow key={entry.id} entry={entry} />);
+			const anchored = byAnchor.get(entry.id) ?? [];
+			const combined = index === legacyAnchorIndex ? [...anchored, ...unanchored] : anchored;
+			if (combined.length > 0) {
+				nodes.push(<ToolCallGroup key={`tools-${entry.id}`} toolCalls={combined} />);
+			}
+		});
+		if (messages.length === 0 && unanchored.length > 0) {
+			nodes.push(<ToolCallGroup key="tools-root" toolCalls={unanchored} />);
+		}
+		return nodes;
+	}, [snapshot]);
 	const supported =
 		status === "connected" && protocolVersion !== null && protocolVersion >= ACP_PROTOCOL_VERSION;
 	const configOptions =
@@ -570,6 +822,9 @@ export function AcpChatPane({
 
 	const submitOnShortcut = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (isImeComposing(event.nativeEvent)) return;
+		if (!event.metaKey && !event.ctrlKey && !event.altKey && slashCompletion.handleKeyDown(event)) {
+			return;
+		}
 		if (event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) return;
 		event.preventDefault();
 		void send();
@@ -583,120 +838,87 @@ export function AcpChatPane({
 			data-acp-session-id={sessionId}
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-content-bg"
 		>
-			<header className="border-b border-border-default bg-container-content-bg px-16 py-12">
-				<div className="mx-auto flex w-full max-w-896 min-w-0 flex-col gap-8">
-					<div className="flex min-w-0 items-start justify-between gap-12">
-						<div className="flex min-w-0 items-center gap-8">
-							<span className="flex size-36 shrink-0 items-center justify-center rounded-sm border border-border-default bg-control-bg text-text-muted">
-								<RiRobot2Line className="size-18" />
-							</span>
-							<div className="min-w-0">
-								<h2 className="truncate tr-title-compact text-text-default">
-									{snapshot?.summary.title || t("acp.chat.title")}
-								</h2>
-								<p className="truncate text-text-muted tr-text-metadata">
-									{snapshot ? (
-										<>
-											<span
-												aria-hidden
-												className={cn(
-													"mr-4",
-													snapshot.summary.state === "failed"
-														? "text-feedback-error"
-														: snapshot.summary.state === "running"
-															? "text-feedback-info"
-															: "text-feedback-success",
-												)}
-											>
-												●
-											</span>
-											{snapshot.summary.clientName} · {t(statusKey(snapshot.summary.state))}
-										</>
-									) : (
-										t("acp.chat.subtitle")
-									)}
-								</p>
-							</div>
-						</div>
-						<div className="flex shrink-0 flex-wrap items-center justify-end gap-4">
-							{snapshot?.summary.resumable ? (
-								<Button
-									type="button"
-									variant="outline"
-									size="s"
-									iconLeft={RiPlayLine}
-									onClick={() => void resume()}
-									disabled={!supported}
-								>
-									{t("acp.chat.resume")}
-								</Button>
-							) : null}
-							{snapshot?.summary.state === "running" ? (
-								<Button
-									type="button"
-									variant="outline"
-									size="s"
-									iconLeft={RiStopLine}
-									onClick={() => void cancel()}
-								>
-									{t("acp.chat.stop")}
-								</Button>
-							) : null}
-							<IconButton
-								icon={RiDeleteBinLine}
-								label={t("acp.chat.delete")}
-								onClick={() => setDeleteOpen(true)}
-								disabled={!snapshot || !supported}
-								data-testid="acp-delete-chat"
-							/>
-						</div>
+			<header className="border-b border-border-default bg-container-content-bg px-12 py-6">
+				<div className="mx-auto flex w-full max-w-896 min-w-0 items-center justify-between gap-8">
+					<div className="flex min-w-0 items-center gap-6">
+						<RiRobot2Line aria-hidden className="size-16 shrink-0 text-text-muted" />
+						<h2 className="truncate tr-title-compact text-text-default">
+							{snapshot?.summary.title || t("acp.chat.title")}
+						</h2>
+						<span className="flex shrink-0 items-center gap-4 text-text-muted tr-text-metadata">
+							{snapshot ? (
+								<>
+									<span
+										aria-hidden
+										className={cn(
+											snapshot.summary.state === "failed"
+												? "text-feedback-error"
+												: snapshot.summary.state === "running"
+													? "text-feedback-info"
+													: "text-feedback-success",
+										)}
+									>
+										●
+									</span>
+									<span>
+										{snapshot.summary.title &&
+										snapshot.summary.title !== snapshot.summary.clientName
+											? `${snapshot.summary.clientName} · `
+											: ""}
+										{t(statusKey(snapshot.summary.state))}
+									</span>
+								</>
+							) : (
+								t("acp.chat.subtitle")
+							)}
+						</span>
 					</div>
-					{snapshot ? (
-						<div className="flex min-w-0 flex-wrap items-center gap-6">
-							{modelOptions.map((option) => (
-								<PillSelect
-									key={option.id}
-									label={t("acp.chat.model")}
-									value={option.currentValue}
-									options={option.options.map((choice) => ({
-										value: choice.value,
-										label: choice.name,
-									}))}
-									onChange={(value) => void setConfigOption(option, value)}
-									testId="acp-model-select"
-								/>
-							))}
-							{effortOptions.map((option) => (
-								<AcpEffortSelect
-									key={option.id}
-									clientName={snapshot.summary.clientName}
-									option={option}
-									onChange={(value) => void setConfigOption(option, value)}
-								/>
-							))}
-							{snapshot.modes.length ? (
-								<PillSelect
-									label={t("acp.chat.mode")}
-									value={snapshot.currentMode ?? ""}
-									options={snapshot.modes.map((mode) => ({
-										value: mode.id,
-										label: mode.name,
-									}))}
-									onChange={(value) => void setMode(value)}
-									testId="acp-mode-select"
-								/>
-							) : null}
-							{otherConfigOptions.map((option) => (
-								<ConfigControl
-									key={option.id}
-									workspaceId={workspaceId}
-									sessionId={sessionId}
-									option={option}
-									onError={actionFailed}
-								/>
-							))}
-						</div>
-					) : null}
+					<div className="flex shrink-0 items-center gap-6">
+						{snapshot?.usage ? (
+							<span className="hidden text-text-muted tr-text-metadata sm:inline">
+								{snapshot.usage.cost
+									? t("acp.chat.usageCost", {
+											used: formatCompactCount(snapshot.usage.used),
+											size: formatCompactCount(snapshot.usage.size),
+											cost: `${snapshot.usage.cost.amount.toLocaleString()} ${snapshot.usage.cost.currency}`,
+										})
+									: t("acp.chat.usage", {
+											used: formatCompactCount(snapshot.usage.used),
+											size: formatCompactCount(snapshot.usage.size),
+										})}
+							</span>
+						) : null}
+						{snapshot?.summary.resumable ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="s"
+								iconLeft={RiPlayLine}
+								onClick={() => void resume()}
+								disabled={!supported}
+							>
+								{t("acp.chat.resume")}
+							</Button>
+						) : null}
+						{snapshot?.summary.state === "running" ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="s"
+								iconLeft={RiStopLine}
+								onClick={() => void cancel()}
+							>
+								{t("acp.chat.stop")}
+							</Button>
+						) : null}
+						<IconButton
+							icon={RiDeleteBinLine}
+							label={t("acp.chat.delete")}
+							onClick={() => setDeleteOpen(true)}
+							disabled={!snapshot || !supported}
+							data-testid="acp-delete-chat"
+						/>
+					</div>
 				</div>
 			</header>
 
@@ -731,14 +953,14 @@ export function AcpChatPane({
 			{snapshot ? (
 				<>
 					<QuietScrollArea className="min-h-0 flex-1" viewportClassName="px-16 py-16">
-						<div className="mx-auto flex min-h-full w-full max-w-896 min-w-0 flex-col gap-16">
+						<div className="mx-auto flex min-h-full w-full max-w-896 min-w-0 flex-col gap-12">
 							{isEmpty ? (
 								<div
 									data-testid="acp-empty-state"
-									className="flex flex-1 flex-col items-center justify-center gap-12 px-16 py-24 text-center"
+									className="flex flex-1 flex-col items-center justify-center gap-8 px-16 py-24 text-center"
 								>
-									<span className="flex size-56 items-center justify-center rounded-sm border border-border-default bg-control-bg text-text-muted">
-										<RiRobot2Line className="size-28" />
+									<span className="flex size-40 items-center justify-center rounded-sm border border-border-default bg-control-bg text-text-muted">
+										<RiRobot2Line className="size-24" />
 									</span>
 									<div className="flex max-w-[30rem] flex-col gap-4">
 										<h3 className="tr-title-section text-text-default">
@@ -747,72 +969,67 @@ export function AcpChatPane({
 										<p className="text-text-muted tr-text-ui">
 											{t("acp.chat.emptyDescription", { client: snapshot.summary.clientName })}
 										</p>
+										{snapshot.availableCommands.length > 0 ? (
+											<p className="text-text-muted tr-text-metadata">
+												{t("acp.chat.commands")} ·{" "}
+												{snapshot.availableCommands
+													.slice(0, 4)
+													.map((command) => `/${command.name}`)
+													.join(" · ")}
+											</p>
+										) : null}
 									</div>
-									{snapshot.availableCommands.length > 0 ? (
-										<ul className="flex min-w-0 flex-wrap justify-center gap-6">
-											{snapshot.availableCommands.map((command) => (
-												<li
-													key={command.name}
-													className="max-w-full break-words rounded-full border border-border-default bg-control-bg px-8 py-4 tr-code-text text-text-muted"
-												>
-													{command.name}
-												</li>
-											))}
-										</ul>
-									) : null}
 								</div>
 							) : (
 								<>
-									{messageRows}
+									{timelineRows}
 									{draft?.thoughtText || draft?.thoughtImages.length ? (
-										<article
-											data-testid="acp-thought-draft"
-											className="mr-auto flex w-full min-w-0 flex-col gap-4 rounded-sm border border-border-default bg-container-sidebar-bg px-12 py-8"
-										>
-											<span className="text-text-muted tr-text-metadata">
-												{t("acp.chat.role.thought")}
-											</span>
-											<p className="whitespace-pre-wrap break-words text-text-muted tr-text-ui">
-												{draft.thoughtText}
-											</p>
-											<ImageList images={draft.thoughtImages} />
-										</article>
+										<AcpThoughtRow
+											testId="acp-thought-draft"
+											text={draft.thoughtText}
+											images={draft.thoughtImages}
+											live
+										/>
 									) : null}
 									{draft?.assistantText || draft?.assistantImages.length ? (
-										<article
+										<div
 											data-testid="acp-assistant-draft"
+											data-role="assistant"
 											aria-live="polite"
-											className="mr-auto flex w-full min-w-0 flex-col gap-4 rounded-sm border border-border-default bg-container-sidebar-bg px-12 py-8"
+											className="flex flex-col items-start"
 										>
-											<span className="text-text-muted tr-text-metadata">
-												{t("acp.chat.role.assistant")}
-											</span>
-											<p className="whitespace-pre-wrap break-words text-text-default tr-text-ui">
-												{draft.assistantText}
-											</p>
-											<ImageList images={draft.assistantImages} />
-										</article>
-									) : null}
-									{snapshot.toolCalls.length > 0 ? (
-										<section className="flex min-w-0 flex-col gap-8">
-											<h3 className="tr-title-compact text-text-default">{t("acp.chat.tools")}</h3>
-											<ul className="flex min-w-0 flex-col gap-4">
-												{snapshot.toolCalls.map((toolCall) => (
-													<ToolCallRow key={toolCall.id} toolCall={toolCall} />
-												))}
-											</ul>
-										</section>
+											<div className="w-full min-w-0 tr-text-reading text-text-default [&>div>*:last-child]:mb-0">
+												{draft.assistantText ? <BlockMarkdown text={draft.assistantText} /> : null}
+												<ImageList images={draft.assistantImages} />
+											</div>
+										</div>
 									) : null}
 									{snapshot.plan.length > 0 ? (
-										<section className="flex min-w-0 flex-col gap-8">
-											<h3 className="tr-title-compact text-text-default">{t("acp.chat.plan")}</h3>
-											<ul className="flex min-w-0 flex-col gap-4">
+										<section className="flex min-w-0 flex-col gap-4 py-4">
+											<h3 className="text-text-muted tr-text-metadata">{t("acp.chat.plan")}</h3>
+											<ul className="flex min-w-0 flex-col gap-2">
 												{snapshot.plan.map((entry, index) => (
 													<li
 														key={`${index}-${entry.content}`}
-														className="flex min-w-0 flex-wrap items-start gap-8 rounded-sm border border-border-default px-12 py-8"
+														className="flex min-w-0 items-start gap-6 px-4 py-2 tr-text-ui"
 													>
-														<span className="min-w-0 flex-1 break-words whitespace-pre-wrap tr-text-ui text-text-default">
+														{entry.status === "completed" ? (
+															<RiCheckLine
+																aria-hidden
+																className="mt-2 size-12 shrink-0 text-feedback-success"
+															/>
+														) : entry.status === "in_progress" ? (
+															<RiLoader4Line
+																aria-hidden
+																className="mt-2 size-12 shrink-0 animate-spin text-feedback-info motion-reduce:animate-none"
+															/>
+														) : (
+															<span
+																aria-hidden
+																className="mt-6 size-6 shrink-0 rounded-full border border-border-default"
+															/>
+														)}
+														<span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-text-default">
 															{entry.content}
 														</span>
 														<span className="shrink-0 text-text-muted tr-text-metadata">
@@ -822,37 +1039,6 @@ export function AcpChatPane({
 												))}
 											</ul>
 										</section>
-									) : null}
-									{snapshot.availableCommands.length > 0 ? (
-										<details className="rounded-sm border border-border-default px-12 py-8">
-											<summary className="cursor-pointer text-text-muted tr-text-metadata">
-												{t("acp.chat.commands")}
-											</summary>
-											<ul className="mt-8 flex min-w-0 flex-wrap gap-6">
-												{snapshot.availableCommands.map((command) => (
-													<li
-														key={command.name}
-														className="max-w-full break-words rounded-full border border-border-default bg-control-bg px-8 py-4 tr-code-text text-text-muted"
-													>
-														{command.name}
-													</li>
-												))}
-											</ul>
-										</details>
-									) : null}
-									{snapshot.usage ? (
-										<p className="text-text-muted tr-text-metadata">
-											{snapshot.usage.cost
-												? t("acp.chat.usageCost", {
-														used: snapshot.usage.used.toLocaleString(),
-														size: snapshot.usage.size.toLocaleString(),
-														cost: `${snapshot.usage.cost.amount.toLocaleString()} ${snapshot.usage.cost.currency}`,
-													})
-												: t("acp.chat.usage", {
-														used: snapshot.usage.used.toLocaleString(),
-														size: snapshot.usage.size.toLocaleString(),
-													})}
-										</p>
 									) : null}
 								</>
 							)}
@@ -888,69 +1074,145 @@ export function AcpChatPane({
 						</section>
 					) : null}
 
-					<div className="border-t border-border-default bg-container-content-bg px-16 py-12">
-						<form
-							onSubmit={(event) => {
-								event.preventDefault();
-								void send();
-							}}
-							className="mx-auto flex w-full max-w-896 min-w-0 flex-col gap-8 rounded-sm border border-border-default bg-control-bg p-8 focus-within:border-control-border-active"
-						>
-							<AcpImageChips controller={attachments} />
-							<input
-								ref={imageInputRef}
-								type="file"
-								accept="image/png,image/jpeg,image/gif,image/webp"
-								multiple
-								hidden
-								onChange={(event) => {
-									const files = [...(event.currentTarget.files ?? [])];
-									event.currentTarget.value = "";
-									attachments.addFiles(files);
+					<div className="px-16 pt-4 pb-12">
+						<div className="relative mx-auto w-full max-w-896">
+							{slashCompletion.open ? (
+								<SlashCommandMenu
+									commands={slashCompletion.matches}
+									activeIndex={slashCompletion.activeIndex}
+									onSelect={slashCompletion.pick}
+									className="absolute bottom-full left-12 z-10 mb-4"
+								/>
+							) : null}
+							<form
+								onSubmit={(event) => {
+									event.preventDefault();
+									void send();
 								}}
-							/>
-							<label htmlFor={`acp-prompt-${tabId}`} className="sr-only">
-								{t("acp.chat.promptLabel")}
-							</label>
-							<Textarea
-								id={`acp-prompt-${tabId}`}
-								data-testid="acp-prompt"
-								value={text}
-								onChange={(event) => setText(event.currentTarget.value)}
-								onKeyDown={submitOnShortcut}
-								onPaste={imageHandlers.onPaste}
-								onDrop={imageHandlers.onDrop}
-								onDragOver={(event) => event.preventDefault()}
-								rows={3}
-								maxLength={100_000}
-								disabled={!supported || isBlocked}
-								placeholder={t("acp.chat.promptPlaceholder")}
-								className="max-h-192 min-h-64 w-full min-w-0 resize-none border-0 bg-transparent px-0 py-0 shadow-none focus-visible:ring-0 tr-text-ui"
-							/>
-							<div className="flex flex-col-reverse gap-8 sm:flex-row sm:items-center sm:justify-between">
-								<div className="flex min-w-0 items-center gap-6">
-									<IconButton
-										icon={RiImageAddLine}
-										label={t("acp.chat.attachImage")}
-										onClick={() => imageInputRef.current?.click()}
-										disabled={!supported || isBlocked}
-										data-testid="acp-attach-image"
-									/>
-									<p className="truncate text-text-muted tr-text-metadata">
-										{t("acp.chat.promptHint")}
-									</p>
+								className="flex min-w-0 flex-col gap-4 rounded-md border border-control-border-default bg-control-bg bg-clip-padding p-4 focus-within:border-control-border-active"
+							>
+								<AcpImageChips controller={attachments} />
+								<input
+									ref={imageInputRef}
+									type="file"
+									accept="image/png,image/jpeg,image/gif,image/webp"
+									multiple
+									hidden
+									onChange={(event) => {
+										const files = [...(event.currentTarget.files ?? [])];
+										event.currentTarget.value = "";
+										attachments.addFiles(files);
+									}}
+								/>
+								<label htmlFor={`acp-prompt-${tabId}`} className="sr-only">
+									{t("acp.chat.promptLabel")}
+								</label>
+								<Textarea
+									ref={promptRef}
+									id={`acp-prompt-${tabId}`}
+									data-testid="acp-prompt"
+									value={text}
+									onChange={(event) => setText(event.currentTarget.value)}
+									onKeyDown={submitOnShortcut}
+									onPaste={imageHandlers.onPaste}
+									onDrop={imageHandlers.onDrop}
+									onDragOver={(event) => event.preventDefault()}
+									rows={2}
+									maxLength={100_000}
+									disabled={!supported || isBlocked}
+									placeholder={t("acp.chat.promptPlaceholder")}
+									className="max-h-192 min-h-40 w-full min-w-0 resize-none border-0 bg-transparent px-12 py-8 shadow-none focus-visible:ring-0 tr-text-ui"
+								/>
+								<div className="flex flex-wrap items-center justify-between gap-4 px-4">
+									<div className="flex min-w-0 flex-wrap items-center gap-4">
+										{modelOptions.map((option) => (
+											<CompactSelect
+												key={option.id}
+												label={t("acp.chat.model")}
+												value={option.currentValue}
+												options={option.options.map((choice) => ({
+													value: choice.value,
+													label: choice.name,
+												}))}
+												onChange={(value) => void setConfigOption(option, value)}
+												testId="acp-model-select"
+											/>
+										))}
+										{effortOptions.map((option) => (
+											<AcpEffortSelect
+												key={option.id}
+												clientName={snapshot.summary.clientName}
+												option={option}
+												onChange={(value) => void setConfigOption(option, value)}
+											/>
+										))}
+										{snapshot.modes.length ? (
+											<CompactSelect
+												label={t("acp.chat.mode")}
+												value={snapshot.currentMode ?? ""}
+												options={snapshot.modes.map((mode) => ({
+													value: mode.id,
+													label: mode.name,
+												}))}
+												onChange={(value) => void setMode(value)}
+												testId="acp-mode-select"
+											/>
+										) : null}
+										{otherConfigOptions.map((option) => (
+											<ConfigControl
+												key={option.id}
+												workspaceId={workspaceId}
+												sessionId={sessionId}
+												option={option}
+												onError={actionFailed}
+											/>
+										))}
+										{isRunning ? (
+											<span className="inline-flex items-center gap-4 px-4 text-text-muted tr-text-metadata">
+												<RiLoader4Line
+													aria-hidden
+													className="size-12 shrink-0 animate-spin motion-reduce:animate-none"
+												/>
+												{t("chat.activity.working")}
+											</span>
+										) : null}
+									</div>
+									<div className="ml-auto flex shrink-0 items-center gap-4">
+										<span className="hidden truncate text-text-muted tr-text-metadata lg:inline">
+											{t("acp.chat.promptHint")}
+										</span>
+										{slashCommands.length > 0 ? (
+											<IconButton
+												icon={RiSparkling2Line}
+												label={t("acp.chat.commands")}
+												onClick={() => {
+													setText((prev) => (prev.startsWith("/") ? prev : `/${prev}`));
+													requestAnimationFrame(() => promptRef.current?.focus());
+												}}
+												disabled={!supported || isBlocked}
+												data-testid="acp-commands-trigger"
+											/>
+										) : null}
+										<IconButton
+											icon={RiImageAddLine}
+											label={t("acp.chat.attachImage")}
+											onClick={() => imageInputRef.current?.click()}
+											disabled={!supported || isBlocked}
+											data-testid="acp-attach-image"
+										/>
+										<Button
+											type="submit"
+											variant="primary"
+											size="s"
+											iconLeft={RiSendPlane2Line}
+											disabled={!supported || isBlocked || !hasContent}
+										>
+											{sending ? t("acp.chat.sending") : t("acp.chat.send")}
+										</Button>
+									</div>
 								</div>
-								<Button
-									type="submit"
-									variant="primary"
-									size="m"
-									iconLeft={RiSendPlane2Line}
-									disabled={!supported || isBlocked || !hasContent}
-								>
-									{sending ? t("acp.chat.sending") : t("acp.chat.send")}
-								</Button>
-							</div>
-						</form>
+							</form>
+						</div>
 					</div>
 				</>
 			) : null}

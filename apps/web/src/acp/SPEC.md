@@ -22,9 +22,10 @@ typed host transport.
   Pi model selection, and `ChatView`.
 - **Public surface:** ACP chat renderer and creation controls consumed by the shell/workbench.
 - **Allowed deps:** contracts, store, transport, components (`QuietScrollArea`), `@thinkrail/ui/*`,
-  `@thinkrail/locales`, React, and Remix icons.
-- **Forbidden:** server/shared/pi imports, Pi session methods or message renderers, launcher detection, and
-  changing the existing Pi new-chat path.
+  `@thinkrail/locales`, shared presentational primitives (`../chat/Markdown`, `../chat/CopyButton`,
+  `../prompt/SlashCommandCompletion`), React, and Remix icons.
+- **Forbidden:** server/shared/pi imports, Pi session methods or Pi-turn renderers, launcher detection,
+  and changing the existing Pi new-chat path.
 
 ## Get right
 
@@ -34,9 +35,11 @@ typed host transport.
 - ACP text, thoughts, tool activity, usage, permission choices, modes, configuration options, and prompt
   state come from ACP events. Configuration controls are only enabled from protocol v98, where
   `configOptions` is guaranteed; older ACP-capable hosts may omit it. Model options use the agent's live list and
-  `session/set_config_option`; they never use Pi's model catalog. The header shows model, thought-level
-  effort (`category: "thought_level"`), and session mode as first-class controls; other options stay in a
-  secondary row. Rendered user-facing chrome is localized; agent/tool output is never translated.
+  `session/set_config_option`; they never use Pi's model catalog. The compact single-line header shows
+  title, connection state, and session actions, while the composer's bottom toolbar shows model,
+  thought-level effort (`category: "thought_level"`), session mode, and other config options as compact
+  controls alongside image attachment and send. Rendered user-facing chrome is localized; agent/tool
+  output is never translated.
 - The composer accepts images through the file picker, clipboard paste, and drag/drop. Images are decoded
   and downscaled through `components/imageAttachment` to fit the ACP prompt budget, shown as removable
   thumbnails, and sent as ACP image content. An image-only prompt is valid. The empty transcript state

@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import type {
 	Ack,
+	AcpModelSelection,
 	OpenBranchReview,
 	Project,
 	ReviewComment,
@@ -712,6 +713,13 @@ async function sendUserMessage(
 	return { ok: true };
 }
 
+function resolveFallbackAcpTarget(): AcpModelSelection | undefined {
+	const cfg = getConfig();
+	if (cfg.defaultAcp) return cfg.defaultAcp;
+	const enabled = cfg.acpClients.find((client) => client.enabled);
+	return enabled ? { clientId: enabled.id } : undefined;
+}
+
 const creationClients = new Map<string, string>();
 let creationAcp: AcpSessionManager | null = null;
 
@@ -1330,7 +1338,7 @@ const handlers: WsHandlers = {
 		const draft = await prDraftInput(params);
 		const piBody = await suggestPrDescription(draft);
 		if (piBody) return { body: piBody };
-		const fallbackAcp = getConfig().defaultAcp;
+		const fallbackAcp = resolveFallbackAcpTarget();
 		if (fallbackAcp && ctx.acp) {
 			const promptText = buildPrDescriptionPrompt(draft);
 			if (promptText) {
@@ -2459,7 +2467,7 @@ const handlers: WsHandlers = {
 			thinking: params.thinking,
 			extraParams: params.extraParams,
 		};
-		const acpTarget = params.acp ?? (!params.model ? getConfig().defaultAcp : undefined);
+		const acpTarget = params.acp ?? (!params.model ? resolveFallbackAcpTarget() : undefined);
 		if (params.acp && ctx.acp) {
 			const built = buildCommitMessageRequest(input);
 			if (!built) return { message: null };

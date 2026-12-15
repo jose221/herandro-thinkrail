@@ -1873,3 +1873,99 @@ process.stdin.on("data", (chunk) => {
 		await manager.closeAll();
 	}
 });
+
+test("runOneShotPrompt awaits asynchronous ACP v2 stream after prompt result arrives", async () => {
+	tempDirectory = mkdtempSync(join(tmpdir(), "thinkrail-acp-oneshot-v2-async-"));
+	const agentPath = join(tempDirectory, "fake-oneshot-v2-async.mjs");
+	writeFileSync(
+		agentPath,
+		`const methods = ${JSON.stringify({
+			initialize: AcpV2.methods.agent.initialize,
+			create: AcpV2.methods.agent.session.new,
+			prompt: AcpV2.methods.agent.session.prompt,
+			close: AcpV2.methods.agent.session.close,
+			update: AcpV2.methods.client.session.update,
+		})};
+let buffered = "";
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+	buffered += chunk;
+	const lines = buffered.split(/\\r?\\n/);
+	buffered = lines.pop() ?? "";
+	for (const line of lines) {
+		if (!line.trim()) continue;
+		const message = JSON.parse(line);
+		if (message.method === methods.initialize) {
+			if (!message.params.capabilities) {
+				send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "ACP v2 required" } });
+			} else {
+				send({
+					jsonrpc: "2.0",
+					id: message.id,
+					result: {
+						protocolVersion: 2,
+						info: { name: "Async V2 ACP", version: "test" },
+						capabilities: { session: {} },
+						authMethods: [],
+					},
+				});
+			}
+		} else if (message.method === methods.create) {
+			send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "oneshot-v2", configOptions: [] } });
+		} else if (message.method === methods.prompt) {
+			send({ jsonrpc: "2.0", id: message.id, result: { messageId: "user-msg-v2" } });
+			setTimeout(() => {
+				send({
+					jsonrpc: "2.0",
+					method: methods.update,
+					params: { sessionId: "oneshot-v2", update: { sessionUpdate: "state_update", state: "running" } },
+				});
+				send({
+					jsonrpc: "2.0",
+					method: methods.update,
+					params: {
+						sessionId: "oneshot-v2",
+						update: {
+							sessionUpdate: "agent_message",
+							messageId: "msg-v2-1",
+							content: [{ type: "text", text: "fix(acp): await async stream" }],
+						},
+					},
+				});
+				send({
+					jsonrpc: "2.0",
+					method: methods.update,
+					params: { sessionId: "oneshot-v2", update: { sessionUpdate: "state_update", state: "idle" } },
+				});
+			}, 25);
+		} else if (message.method === methods.close) {
+			send({ jsonrpc: "2.0", id: message.id, result: {} });
+		}
+	}
+});`,
+	);
+	const config: AcpClientConfig = {
+		id: "oneshot-acp-v2-async",
+		name: "Async V2 ACP",
+		command: process.execPath,
+		args: [agentPath],
+		enabled: true,
+	};
+	const manager = new AcpSessionManager({
+		getClient: (id) => (id === config.id ? config : undefined),
+		resolveWorkspaceCwd: () => tempDirectory,
+		publish: () => {},
+		publishAuthTerminal: () => false,
+		clientVersion: "test",
+	});
+	try {
+		const output = await manager.runOneShotPrompt(tempDirectory, {
+			clientId: config.id,
+			prompt: "Suggest a commit",
+		});
+		expect(output).toBe("fix(acp): await async stream");
+	} finally {
+		await manager.closeAll();
+	}
+});

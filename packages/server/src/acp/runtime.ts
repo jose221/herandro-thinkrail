@@ -945,6 +945,7 @@ function normalizeAcpToolCall(value: unknown): AcpToolCallSummary | null {
 		title: value.title,
 		kind: value.kind,
 		status: value.status as AcpToolCallSummary["status"],
+		...(boundedString(value.afterMessageId, 256) ? { afterMessageId: value.afterMessageId } : {}),
 	};
 }
 
@@ -2295,6 +2296,7 @@ export class AcpSessionManager {
 		const turnTimeoutMs = options.timeoutMs ?? 45_000;
 		const chunks: string[] = [];
 		let activeAgentSessionId: string | null = null;
+		let v2PromptActive = false;
 		let v2SawActivity = false;
 		let resolveV2Turn: (() => void) | null = null;
 		const v2TurnDone = new Promise<void>((resolve) => {
@@ -2332,21 +2334,34 @@ export class AcpSessionManager {
 					chunks.push(update.content.text);
 					v2SawActivity = true;
 				}
-			} else if (update.sessionUpdate === "agent_message" && Array.isArray(update.content)) {
-				v2SawActivity = true;
-				const parts: string[] = [];
-				for (const item of update.content) {
-					if (isRecord(item) && item.type === "text" && typeof item.text === "string") {
-						parts.push(item.text);
+			} else if (update.sessionUpdate === "agent_message") {
+				if (Array.isArray(update.content)) {
+					v2SawActivity = true;
+					const parts: string[] = [];
+					for (const item of update.content) {
+						if (isRecord(item) && item.type === "text" && typeof item.text === "string") {
+							parts.push(item.text);
+						}
 					}
+					if (parts.length > 0 && chunks.length === 0) chunks.push(parts.join(""));
+				} else if (
+					isRecord(update.content) &&
+					update.content.type === "text" &&
+					typeof update.content.text === "string"
+				) {
+					v2SawActivity = true;
+					if (chunks.length === 0) chunks.push(update.content.text);
 				}
-				if (parts.length > 0 && chunks.length === 0) chunks.push(parts.join(""));
-			} else if (
-				update.sessionUpdate === "state_update" &&
-				v2SawActivity &&
-				(update.state === "idle" || update.state === "failed" || update.state === "interrupted")
-			) {
-				resolveV2Turn?.();
+			} else if (update.sessionUpdate === "state_update" && v2PromptActive) {
+				if (update.state === "running" || update.state === "requires_action") {
+					v2SawActivity = true;
+				} else if (
+					(update.state === "idle" && v2SawActivity) ||
+					update.state === "failed" ||
+					update.state === "interrupted"
+				) {
+					resolveV2Turn?.();
+				}
 			}
 		});
 		appV2.onRequest(AcpV2.methods.client.session.requestPermission, () => ({
@@ -2416,10 +2431,11 @@ export class AcpSessionManager {
 				await Promise.race([
 					(async () => {
 						if (!connection) return;
+						v2PromptActive = true;
 						await this.promptAgentSession(connection, created.sessionId, [
 							{ type: "text", text: options.prompt },
 						]);
-						if (connection.version === ACP_V2 && v2SawActivity) await v2TurnDone;
+						if (connection.version === ACP_V2) await v2TurnDone;
 					})(),
 					timeoutPromise,
 				]);
@@ -3471,17 +3487,14 @@ export class AcpSessionManager {
 				break;
 			case "tool_call":
 			case "tool_call_update": {
+				const previous = record.snapshot.toolCalls.find((tool) => tool.id === update.toolCallId);
+				if (!previous) this.flushPendingMessages(record, live);
 				const toolCall = normalizeAcpToolCall({
 					id: update.toolCallId,
-					title:
-						update.title ??
-						record.snapshot.toolCalls.find((tool) => tool.id === update.toolCallId)?.title ??
-						"Agent tool",
-					kind:
-						update.kind ??
-						record.snapshot.toolCalls.find((tool) => tool.id === update.toolCallId)?.kind ??
-						"other",
+					title: update.title ?? previous?.title ?? "Agent tool",
+					kind: update.kind ?? previous?.kind ?? "other",
 					status: mapToolStatus(update.status),
+					afterMessageId: previous?.afterMessageId ?? record.snapshot.messages.at(-1)?.id,
 				});
 				if (!toolCall) break;
 				const existing = record.snapshot.toolCalls.findIndex((tool) => tool.id === toolCall.id);
@@ -3644,6 +3657,7 @@ export class AcpSessionManager {
 				break;
 			case "tool_call_update": {
 				const existing = record.snapshot.toolCalls.find((tool) => tool.id === update.toolCallId);
+				if (!existing) this.flushPendingMessages(record, live);
 				const toolCall = normalizeAcpToolCall({
 					id: update.toolCallId,
 					title:
@@ -3653,6 +3667,7 @@ export class AcpSessionManager {
 						typeof update.status === "string"
 							? mapToolStatus(update.status)
 							: (existing?.status ?? "pending"),
+					afterMessageId: existing?.afterMessageId ?? record.snapshot.messages.at(-1)?.id,
 				});
 				if (!toolCall) break;
 				const index = record.snapshot.toolCalls.findIndex((tool) => tool.id === toolCall.id);

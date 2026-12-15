@@ -32,5 +32,12 @@ ln -s /Applications "$STAGE_DIR/Applications"
 
 rm -f "$OUT_DMG"
 hdiutil create -volname "ThinkRail" -srcfolder "$STAGE_DIR" -ov -format UDZO "$OUT_DMG"
-hdiutil verify "$OUT_DMG"
+verify_attempt=1
+until hdiutil verify "$OUT_DMG"; do
+  if [ "$verify_attempt" -ge 3 ]; then
+    exit 1
+  fi
+  verify_attempt=$((verify_attempt + 1))
+  sleep 2
+done
 echo "Packaged verified pre-extracted macOS DMG: $OUT_DMG"
