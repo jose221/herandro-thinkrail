@@ -13,6 +13,17 @@ tags: [host, public-surface-checked]
 The wire and composition root: `Bun.serve` HTTP+WS, static SPA serving, the WS method→handler registry,
 channel fan-out, and the process-boot wrapper both launchers share.
 
+## File executables
+
+`file.executables.*` methods (from `FILE_EXECUTABLES_PROTOCOL_VERSION`) expose workspace per-file
+executable rules: state, CRUD on `.thinkrail/executables.json`, extension detection over the search file
+list, per-file matching, background host/sandbox runs with output and stop/clear, and prompt-to-rules
+analysis (sync or background job). `handlers.ts` composes `executables` with the host seams: the sandbox
+environment resolver (`host` vs active `sandbox`, sandbox spawner via `sandbox.spawn`), the event
+publisher on `file.executables.event`, and the AI analysis runner (`runExecutableAnalysisWithAgent` with
+read-only workspace tools, or ACP `runOneShotPrompt` when the request selects an ACP model). Workspace
+archive stops and forgets runs and jobs.
+
 ## Subagent catalog
 
 `subagent.list` takes an optional `workspaceId`, never a caller cwd: the host resolves the registered

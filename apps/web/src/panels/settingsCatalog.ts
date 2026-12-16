@@ -6,6 +6,7 @@ import {
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
+	FILE_EXECUTABLES_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	type HostPlatform,
 	isCustomEndpointId,
@@ -750,6 +751,14 @@ export const SETTING = {
 		description: "settings.sandbox.enable.description",
 		keywords: ["sandbox", "container", "docker", "isolation", "security"],
 		requiresProtocolVersion: SANDBOX_PROTOCOL_VERSION,
+	},
+	executables: {
+		id: "executables-rules",
+		section: SettingsSection.Executables,
+		label: "executables.title",
+		description: "executables.description",
+		keywords: ["scripts", "files", "extension", "regex", "run", "executable"],
+		requiresProtocolVersion: FILE_EXECUTABLES_PROTOCOL_VERSION,
 	},
 	codeLanguagesLsp: {
 		id: "code-languages-lsp",

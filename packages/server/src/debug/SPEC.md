@@ -27,12 +27,14 @@ managing per-workspace breakpoints, and driving live debug sessions over:
   debugger binary detection, breakpoint registry per workspace, active run/debug process lifecycle,
   DAP stdio/TCP client, V8 Inspector driver, PHP Xdebug DBGp driver, and normalized `DebugEvent`
   emission via an injected publisher.
-- **Public surface (barrel):** `listDebugState`, `resolveWorkspaceAutoDebug`, `saveDebugConfigs`, `listDebugBreakpoints`,
+- **Public surface (barrel):** `listDebugState`, `resolveWorkspaceAutoDebug`, `saveDebugConfigs`,
+  `createDebugConfig`, `updateDebugConfig`, `deleteDebugConfig`, `listDebugBreakpoints`,
   `setDebugBreakpoints`, `runWorkspaceTarget`, `startDebugSession`, `stopDebugSession`,
   `restartDebugSession`, `continueDebugSession`, `pauseDebugSession`, `stepOverDebugSession`,
   `stepIntoDebugSession`, `stepOutDebugSession`, `getDebugStackTrace`, `getDebugScopes`,
   `getDebugVariables`, `evaluateDebugExpression`, `removeWorkspaceDebugSessions`,
-  `closeAllDebugSessions`, `setDebugPublisher`, `setRunSpawnResolver`, `setDebugSandboxResolver`.
+  `closeAllDebugSessions`, `setDebugPublisher`, `setRunSpawnResolver`, `setDebugSandboxResolver`,
+  `setDebugEnvironmentResolver`, `setDebugPrepareResolver`.
 - **Allowed deps:** `contracts`, `persistence` (workspace lookup), `fs` (`resolveWorktreeFile`,
   `workspaceRelativePath`, `writeWorktreeFile`), `log`, `@thinkrail/shared/codedError`, Node
   `crypto`/`fs`/`net`/`path`, `Bun.spawn`/`Bun.which`, `WebSocket`.
@@ -43,3 +45,18 @@ managing per-workspace breakpoints, and driving live debug sessions over:
   through it (`docker exec -i`); Inspector WebSocket URLs are rewritten to the environment ingress,
   which routes `ws://p<port>.localhost:<ingress>`. TCP DAP adapters reach their container port through
   a `127.0.0.1` bridge. PHP DBGp (raw TCP callback into the host) still fails closed.
+  `setDebugEnvironmentResolver(workspaceId)` reports `{ kind: "host" | "sandbox", sandboxMode?,
+  container?, runSupported, debugSupported, note? }` for `listDebugState.environment`; without it the
+  module derives `sandbox` from a present `RunSpawnResolver` and `host` otherwise.
+  `setDebugPrepareResolver(workspaceId, mode)` is awaited before every launch; the host starts the
+  sandbox environment on demand for `debug` launches when the workspace sandbox is enabled.
+- **Saved vs detected configurations:** `.thinkrail/debug.json` (or imported `.vscode/launch.json`)
+  holds only saved configurations. `createDebugConfig`, `updateDebugConfig`, `deleteDebugConfig` and
+  `saveDebugConfigs` operate strictly on that saved list (`readSavedWorkspaceDebugConfigs` /
+  `writeSavedWorkspaceDebugConfigs`), validate duplicate ids/names, and never persist auto-detected
+  entries (`detected: true`). `loadWorkspaceDebugConfigs` merges detected targets after the saved ones.
+  `launchSession` accepts `configId`, `configIds`, `all` (every saved non-compound target, else the
+  auto-detected primary targets/compound members via `allAutoTargetConfigs` / `workspaceAllDebugConfigs`)
+  and `currentFile`; `runWorkspaceTargets` and `startDebugSessions` return every started session. Every
+  config mutation emits a `DebugEvent` of kind `configs` with the refreshed merged list so the panel and
+  picker update live.

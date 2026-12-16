@@ -18,17 +18,27 @@ import {
 	resolveAutoDebugConfig,
 } from "./autoDetect";
 import {
+	createWorkspaceDebugConfig,
 	DEBUG_CONFIG_REL_PATH,
+	type DebugConfigInput,
+	deleteWorkspaceDebugConfig,
 	detectDebugAdapters,
 	loadWorkspaceDebugConfigs,
 	resolveCurrentFileConfig,
 	saveWorkspaceDebugConfigs,
+	updateWorkspaceDebugConfig,
+	workspaceAllDebugConfigs,
 } from "./configs";
 import { DapDebugDriver } from "./dapClient";
 import { DbgpDebugDriver } from "./dbgpDriver";
 import { InspectorDebugDriver } from "./inspectorDriver";
 import { RunProcessDriver, type RunProcessSpawn } from "./runDriver";
-import type { DebugDriver, DebugEvaluateResult, DebugSandboxContext } from "./types";
+import type {
+	DebugDriver,
+	DebugEnvironmentInfo,
+	DebugEvaluateResult,
+	DebugSandboxContext,
+} from "./types";
 
 const MAX_OUTPUT_ENTRIES = 1_000;
 const MAX_RETAINED_SESSIONS = 8;
@@ -47,7 +57,7 @@ const sessionsByWorkspace = new Map<string, Map<string, ActiveSession>>();
 const breakpointsByWorkspace = new Map<string, DebugBreakpoint[]>();
 const lastLaunchByWorkspace = new Map<
 	string,
-	{ mode: DebugSessionMode; configId?: string; currentFile?: string }
+	{ mode: DebugSessionMode; configId?: string; currentFile?: string; all?: boolean }
 >();
 
 export function setDebugPublisher(publisher: DebugPublisher | null): void {
@@ -159,6 +169,34 @@ export async function setDebugBreakpoints(
 	return normalized;
 }
 
+export type DebugEnvironmentResolver = (workspaceId: string) => DebugEnvironmentInfo | null;
+
+let resolveDebugEnvironment: DebugEnvironmentResolver = () => null;
+
+/** Host seam: report whether a workspace's Run & Debug executes in the host or a sandbox. */
+export function setDebugEnvironmentResolver(fn: DebugEnvironmentResolver | null): void {
+	resolveDebugEnvironment = fn ?? (() => null);
+}
+
+function debugEnvironmentFor(workspaceId: string): DebugEnvironmentInfo {
+	const resolved = resolveDebugEnvironment(workspaceId);
+	if (resolved) return resolved;
+	if (resolveRunSpawn(workspaceId)) {
+		return {
+			kind: "sandbox",
+			runSupported: true,
+			debugSupported: false,
+			note: "Run targets execute inside the workspace sandbox; debug mode needs a running sandbox environment and DAP/Inspector support.",
+		};
+	}
+	return {
+		kind: "host",
+		runSupported: true,
+		debugSupported: true,
+		note: "Run targets and debuggers execute on the host; runtimes are detected from the host PATH.",
+	};
+}
+
 export function listDebugState(
 	workspaceId: string,
 	currentFile?: string,
@@ -166,6 +204,7 @@ export function listDebugState(
 	configs: DebugConfiguration[];
 	configPath: string;
 	adapters: DebugAdapterAvailability[];
+	environment: DebugEnvironmentInfo;
 	activeSession: DebugSessionSnapshot | null;
 	sessions: DebugSessionSnapshot[];
 	breakpoints: DebugBreakpoint[];
@@ -186,6 +225,7 @@ export function listDebugState(
 		configs,
 		configPath: DEBUG_CONFIG_REL_PATH,
 		adapters: detectDebugAdapters(root),
+		environment: debugEnvironmentFor(workspaceId),
 		activeSession: primary?.snapshot ?? null,
 		sessions: allSessions.map((s) => s.snapshot),
 		breakpoints: listDebugBreakpoints(workspaceId),
@@ -204,12 +244,66 @@ export function resolveWorkspaceAutoDebug(
 	return { config: resolveAutoDebugConfig(root, currentFile, mode) };
 }
 
+function publishConfigs(workspaceId: string, configs: DebugConfiguration[]): void {
+	emit({
+		workspaceId,
+		sessionId: pickSession(workspaceId)?.snapshot.sessionId ?? "",
+		kind: "configs",
+		configs,
+		configPath: DEBUG_CONFIG_REL_PATH,
+	});
+}
+
 export function saveDebugConfigs(
 	workspaceId: string,
 	configs: readonly DebugConfiguration[],
 ): { configs: DebugConfiguration[]; configPath: string } {
 	const saved = saveWorkspaceDebugConfigs(workspaceId, configs);
+	publishConfigs(workspaceId, saved);
 	return { configs: saved, configPath: DEBUG_CONFIG_REL_PATH };
+}
+
+export function createDebugConfig(
+	workspaceId: string,
+	input: DebugConfigInput,
+): {
+	config: DebugConfiguration;
+	configs: DebugConfiguration[];
+	configPath: string;
+} {
+	const { config } = createWorkspaceDebugConfig(workspaceId, input);
+	const configs = loadWorkspaceDebugConfigs(workspaceId);
+	publishConfigs(workspaceId, configs);
+	return { config, configs, configPath: DEBUG_CONFIG_REL_PATH };
+}
+
+export function updateDebugConfig(
+	workspaceId: string,
+	configId: string,
+	patch: Partial<DebugConfigInput>,
+): {
+	config: DebugConfiguration;
+	configs: DebugConfiguration[];
+	configPath: string;
+} {
+	const { config } = updateWorkspaceDebugConfig(workspaceId, configId, patch);
+	const configs = loadWorkspaceDebugConfigs(workspaceId);
+	publishConfigs(workspaceId, configs);
+	return { config, configs, configPath: DEBUG_CONFIG_REL_PATH };
+}
+
+export function deleteDebugConfig(
+	workspaceId: string,
+	configId: string,
+): {
+	deleted: DebugConfiguration;
+	configs: DebugConfiguration[];
+	configPath: string;
+} {
+	const { deleted } = deleteWorkspaceDebugConfig(workspaceId, configId);
+	const configs = loadWorkspaceDebugConfigs(workspaceId);
+	publishConfigs(workspaceId, configs);
+	return { deleted, configs, configPath: DEBUG_CONFIG_REL_PATH };
 }
 
 function selectConfig(
@@ -250,6 +344,18 @@ let resolveDebugSandbox: DebugSandboxResolver = () => null;
 /** Host seam: return the sandbox a workspace's debugger executes in, or null for the host. */
 export function setDebugSandboxResolver(fn: DebugSandboxResolver | null): void {
 	resolveDebugSandbox = fn ?? (() => null);
+}
+
+export type DebugPrepareResolver = (
+	workspaceId: string,
+	mode: DebugSessionMode,
+) => Promise<void> | void;
+
+let prepareDebugEnvironment: DebugPrepareResolver = () => undefined;
+
+/** Host seam: ensure the sandbox environment is running before a debug launch. */
+export function setDebugPrepareResolver(fn: DebugPrepareResolver | null): void {
+	prepareDebugEnvironment = fn ?? (() => undefined);
 }
 
 function createDriver(
@@ -424,45 +530,97 @@ async function launchSingleConfig(
 	}
 }
 
+async function launchMembers(
+	workspaceId: string,
+	mode: DebugSessionMode,
+	members: readonly DebugConfiguration[],
+	fallbackMessage: string,
+): Promise<{ session: DebugSessionSnapshot; sessions: DebugSessionSnapshot[] }> {
+	const root = workspaceRoot(workspaceId);
+	if (members.length === 0) throw new Error(fallbackMessage);
+	const settled = await Promise.allSettled(
+		members.map((member) => launchSingleConfig(workspaceId, root, member, mode)),
+	);
+	const started: DebugSessionSnapshot[] = [];
+	const errors: string[] = [];
+	for (const item of settled) {
+		if (item.status === "fulfilled") started.push(item.value);
+		else errors.push(item.reason instanceof Error ? item.reason.message : String(item.reason));
+	}
+	if (started.length === 0) {
+		throw new Error(errors.join("\n") || fallbackMessage);
+	}
+	return { session: started[0] as DebugSessionSnapshot, sessions: started };
+}
+
 async function launchSession(
 	workspaceId: string,
 	mode: DebugSessionMode,
-	options: { configId?: string; currentFile?: string },
+	options: {
+		configId?: string;
+		configIds?: readonly string[];
+		currentFile?: string;
+		all?: boolean;
+	},
 ): Promise<{ session: DebugSessionSnapshot; sessions: DebugSessionSnapshot[] }> {
 	const root = workspaceRoot(workspaceId);
-	const config = selectConfig(workspaceId, options.configId, options.currentFile, mode);
+	await prepareDebugEnvironment(workspaceId, mode);
 	lastLaunchByWorkspace.set(workspaceId, { mode, ...options });
+
+	if (options.all) {
+		const members = workspaceAllDebugConfigs(workspaceId);
+		return launchMembers(
+			workspaceId,
+			mode,
+			members,
+			"No runnable targets were detected in this workspace.",
+		);
+	}
+
+	if (options.configIds && options.configIds.length > 0) {
+		const allConfigs = loadWorkspaceDebugConfigs(workspaceId);
+		const members = options.configIds
+			.map((id) => allConfigs.find((candidate) => candidate.id === id))
+			.filter((candidate): candidate is DebugConfiguration =>
+				Boolean(candidate && !candidate.compounds),
+			);
+		return launchMembers(
+			workspaceId,
+			mode,
+			members,
+			"None of the requested debug configurations exist in this workspace.",
+		);
+	}
+
+	const config = selectConfig(workspaceId, options.configId, options.currentFile, mode);
 
 	if (config.compounds && config.compounds.length > 0) {
 		const allConfigs = loadWorkspaceDebugConfigs(workspaceId);
 		const members = config.compounds
 			.map((id) => allConfigs.find((c) => c.id === id))
 			.filter((c): c is DebugConfiguration => Boolean(c && !c.compounds));
-		if (members.length === 0) {
-			throw new Error(`Compound configuration "${config.name}" has no valid member targets.`);
-		}
-		const settled = await Promise.allSettled(
-			members.map((member) => launchSingleConfig(workspaceId, root, member, mode)),
+		return launchMembers(
+			workspaceId,
+			mode,
+			members,
+			`Compound configuration "${config.name}" has no valid member targets.`,
 		);
-		const started: DebugSessionSnapshot[] = [];
-		const errors: string[] = [];
-		for (const item of settled) {
-			if (item.status === "fulfilled") started.push(item.value);
-			else errors.push(item.reason instanceof Error ? item.reason.message : String(item.reason));
-		}
-		if (started.length === 0) {
-			throw new Error(errors.join("\n") || `Failed to launch compound "${config.name}".`);
-		}
-		return { session: started[0] as DebugSessionSnapshot, sessions: started };
 	}
 
 	const session = await launchSingleConfig(workspaceId, root, config, mode);
 	return { session, sessions: [session] };
 }
 
+export interface LaunchDebugOptions {
+	configId?: string;
+	configIds?: readonly string[];
+	currentFile?: string;
+	all?: boolean;
+}
+
 export async function runWorkspaceTarget(
 	workspaceId: string,
-	options: { configId?: string; currentFile?: string },
+	options: LaunchDebugOptions,
 ): Promise<DebugSessionSnapshot> {
 	const res = await launchSession(workspaceId, "run", options);
 	return res.session;
@@ -470,14 +628,14 @@ export async function runWorkspaceTarget(
 
 export function runWorkspaceTargets(
 	workspaceId: string,
-	options: { configId?: string; currentFile?: string },
+	options: LaunchDebugOptions,
 ): Promise<{ session: DebugSessionSnapshot; sessions: DebugSessionSnapshot[] }> {
 	return launchSession(workspaceId, "run", options);
 }
 
 export async function startDebugSession(
 	workspaceId: string,
-	options: { configId?: string; currentFile?: string },
+	options: LaunchDebugOptions,
 ): Promise<DebugSessionSnapshot> {
 	const res = await launchSession(workspaceId, "debug", options);
 	return res.session;
@@ -485,7 +643,7 @@ export async function startDebugSession(
 
 export function startDebugSessions(
 	workspaceId: string,
-	options: { configId?: string; currentFile?: string },
+	options: LaunchDebugOptions,
 ): Promise<{ session: DebugSessionSnapshot; sessions: DebugSessionSnapshot[] }> {
 	return launchSession(workspaceId, "debug", options);
 }
@@ -520,6 +678,7 @@ export async function restartDebugSession(
 	const res = await launchSession(workspaceId, last.mode, {
 		...(last.configId ? { configId: last.configId } : {}),
 		...(last.currentFile ? { currentFile: last.currentFile } : {}),
+		...(last.all ? { all: true } : {}),
 	});
 	return res.session;
 }

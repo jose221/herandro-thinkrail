@@ -45,6 +45,7 @@ import type {
 	DebugAdapterAvailability,
 	DebugBreakpoint,
 	DebugConfiguration,
+	DebugEnvironmentInfo,
 	DebugOutputEntry,
 	DebugScope,
 	DebugSessionMode,
@@ -62,6 +63,16 @@ import type {
 	ExtensionBrowseResult,
 	ExtensionCatalogEntry,
 	ExtensionQueryParams,
+	FileExecutableDetectionResult,
+	FileExecutableEnvironment,
+	FileExecutableEvent,
+	FileExecutableInput,
+	FileExecutableMatchResult,
+	FileExecutablePromptJob,
+	FileExecutableRule,
+	FileExecutableRun,
+	FileExecutableUpdateResult,
+	FileExecutionContext,
 	FileNode,
 	GitBlameLine,
 	GitCommit,
@@ -278,7 +289,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 156;
+export const PROTOCOL_VERSION = 157;
+export const FILE_EXECUTABLES_PROTOCOL_VERSION = 157;
 export const ACP_STORE_PROTOCOL_VERSION = 156;
 export const SSH_PROTOCOL_VERSION = 155;
 export const SANDBOX_METRICS_PROTOCOL_VERSION = 152;
@@ -1002,12 +1014,25 @@ export const WS_METHODS = {
 	debugScopes: "debug.scopes",
 	debugVariables: "debug.variables",
 	debugEvaluate: "debug.evaluate",
+	fileExecutablesState: "file.executables.state",
+	fileExecutablesRuleCreate: "file.executables.rule.create",
+	fileExecutablesRuleUpdate: "file.executables.rule.update",
+	fileExecutablesRuleDelete: "file.executables.rule.delete",
+	fileExecutablesDetect: "file.executables.detect",
+	fileExecutablesMatch: "file.executables.match",
+	fileExecutablesRun: "file.executables.run",
+	fileExecutablesStop: "file.executables.stop",
+	fileExecutablesClearOutput: "file.executables.output.clear",
+	fileExecutablesAnalyze: "file.executables.analyze",
+	fileExecutablesAnalyzeStart: "file.executables.analyze.start",
+	fileExecutablesAnalyzeCancel: "file.executables.analyze.cancel",
 } as const;
 
 export const WS_CHANNELS = {
 	serverWelcome: "server.welcome",
 	projectUpdated: "project.updated",
 	debugEvent: "debug.event",
+	fileExecutablesEvent: "file.executables.event",
 	browserChanged: "browser.changed",
 	browserFrame: "browser.frame",
 	browserConsole: "browser.console",
@@ -2681,6 +2706,7 @@ export interface WsMethodMap {
 			configs: DebugConfiguration[];
 			configPath: string;
 			adapters: DebugAdapterAvailability[];
+			environment?: DebugEnvironmentInfo;
 			activeSession: DebugSessionSnapshot | null;
 			sessions?: DebugSessionSnapshot[];
 			breakpoints: DebugBreakpoint[];
@@ -2706,11 +2732,23 @@ export interface WsMethodMap {
 		result: { breakpoints: DebugBreakpoint[] };
 	};
 	"debug.run": {
-		params: { workspaceId: string; configId?: string; currentFile?: string };
+		params: {
+			workspaceId: string;
+			configId?: string;
+			configIds?: string[];
+			all?: boolean;
+			currentFile?: string;
+		};
 		result: { session: DebugSessionSnapshot; sessions?: DebugSessionSnapshot[] };
 	};
 	"debug.start": {
-		params: { workspaceId: string; configId?: string; currentFile?: string };
+		params: {
+			workspaceId: string;
+			configId?: string;
+			configIds?: string[];
+			all?: boolean;
+			currentFile?: string;
+		};
 		result: { session: DebugSessionSnapshot; sessions?: DebugSessionSnapshot[] };
 	};
 	"debug.stop": {
@@ -2747,6 +2785,73 @@ export interface WsMethodMap {
 			context?: "watch" | "repl" | "hover";
 		};
 		result: { result: string; type?: string; variablesReference: number };
+	};
+	"file.executables.state": {
+		params: { workspaceId: string };
+		result: FileExecutionContext;
+	};
+	"file.executables.rule.create": {
+		params: { workspaceId: string; input: FileExecutableInput };
+		result: FileExecutableUpdateResult;
+	};
+	"file.executables.rule.update": {
+		params: { workspaceId: string; ruleId: string; patch: Partial<FileExecutableInput> };
+		result: FileExecutableUpdateResult;
+	};
+	"file.executables.rule.delete": {
+		params: { workspaceId: string; ruleId: string };
+		result: { rules: FileExecutableRule[] };
+	};
+	"file.executables.detect": {
+		params: { workspaceId: string; limit?: number };
+		result: FileExecutableDetectionResult;
+	};
+	"file.executables.match": {
+		params: { workspaceId: string; file: string };
+		result: { matches: FileExecutableMatchResult[]; environment: FileExecutableEnvironment };
+	};
+	"file.executables.run": {
+		params: {
+			workspaceId: string;
+			ruleId: string;
+			file: string;
+			placement?: "default" | "sandbox" | "host";
+		};
+		result: { run: FileExecutableRun; environment: FileExecutableEnvironment };
+	};
+	"file.executables.stop": {
+		params: { workspaceId: string; runId?: string; stopAll?: boolean };
+		result: Ack;
+	};
+	"file.executables.output.clear": {
+		params: { workspaceId: string; runId?: string };
+		result: Ack;
+	};
+	"file.executables.analyze": {
+		params: {
+			workspaceId: string;
+			prompt: string;
+			acp?: AcpModelSelection;
+			model?: string;
+			thinking?: string;
+			extraParams?: Record<string, unknown>;
+		};
+		result: { job: FileExecutablePromptJob; rules: FileExecutableRule[] };
+	};
+	"file.executables.analyze.start": {
+		params: {
+			workspaceId: string;
+			prompt: string;
+			acp?: AcpModelSelection;
+			model?: string;
+			thinking?: string;
+			extraParams?: Record<string, unknown>;
+		};
+		result: { job: FileExecutablePromptJob };
+	};
+	"file.executables.analyze.cancel": {
+		params: { workspaceId: string; jobId: string };
+		result: Ack;
 	};
 	"acp.session.list": { params: { workspaceId: string }; result: AcpSessionSummary[] };
 	"acp.session.get": {
@@ -2790,6 +2895,7 @@ export interface WsMethodMap {
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */
 export type McpStatusPayload = McpStatusSnapshot;
 export type AcpEventPayload = AcpSessionEvent;
+export type FileExecutableEventPayload = FileExecutableEvent;
 
 export type WsMethodName = SameUnion<
 	keyof WsMethodMap,
@@ -2892,6 +2998,8 @@ export type WsErrorCode =
 	| "PROJECT_NOT_REPOSITORY"
 	| "TEMPLATE_EXISTS"
 	| "SKILL_EXISTS"
+	| "FILE_EXECUTABLE_INVALID"
+	| "FILE_EXECUTABLE_UNKNOWN"
 	| "SERVER_FALLBACK_NOT_USED"
 	| "SERVER_FALLBACK_STILL_ON"
 	| "EXTENSION_DISABLED"

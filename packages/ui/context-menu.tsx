@@ -1,10 +1,12 @@
 import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
+import { RiArrowRightSLine as ChevronRight } from "@remixicon/react";
 import type * as React from "react";
 import { menuContentClass, menuItemClass, menuSeparatorClass } from "./menu-styles";
 import { cn } from "./utils";
 
 const ContextMenu = ContextMenuPrimitive.Root;
 const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
+const ContextMenuSub = ContextMenuPrimitive.Sub;
 
 function ContextMenuContent({
 	className,
@@ -53,11 +55,47 @@ function openContextMenuFromKeyboard(event: React.KeyboardEvent<HTMLElement>) {
 	);
 }
 
+function ContextMenuSubTrigger({
+	className,
+	children,
+	...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.SubTrigger>) {
+	return (
+		<ContextMenuPrimitive.SubTrigger
+			className={cn(menuItemClass, "data-[state=open]:bg-control-bg-selected", className)}
+			{...props}
+		>
+			{children}
+			<ChevronRight className="ml-auto" />
+		</ContextMenuPrimitive.SubTrigger>
+	);
+}
+
+function ContextMenuSubContent({
+	className,
+	...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
+	return (
+		<ContextMenuPrimitive.Portal>
+			<ContextMenuPrimitive.SubContent
+				className={cn(
+					"z-50 max-h-[min(60vh,var(--radix-context-menu-content-available-height))] min-w-[min(12rem,var(--radix-context-menu-content-available-width))] max-w-[min(26rem,var(--radix-context-menu-content-available-width))] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 text-text-default shadow-[var(--shadow-md)]",
+					className,
+				)}
+				{...props}
+			/>
+		</ContextMenuPrimitive.Portal>
+	);
+}
+
 export {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
 	ContextMenuSeparator,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 	isContextMenuKey,
 	openContextMenuFromKeyboard,

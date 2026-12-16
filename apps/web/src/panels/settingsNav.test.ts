@@ -92,6 +92,7 @@ describe("settingsNavGroups", () => {
 				SettingsSection.Templates,
 				SettingsSection.Environment,
 				SettingsSection.Sandbox,
+				SettingsSection.Executables,
 				SettingsSection.CodeLanguages,
 			],
 			[

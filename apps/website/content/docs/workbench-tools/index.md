@@ -14,7 +14,7 @@ Herandro ThinkRail includes native run, debug, mobile, web, and remote-server to
 - **Debug Pane:**
   - **Resizable** sidebar (drag the divider) for **Breakpoints** and **Call Stack**.
   - Interactive **Variables**, **Watch**, and **Console** REPL tabs.
-- **AI Control:** The agent has dedicated tools (`debug_state`, `debug_run`, `debug_start`, `debug_stop`, `debug_restart`, `debug_add_breakpoint`, `debug_toggle_breakpoint`, `debug_remove_breakpoint`, `debug_continue`, `debug_pause`, `debug_step`, `debug_stack_trace`, `debug_variables`, `debug_evaluate`) synced live with the top bar and editor.
+- **AI Control:** The agent has dedicated tools (`debug_state`, `debug_run`, `debug_start`, `debug_config_create`, `debug_config_update`, `debug_config_delete`, `debug_stop`, `debug_restart`, `debug_add_breakpoint`, `debug_toggle_breakpoint`, `debug_remove_breakpoint`, `debug_continue`, `debug_pause`, `debug_step`, `debug_stack_trace`, `debug_variables`, `debug_evaluate`) synced live with the top bar and editor. The agent can build and maintain `.thinkrail/debug.json` from workspace analysis, launch one target, several (`configIds`) or all runnable targets (`all: true`), and knows which run commands execute on the host vs inside the active sandbox.
 
 ## 2. Android Emulator
 

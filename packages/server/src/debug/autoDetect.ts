@@ -890,6 +890,27 @@ function discoverSubprojectDirs(worktreeRoot: string): string[] {
 	return dirs;
 }
 
+/** Configurations launched by `all: true`: compound members or primary runnable targets. */
+export function allAutoTargetConfigs(
+	detected: readonly DebugConfiguration[],
+): DebugConfiguration[] {
+	const compound = detected.find((c) => c.id === "auto-compound-all" && c.compounds?.length);
+	if (compound?.compounds) {
+		const members = compound.compounds
+			.map((id) => detected.find((c) => c.id === id))
+			.filter((c): c is DebugConfiguration => Boolean(c && !c.compounds));
+		if (members.length > 0) return members;
+	}
+	const primaries = detected.filter(
+		(c) =>
+			!c.compounds &&
+			c.request === "launch" &&
+			(c.autoReason === "framework" || c.autoReason === "entrypoint"),
+	);
+	if (primaries.length > 0) return primaries;
+	return detected.filter((c) => !c.compounds && c.request === "launch" && c.autoReason !== "test");
+}
+
 export function detectFrameworkWorkspaceConfigs(worktreeRoot: string): DebugConfiguration[] {
 	if (!existsSync(worktreeRoot)) return [];
 	const detected: DebugConfiguration[] = [];

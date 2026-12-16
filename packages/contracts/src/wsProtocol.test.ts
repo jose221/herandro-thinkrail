@@ -58,6 +58,7 @@ import {
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
+	FILE_EXECUTABLES_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
@@ -250,6 +251,8 @@ test("ACP start timeout configuration is versioned at protocol v104", () => {
 test("ACP store and detection methods are versioned at protocol v156", () => {
 	expect(ACP_STORE_PROTOCOL_VERSION).toBe(156);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ACP_STORE_PROTOCOL_VERSION);
+	expect(FILE_EXECUTABLES_PROTOCOL_VERSION).toBe(157);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FILE_EXECUTABLES_PROTOCOL_VERSION);
 	expect(WS_METHODS.acpStoreList).toBe("acp.store.list");
 	expect(WS_METHODS.acpStoreInstall).toBe("acp.store.install");
 	expect(WS_METHODS.acpStoreUninstall).toBe("acp.store.uninstall");
@@ -1109,7 +1112,7 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(SANDBOX_PROTOCOL_VERSION).toBe(153);
 	expect(SANDBOX_TERMINAL_PROTOCOL_VERSION).toBe(154);
 	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
-	expect(PROTOCOL_VERSION).toBe(156);
+	expect(PROTOCOL_VERSION).toBe(157);
 	expect(SSH_PROTOCOL_VERSION).toBe(155);
 	expect(WS_METHODS.sshExec).toBe("ssh.exec");
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");
@@ -1123,6 +1126,11 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(WS_METHODS.debugStart).toBe("debug.start");
 	expect(WS_METHODS.debugRun).toBe("debug.run");
 	expect(WS_CHANNELS.debugEvent).toBe("debug.event");
+	expect(WS_METHODS.fileExecutablesState).toBe("file.executables.state");
+	expect(WS_METHODS.fileExecutablesRuleCreate).toBe("file.executables.rule.create");
+	expect(WS_METHODS.fileExecutablesRun).toBe("file.executables.run");
+	expect(WS_METHODS.fileExecutablesAnalyzeStart).toBe("file.executables.analyze.start");
+	expect(WS_CHANNELS.fileExecutablesEvent).toBe("file.executables.event");
 	expect(WS_CHANNELS.androidStatus).toBe("android.status");
 	expect(WS_CHANNELS.toolReveal).toBe("tool.reveal");
 	expect(WS_METHODS.androidEmulatorPrefsGet).toBe("android.emulator.prefs.get");

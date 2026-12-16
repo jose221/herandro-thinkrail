@@ -1,10 +1,13 @@
 import type {
 	DebugBreakpoint,
+	DebugEnvironmentInfo,
 	DebugOutputEntry,
 	DebugScope,
 	DebugStackFrame,
 	DebugVariable,
 } from "@thinkrail/contracts";
+
+export type { DebugEnvironmentInfo };
 
 export interface DebugEvaluateResult {
 	result: string;

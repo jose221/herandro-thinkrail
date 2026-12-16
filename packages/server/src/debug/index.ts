@@ -1,18 +1,26 @@
 export {
 	AUTO_CONFIG_ID,
+	allAutoTargetConfigs,
 	detectFrameworkWorkspaceConfigs,
 	LEGACY_CURRENT_FILE_CONFIG_ID,
 	resolveAutoDebugConfig,
 } from "./autoDetect";
 export {
+	createWorkspaceDebugConfig,
 	DEBUG_CONFIG_REL_PATH,
+	type DebugConfigInput,
+	deleteWorkspaceDebugConfig,
 	detectDebugAdapters,
 	detectWorkspaceDebugConfigs,
 	loadWorkspaceDebugConfigs,
 	normalizeDebugConfiguration,
+	readSavedWorkspaceDebugConfigs,
 	resolveCurrentFileConfig,
 	resolveWorkspacePython,
 	saveWorkspaceDebugConfigs,
+	updateWorkspaceDebugConfig,
+	workspaceAllDebugConfigs,
+	writeSavedWorkspaceDebugConfigs,
 } from "./configs";
 export { DapDebugDriver, DapMessageParser, encodeDapMessage } from "./dapClient";
 export {
@@ -26,10 +34,13 @@ export { RunProcessDriver } from "./runDriver";
 export {
 	closeAllDebugSessions,
 	continueDebugSession,
+	createDebugConfig,
+	deleteDebugConfig,
 	evaluateDebugExpression,
 	getDebugScopes,
 	getDebugStackTrace,
 	getDebugVariables,
+	type LaunchDebugOptions,
 	listDebugBreakpoints,
 	listDebugState,
 	pauseDebugSession,
@@ -40,6 +51,8 @@ export {
 	runWorkspaceTargets,
 	saveDebugConfigs,
 	setDebugBreakpoints,
+	setDebugEnvironmentResolver,
+	setDebugPrepareResolver,
 	setDebugPublisher,
 	setDebugSandboxResolver,
 	setRunSpawnResolver,
@@ -49,5 +62,11 @@ export {
 	stepOutDebugSession,
 	stepOverDebugSession,
 	stopDebugSession,
+	updateDebugConfig,
 } from "./sessionManager";
-export type { DebugDriver, DebugDriverCallbacks, DebugEvaluateResult } from "./types";
+export type {
+	DebugDriver,
+	DebugDriverCallbacks,
+	DebugEnvironmentInfo,
+	DebugEvaluateResult,
+} from "./types";

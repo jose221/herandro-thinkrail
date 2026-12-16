@@ -32,6 +32,7 @@ import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { TreeRow } from "@thinkrail/ui/tree-row";
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { statusLetter } from "../chat/planView";
+import { FileExecutablesMenuItems } from "../executables";
 import { fileName, firstClickOnly } from "../lib";
 import {
 	selectFilesTreeView,
@@ -506,6 +507,12 @@ function FileTreeMenu({
 							workspaceId={workspaceId}
 							path={path}
 							testId="file-tree-open-in-browser"
+						/>
+						<FileExecutablesMenuItems
+							workspaceId={workspaceId}
+							path={path}
+							kind={kind}
+							onOpenChange={setOpen}
 						/>
 					</>
 				) : null}

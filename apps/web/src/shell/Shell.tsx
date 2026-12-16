@@ -11,6 +11,7 @@ import { LocalKeymapProvider } from "@thinkrail/ui/local-keys";
 import { useEffect, useState } from "react";
 import { useContinuations } from "../chat/continuations";
 import { REVIEW_PULL_REQUEST_PROMPT } from "../chat/pullRequestArguments";
+import { ExecutablesBar } from "../executables";
 import { openFindInFiles } from "../findInFiles";
 import {
 	applyFontPreference,
@@ -308,6 +309,7 @@ function ShellLayout() {
 					{activeWorkspace && !activeChat ? (
 						<>
 							<RunDebugBar workspaceId={activeWorkspace.id} />
+							<ExecutablesBar workspaceId={activeWorkspace.id} />
 							<SandboxBar workspaceId={activeWorkspace.id} />
 						</>
 					) : null}

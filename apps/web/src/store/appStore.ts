@@ -8,6 +8,7 @@ import type {
 	DebugAdapterAvailability,
 	DebugBreakpoint,
 	DebugConfiguration,
+	DebugEnvironmentInfo,
 	DebugEvent,
 	DebugOutputEntry,
 	DebugSessionSnapshot,
@@ -185,6 +186,7 @@ export interface WorkspaceDebugState {
 	configPath: string;
 	configs: DebugConfiguration[];
 	adapters: DebugAdapterAvailability[];
+	environment: DebugEnvironmentInfo | null;
 	selectedConfigId: string;
 	resolvedAuto: DebugConfiguration | null;
 	activeSession: DebugSessionSnapshot | null;
@@ -201,6 +203,7 @@ export const EMPTY_WORKSPACE_DEBUG_STATE: WorkspaceDebugState = {
 	configPath: ".thinkrail/debug.json",
 	configs: [],
 	adapters: [],
+	environment: null,
 	selectedConfigId: "__auto__",
 	resolvedAuto: null,
 	activeSession: null,
@@ -597,6 +600,7 @@ export const SettingsSection = {
 	Text: "text",
 	Acp: "acp",
 	Sandbox: "sandbox",
+	Executables: "executables",
 	CodeLanguages: "code-languages",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];
@@ -1891,6 +1895,7 @@ interface AppState {
 			configs: DebugConfiguration[];
 			configPath: string;
 			adapters: DebugAdapterAvailability[];
+			environment?: DebugEnvironmentInfo;
 			activeSession: DebugSessionSnapshot | null;
 			sessions?: DebugSessionSnapshot[];
 			breakpoints: DebugBreakpoint[];
@@ -5873,6 +5878,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 						configs: payload.configs,
 						configPath: payload.configPath,
 						adapters: payload.adapters,
+						environment: payload.environment !== undefined ? payload.environment : prev.environment,
 						selectedConfigId: selectedValid ? prev.selectedConfigId : "__auto__",
 						resolvedAuto:
 							payload.resolvedAuto !== undefined ? payload.resolvedAuto : prev.resolvedAuto,
@@ -6054,6 +6060,18 @@ export const useAppStore = create<AppState>((set, get) => ({
 				};
 			} else if (event.kind === "breakpoints" && event.breakpoints) {
 				next = { ...next, breakpoints: event.breakpoints };
+			} else if (event.kind === "configs" && event.configs) {
+				const selectedValid =
+					prev.selectedConfigId === "__auto__" ||
+					prev.selectedConfigId === "__current_file__" ||
+					event.configs.some((c) => c.id === prev.selectedConfigId);
+				next = {
+					...next,
+					loaded: true,
+					configs: event.configs,
+					configPath: event.configPath ?? prev.configPath,
+					selectedConfigId: selectedValid ? prev.selectedConfigId : "__auto__",
+				};
 			}
 			return {
 				debugByWorkspace: {

@@ -16,6 +16,8 @@
 src/chat/ChatTranscript.tsx useVirtualRows
 src/chat/Composer.tsx Composer
 src/chat/HistoryOverlay.tsx Highlight
+src/executables/ExecutablesSettings.tsx AnalysisSection
+src/executables/ExecutablesSettings.tsx DetectionList
 src/panels/AndroidEmulatorPane.tsx AndroidEmulatorPane
 src/panels/BrowserPane.tsx BrowserPane
 src/panels/CodeLanguagesSettings.tsx CodeLanguagesSettings

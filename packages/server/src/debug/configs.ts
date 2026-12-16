@@ -9,6 +9,7 @@ import type {
 import { writeWorktreeFile } from "../fs";
 import { loadWorkspaces } from "../persistence";
 import {
+	allAutoTargetConfigs,
 	detectFrameworkWorkspaceConfigs,
 	findDotnetProjectFiles,
 	resolveWorkspacePython,
@@ -177,19 +178,30 @@ export function detectWorkspaceDebugConfigs(worktreeRoot: string): DebugConfigur
 	return detectFrameworkWorkspaceConfigs(worktreeRoot);
 }
 
-export function loadWorkspaceDebugConfigs(workspaceId: string): DebugConfiguration[] {
+/** Configurations launched by `all: true`: saved non-compound entries first, else auto targets. */
+export function workspaceAllDebugConfigs(workspaceId: string): DebugConfiguration[] {
+	const saved = readSavedWorkspaceDebugConfigs(workspaceId).filter((c) => !c.compounds);
+	if (saved.length > 0) return saved;
 	const root = workspaceRoot(workspaceId);
-	let saved: DebugConfiguration[] = [];
+	return allAutoTargetConfigs(detectWorkspaceDebugConfigs(root));
+}
+
+export function readSavedWorkspaceDebugConfigs(workspaceId: string): DebugConfiguration[] {
+	const root = workspaceRoot(workspaceId);
 	const thinkrailFile = join(root, DEBUG_CONFIG_REL_PATH);
 	if (existsSync(thinkrailFile)) {
-		saved = parseConfigurationsJson(readFileSync(thinkrailFile, "utf8"));
-	} else {
-		const vscodeFile = join(root, VSCODE_LAUNCH_REL_PATH);
-		if (existsSync(vscodeFile)) {
-			saved = parseConfigurationsJson(readFileSync(vscodeFile, "utf8"));
-		}
+		return parseConfigurationsJson(readFileSync(thinkrailFile, "utf8"));
 	}
+	const vscodeFile = join(root, VSCODE_LAUNCH_REL_PATH);
+	if (existsSync(vscodeFile)) {
+		return parseConfigurationsJson(readFileSync(vscodeFile, "utf8"));
+	}
+	return [];
+}
 
+export function loadWorkspaceDebugConfigs(workspaceId: string): DebugConfiguration[] {
+	const root = workspaceRoot(workspaceId);
+	const saved = readSavedWorkspaceDebugConfigs(workspaceId);
 	const detected = detectWorkspaceDebugConfigs(root);
 	if (detected.length === 0) return saved;
 	const existingIds = new Set(saved.map((c) => c.id));
@@ -204,10 +216,7 @@ export function loadWorkspaceDebugConfigs(workspaceId: string): DebugConfigurati
 	return merged;
 }
 
-export function saveWorkspaceDebugConfigs(
-	workspaceId: string,
-	configs: readonly DebugConfiguration[],
-): DebugConfiguration[] {
+function normalizeSavedList(configs: readonly DebugConfiguration[]): DebugConfiguration[] {
 	const normalized: DebugConfiguration[] = [];
 	const seen = new Set<string>();
 	for (let i = 0; i < configs.length; i++) {
@@ -218,9 +227,141 @@ export function saveWorkspaceDebugConfigs(
 		seen.add(id);
 		normalized.push({ ...item, id });
 	}
+	return normalized;
+}
+
+export function writeSavedWorkspaceDebugConfigs(
+	workspaceId: string,
+	configs: readonly DebugConfiguration[],
+): DebugConfiguration[] {
+	const normalized = normalizeSavedList(configs);
 	const payload = `${JSON.stringify({ version: 1, configurations: normalized }, null, "\t")}\n`;
 	writeWorktreeFile(workspaceId, DEBUG_CONFIG_REL_PATH, payload, { force: true });
+	return normalized;
+}
+
+export function saveWorkspaceDebugConfigs(
+	workspaceId: string,
+	configs: readonly DebugConfiguration[],
+): DebugConfiguration[] {
+	writeSavedWorkspaceDebugConfigs(workspaceId, configs);
 	return loadWorkspaceDebugConfigs(workspaceId);
+}
+
+export interface DebugConfigInput {
+	id?: string;
+	name: string;
+	type?: DebugAdapterKind;
+	request?: DebugRequestKind;
+	program?: string;
+	command?: string;
+	args?: string[];
+	cwd?: string;
+	env?: Record<string, string>;
+	port?: number;
+	host?: string;
+	stopOnEntry?: boolean;
+	adapterCommand?: string;
+	adapterArgs?: string[];
+	compounds?: string[];
+}
+
+function uniqueConfigId(base: string, taken: Set<string>): string {
+	const slug = slugify(base) || "config";
+	let candidate = slug;
+	let suffix = 2;
+	while (taken.has(candidate)) {
+		candidate = `${slug}-${suffix}`;
+		suffix++;
+	}
+	return candidate;
+}
+
+export function createWorkspaceDebugConfig(
+	workspaceId: string,
+	input: DebugConfigInput,
+): { config: DebugConfiguration; saved: DebugConfiguration[] } {
+	const saved = readSavedWorkspaceDebugConfigs(workspaceId);
+	const takenIds = new Set(saved.map((c) => c.id));
+	const takenNames = new Set(saved.map((c) => c.name.toLowerCase()));
+	const name = input.name.trim();
+	if (!name) throw new Error("Debug configuration requires a non-empty name.");
+	if (takenNames.has(name.toLowerCase())) {
+		throw new Error(`A saved debug configuration named "${name}" already exists.`);
+	}
+	const id = input.id?.trim() ? input.id.trim() : uniqueConfigId(name, takenIds);
+	if (takenIds.has(id)) {
+		throw new Error(`A saved debug configuration with id "${id}" already exists.`);
+	}
+	const normalized = normalizeDebugConfiguration({ ...input, id, name }, saved.length);
+	if (!normalized) throw new Error("Invalid debug configuration.");
+	const next = writeSavedWorkspaceDebugConfigs(workspaceId, [
+		...saved,
+		{ ...normalized, id, name },
+	]);
+	return { config: next[next.length - 1] as DebugConfiguration, saved: next };
+}
+
+export function updateWorkspaceDebugConfig(
+	workspaceId: string,
+	configId: string,
+	patch: Partial<DebugConfigInput>,
+): { config: DebugConfiguration; saved: DebugConfiguration[] } {
+	const saved = readSavedWorkspaceDebugConfigs(workspaceId);
+	const index = saved.findIndex((candidate) => candidate.id === configId);
+	if (index < 0) {
+		if (detectWorkspaceDebugConfigs(workspaceRoot(workspaceId)).some((c) => c.id === configId)) {
+			throw new Error(
+				`"${configId}" is auto-detected and cannot be edited; create or edit a saved configuration instead.`,
+			);
+		}
+		throw new Error(`Unknown debug configuration: ${configId}`);
+	}
+	const current = saved[index] as DebugConfiguration;
+	const merged: Record<string, unknown> = { ...current };
+	for (const [key, value] of Object.entries(patch)) {
+		if (value === undefined) continue;
+		merged[key] = value;
+	}
+	const nextName = typeof patch.name === "string" ? patch.name.trim() : current.name;
+	if (!nextName) throw new Error("Debug configuration requires a non-empty name.");
+	const duplicateName = saved.some(
+		(candidate, i) => i !== index && candidate.name.toLowerCase() === nextName.toLowerCase(),
+	);
+	if (duplicateName) {
+		throw new Error(`A saved debug configuration named "${nextName}" already exists.`);
+	}
+	merged.name = nextName;
+	merged.id = configId;
+	const normalized = normalizeDebugConfiguration(merged, index);
+	if (!normalized) throw new Error("Invalid debug configuration.");
+	const next = saved.map((candidate, i) =>
+		i === index ? { ...normalized, id: configId } : candidate,
+	);
+	const written = writeSavedWorkspaceDebugConfigs(workspaceId, next);
+	return { config: written[index] as DebugConfiguration, saved: written };
+}
+
+export function deleteWorkspaceDebugConfig(
+	workspaceId: string,
+	configId: string,
+): { deleted: DebugConfiguration; saved: DebugConfiguration[] } {
+	const saved = readSavedWorkspaceDebugConfigs(workspaceId);
+	const index = saved.findIndex((candidate) => candidate.id === configId);
+	if (index < 0) {
+		if (detectWorkspaceDebugConfigs(workspaceRoot(workspaceId)).some((c) => c.id === configId)) {
+			throw new Error(
+				`"${configId}" is auto-detected and is not stored in ${DEBUG_CONFIG_REL_PATH}; nothing to delete.`,
+			);
+		}
+		throw new Error(`Unknown debug configuration: ${configId}`);
+	}
+	const deleted = saved[index] as DebugConfiguration;
+	const written = writeSavedWorkspaceDebugConfigs(
+		workspaceId,
+		saved.filter((candidate) => candidate.id !== configId),
+	);
+	return { deleted, saved: written };
 }
 
 export function detectDebugAdapters(worktreeRoot?: string): DebugAdapterAvailability[] {

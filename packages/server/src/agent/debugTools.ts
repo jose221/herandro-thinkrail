@@ -5,6 +5,8 @@ import type { DebugBreakpoint } from "@thinkrail/contracts";
 import { Type } from "typebox";
 import {
 	continueDebugSession,
+	createDebugConfig,
+	deleteDebugConfig,
 	evaluateDebugExpression,
 	getDebugScopes,
 	getDebugStackTrace,
@@ -13,15 +15,14 @@ import {
 	listDebugState,
 	pauseDebugSession,
 	restartDebugSession,
-	runWorkspaceTarget,
 	runWorkspaceTargets,
 	setDebugBreakpoints,
-	startDebugSession,
 	startDebugSessions,
 	stepIntoDebugSession,
 	stepOutDebugSession,
 	stepOverDebugSession,
 	stopDebugSession,
+	updateDebugConfig,
 } from "../debug";
 import { publishToolReveal } from "./toolReveal";
 import { workspaceIdAt } from "./workspaceTools";
@@ -39,9 +40,73 @@ const LaunchSchema = Type.Object({
 			description: "Launch multiple framework configurations at once (e.g., Go + React + Gradle).",
 		}),
 	),
+	all: Type.Optional(
+		Type.Boolean({
+			description:
+				"Launch every runnable target at once: saved non-compound configurations when present, otherwise the auto-detected primary targets or compound members.",
+		}),
+	),
 	currentFile: Type.Optional(
 		Type.String({ description: "Optional active file path to help Auto mode pick a target." }),
 	),
+});
+const DebugConfigFields = {
+	id: Type.Optional(
+		Type.String({
+			minLength: 1,
+			maxLength: 200,
+			description: "Stable configuration id. Auto-generated from name when omitted on create.",
+		}),
+	),
+	name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+	type: Type.Optional(
+		Type.Union(
+			[
+				"node",
+				"bun",
+				"typescript",
+				"python",
+				"go",
+				"rust",
+				"dotnet",
+				"php",
+				"java",
+				"ruby",
+				"lldb",
+				"dap",
+				"shell",
+			].map((value) => Type.Literal(value)),
+		),
+	),
+	request: Type.Optional(Type.Union([Type.Literal("launch"), Type.Literal("attach")])),
+	program: Type.Optional(Type.String({ maxLength: 2_000 })),
+	command: Type.Optional(Type.String({ maxLength: 4_000 })),
+	args: Type.Optional(Type.Array(Type.String({ maxLength: 4_000 }))),
+	cwd: Type.Optional(Type.String({ maxLength: 2_000 })),
+	env: Type.Optional(
+		Type.Record(Type.String({ maxLength: 256 }), Type.String({ maxLength: 8_192 })),
+	),
+	port: Type.Optional(Type.Integer({ minimum: 1, maximum: 65535 })),
+	host: Type.Optional(Type.String({ maxLength: 512 })),
+	stopOnEntry: Type.Optional(Type.Boolean()),
+	adapterCommand: Type.Optional(Type.String({ maxLength: 2_000 })),
+	adapterArgs: Type.Optional(Type.Array(Type.String({ maxLength: 4_000 }))),
+	compounds: Type.Optional(
+		Type.Array(Type.String({ maxLength: 200 }), {
+			description: "Ids of member configurations to launch together (compound target).",
+		}),
+	),
+};
+const CreateConfigSchema = Type.Object({
+	...DebugConfigFields,
+	name: Type.String({ minLength: 1, maxLength: 200 }),
+});
+const UpdateConfigSchema = Type.Object({
+	configId: Type.String({ minLength: 1, maxLength: 200 }),
+	...DebugConfigFields,
+});
+const DeleteConfigSchema = Type.Object({
+	configId: Type.String({ minLength: 1, maxLength: 200 }),
 });
 const StopSchema = Type.Object({
 	sessionId: Type.Optional(Type.String()),
@@ -138,19 +203,10 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
 			publishToolReveal({ tool: "debug", workspaceId });
-			if (params.configIds && params.configIds.length > 0) {
-				const sessions = await Promise.all(
-					params.configIds.map((configId) =>
-						runWorkspaceTarget(workspaceId, {
-							configId,
-							...(params.currentFile ? { currentFile: params.currentFile } : {}),
-						}),
-					),
-				);
-				return jsonResult({ sessions });
-			}
 			const result = await runWorkspaceTargets(workspaceId, {
 				...(params.configId ? { configId: params.configId } : {}),
+				...(params.configIds && params.configIds.length > 0 ? { configIds: params.configIds } : {}),
+				...(params.all ? { all: true } : {}),
 				...(params.currentFile ? { currentFile: params.currentFile } : {}),
 			});
 			return jsonResult(result);
@@ -161,26 +217,60 @@ export function debugToolsExtension(pi: ExtensionAPI): void {
 		name: "debug_start",
 		label: "Start Debugging Target(s)",
 		description:
-			"Start debugging one or more project targets in ThinkRail's Run & Debug panel (Zero-Config Auto by default). Breakpoints and live state stay synced with the UI.",
+			"Start debugging one or more project targets in ThinkRail's Run & Debug panel (Zero-Config Auto by default, or all=true for every runnable target). Breakpoints and live state stay synced with the UI.",
 		parameters: LaunchSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
 			publishToolReveal({ tool: "debug", workspaceId });
-			if (params.configIds && params.configIds.length > 0) {
-				const sessions = await Promise.all(
-					params.configIds.map((configId) =>
-						startDebugSession(workspaceId, {
-							configId,
-							...(params.currentFile ? { currentFile: params.currentFile } : {}),
-						}),
-					),
-				);
-				return jsonResult({ sessions });
-			}
 			const result = await startDebugSessions(workspaceId, {
 				...(params.configId ? { configId: params.configId } : {}),
+				...(params.configIds && params.configIds.length > 0 ? { configIds: params.configIds } : {}),
+				...(params.all ? { all: true } : {}),
 				...(params.currentFile ? { currentFile: params.currentFile } : {}),
 			});
+			return jsonResult(result);
+		},
+	});
+
+	pi.registerTool({
+		name: "debug_config_create",
+		label: "Create Run/Debug Configuration",
+		description:
+			"Create a saved runnable/debuggable configuration in .thinkrail/debug.json (visible in the Run & Debug config picker and editable by the user). Use debug_state to inspect auto-detected targets and the execution environment (host vs sandbox) first.",
+		parameters: CreateConfigSchema,
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			const { name, ...rest } = params;
+			const result = createDebugConfig(workspaceId, { name, ...rest });
+			publishToolReveal({ tool: "debug", workspaceId });
+			return jsonResult(result);
+		},
+	});
+
+	pi.registerTool({
+		name: "debug_config_update",
+		label: "Update Run/Debug Configuration",
+		description:
+			"Update fields of a saved configuration in .thinkrail/debug.json by configId. Auto-detected configurations (detected: true) are read-only; create a saved configuration instead.",
+		parameters: UpdateConfigSchema,
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			const { configId, ...patch } = params;
+			const result = updateDebugConfig(workspaceId, configId, patch);
+			publishToolReveal({ tool: "debug", workspaceId });
+			return jsonResult(result);
+		},
+	});
+
+	pi.registerTool({
+		name: "debug_config_delete",
+		label: "Delete Run/Debug Configuration",
+		description: "Delete a saved configuration from .thinkrail/debug.json by configId.",
+		parameters: DeleteConfigSchema,
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			const result = deleteDebugConfig(workspaceId, params.configId);
+			publishToolReveal({ tool: "debug", workspaceId });
 			return jsonResult(result);
 		},
 	});

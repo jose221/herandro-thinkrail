@@ -27,6 +27,7 @@ import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	BROWSER_DEVTOOLS_PROTOCOL_VERSION,
 	DEFAULT_ACP_CLIENTS,
+	FILE_EXECUTABLES_PROTOCOL_VERSION,
 	HTTP_REQUEST_LIMITS,
 	isControlMessage,
 	isModelExtraParamValues,
@@ -237,6 +238,21 @@ import {
 	revealItemInFileManager,
 } from "../editors";
 import { hostEnvironmentStatus, updateHostEnvironment } from "../environment";
+import {
+	cancelFileExecutableAnalysisJob,
+	clearFileExecutableOutput,
+	createFileExecutableRule,
+	deleteFileExecutableRule,
+	detectWorkspaceExecutables,
+	listFileExecutionContext,
+	matchFileExecutables,
+	removeWorkspaceFileExecutables,
+	runFileExecutable,
+	runFileExecutableAnalysis,
+	startFileExecutableAnalysisJob,
+	stopFileExecutable,
+	updateFileExecutableRule,
+} from "../executables";
 import { createExtensionQueries, listExtensionCatalog } from "../extensions";
 import {
 	completeSurvey,
@@ -618,6 +634,7 @@ async function archiveTeardown(
 	try {
 		await acp?.removeWorkspace(ws.id);
 		await removeWorkspaceDebugSessions(ws.id);
+		removeWorkspaceFileExecutables(ws.id);
 		await removeWorkspaceSessions(ws.id, ws.worktreePath);
 		await settleChangeArtifacts(ws.id);
 		if (reclaim) await reclaimWorktree(ws);
@@ -1071,14 +1088,6 @@ function invalidSurveyOnThrow<T>(build: () => T): T {
 function lspSandboxFor(workspaceId: string): { container: string } | undefined {
 	const environment = sandboxManager().environmentForWorkspace(workspaceId);
 	return environment ? { container: sandboxContainerName(environment.id) } : undefined;
-}
-
-async function ensureDebugSandbox(workspaceId: string): Promise<void> {
-	const target = sandboxTargetForWorkspace(workspaceId);
-	if (!target) return;
-	const manager = sandboxManager();
-	if (manager.modeFor(target) === "off") return;
-	await manager.ensureEnvironment(target);
 }
 
 const handlers: WsHandlers = {
@@ -2526,23 +2535,24 @@ const handlers: WsHandlers = {
 	"debug.run": (params) =>
 		runWorkspaceTargets(params.workspaceId, {
 			...(params.configId !== undefined ? { configId: params.configId } : {}),
+			...(params.configIds !== undefined ? { configIds: params.configIds } : {}),
+			...(params.all ? { all: true } : {}),
 			...(params.currentFile !== undefined ? { currentFile: params.currentFile } : {}),
 		}),
-	"debug.start": async (params) => {
-		await ensureDebugSandbox(params.workspaceId);
-		return startDebugSessions(params.workspaceId, {
+	"debug.start": (params) =>
+		startDebugSessions(params.workspaceId, {
 			...(params.configId !== undefined ? { configId: params.configId } : {}),
+			...(params.configIds !== undefined ? { configIds: params.configIds } : {}),
+			...(params.all ? { all: true } : {}),
 			...(params.currentFile !== undefined ? { currentFile: params.currentFile } : {}),
-		});
-	},
+		}),
 	"debug.stop": async (params) => {
 		await stopDebugSession(params.workspaceId, params.sessionId, params.stopAll);
 		return { ok: true } as const;
 	},
-	"debug.restart": async (params) => {
-		await ensureDebugSandbox(params.workspaceId);
-		return { session: await restartDebugSession(params.workspaceId, params.sessionId) };
-	},
+	"debug.restart": async (params) => ({
+		session: await restartDebugSession(params.workspaceId, params.sessionId),
+	}),
 	"debug.continue": async (params) => {
 		await continueDebugSession(params.workspaceId, params.sessionId);
 		return { ok: true } as const;
@@ -2584,6 +2594,76 @@ const handlers: WsHandlers = {
 			params.context,
 			params.sessionId,
 		),
+	"file.executables.state": (params) => listFileExecutionContext(params.workspaceId),
+	"file.executables.rule.create": (params) =>
+		createFileExecutableRule(params.workspaceId, params.input),
+	"file.executables.rule.update": (params) =>
+		updateFileExecutableRule(params.workspaceId, params.ruleId, params.patch),
+	"file.executables.rule.delete": (params) =>
+		deleteFileExecutableRule(params.workspaceId, params.ruleId),
+	"file.executables.detect": (params) =>
+		detectWorkspaceExecutables(params.workspaceId, params.limit),
+	"file.executables.match": (params) => matchFileExecutables(params.workspaceId, params.file),
+	"file.executables.run": (params) =>
+		runFileExecutable(params.workspaceId, {
+			ruleId: params.ruleId,
+			file: params.file,
+			...(params.placement ? { placement: params.placement } : {}),
+		}),
+	"file.executables.stop": async (params) => {
+		await stopFileExecutable(params.workspaceId, params.runId, params.stopAll);
+		return { ok: true } as const;
+	},
+	"file.executables.output.clear": (params) => {
+		clearFileExecutableOutput(params.workspaceId, params.runId);
+		return { ok: true } as const;
+	},
+	"file.executables.analyze": async (params, ctx) => {
+		const acpManager = ctx.acp;
+		const acp = params.acp && acpManager ? params.acp : undefined;
+		const acpOneShot =
+			acp && acpManager
+				? (prompt: string) =>
+						acpManager.runOneShotPrompt(params.workspaceId, {
+							clientId: acp.clientId,
+							model: acp.model,
+							effort: acp.effort,
+							prompt,
+						})
+				: undefined;
+		return runFileExecutableAnalysis(params.workspaceId, params.prompt, {
+			...(params.model ? { model: params.model } : {}),
+			...(params.thinking ? { thinking: params.thinking } : {}),
+			...(params.extraParams ? { extraParams: params.extraParams } : {}),
+			...(acp ? { acp } : {}),
+			...(acpOneShot ? { acpOneShot } : {}),
+		});
+	},
+	"file.executables.analyze.start": (params, ctx) => {
+		const acpManager = ctx.acp;
+		const acp = params.acp && acpManager ? params.acp : undefined;
+		const acpOneShot =
+			acp && acpManager
+				? (prompt: string) =>
+						acpManager.runOneShotPrompt(params.workspaceId, {
+							clientId: acp.clientId,
+							model: acp.model,
+							effort: acp.effort,
+							prompt,
+						})
+				: undefined;
+		return startFileExecutableAnalysisJob(params.workspaceId, params.prompt, {
+			...(params.model ? { model: params.model } : {}),
+			...(params.thinking ? { thinking: params.thinking } : {}),
+			...(params.extraParams ? { extraParams: params.extraParams } : {}),
+			...(acp ? { acp } : {}),
+			...(acpOneShot ? { acpOneShot } : {}),
+		});
+	},
+	"file.executables.analyze.cancel": (params) => {
+		cancelFileExecutableAnalysisJob(params.workspaceId, params.jobId);
+		return { ok: true } as const;
+	},
 	"acp.client.check": (params, ctx) => acpManager(ctx).checkClient(params.clientId),
 	"acp.client.models": (params, ctx) => {
 		const fallbackCwd =
@@ -3280,6 +3360,13 @@ export async function handleRequest(
 		ctx.protocolVersion < PROVIDER_MODELS_PROTOCOL_VERSION
 	) {
 		throw new Error("Provider model editing requires a newer host protocol.");
+	}
+	if (
+		method.startsWith("file.executables.") &&
+		ctx.protocolVersion !== undefined &&
+		ctx.protocolVersion < FILE_EXECUTABLES_PROTOCOL_VERSION
+	) {
+		throw new Error("File executables require a newer host protocol.");
 	}
 	refuseRepositoryOnlyForChats(method, params);
 	if (CHAT_RESOURCE_DOORS.has(method)) {

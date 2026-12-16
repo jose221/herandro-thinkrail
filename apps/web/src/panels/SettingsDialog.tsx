@@ -30,6 +30,7 @@ import {
 } from "@/settingsKit";
 import { SettingsSection, selectInstalledExtensions, useAppStore } from "@/store";
 import { loadInAppSurvey, supportsExtensionSettings } from "@/transport";
+import { ExecutablesSettings } from "../executables/ExecutablesSettings";
 import { AcpSettings } from "./AcpSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ChatSettings } from "./ChatSettings";
@@ -96,6 +97,8 @@ function sectionContent(section: SettingsSection, injected: SectionContent): Rea
 			return <EnvironmentSettings />;
 		case SettingsSection.Sandbox:
 			return <SandboxSettings />;
+		case SettingsSection.Executables:
+			return <ExecutablesSettings />;
 		case SettingsSection.CodeLanguages:
 			return <CodeLanguagesSettings />;
 		case SettingsSection.Extensions:

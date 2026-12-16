@@ -16,6 +16,7 @@ import {
 	RiMicLine,
 	RiNotification3Line,
 	RiPaletteLine,
+	RiPlayLine,
 	RiPlugLine,
 	RiPuzzle2Line,
 	RiRobot2Line,
@@ -27,6 +28,7 @@ import {
 	ACP_PROTOCOL_VERSION,
 	DEFAULT_MODEL_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
+	FILE_EXECUTABLES_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	LOCALES_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION,
@@ -105,6 +107,12 @@ const NAV_GROUPS: SettingsNavGroup[] = [
 				label: "settings.nav.sandbox",
 				icon: RiShieldCheckLine,
 				requiresProtocolVersion: SANDBOX_PROTOCOL_VERSION,
+			},
+			{
+				id: SettingsSection.Executables,
+				label: "settings.nav.executables",
+				icon: RiPlayLine,
+				requiresProtocolVersion: FILE_EXECUTABLES_PROTOCOL_VERSION,
 			},
 			{
 				id: SettingsSection.CodeLanguages,

@@ -25,6 +25,7 @@ import {
 	CONTINUATION_PROTOCOL_VERSION,
 	EXTENSION_ASSETS_ROUTE,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
+	FILE_EXECUTABLES_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	IMAGES_ROUTE,
@@ -77,6 +78,7 @@ import {
 	refreshSkillAdmission,
 	refreshSubagentConcurrency,
 	refreshSubagentTools,
+	runExecutableAnalysisWithAgent,
 	sessionImageSource,
 	setAgentReviewEnabledResolver,
 	setContinueToolHost,
@@ -156,10 +158,18 @@ import {
 } from "../browser";
 import {
 	closeAllDebugSessions,
+	setDebugEnvironmentResolver,
+	setDebugPrepareResolver,
 	setDebugPublisher,
 	setDebugSandboxResolver,
 	setRunSpawnResolver,
 } from "../debug";
+import {
+	setFileExecutableAnalysisRunner,
+	setFileExecutableEnvironmentResolver,
+	setFileExecutablePublisher,
+	setFileExecutableSpawnResolver,
+} from "../executables";
 import {
 	artifactTools,
 	installedExtensions,
@@ -496,6 +506,100 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (mode === "off") return null;
 		return sandboxRunSpawn(sandbox, target);
 	});
+	setDebugEnvironmentResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target) return null;
+		const mode = sandbox.modeFor(target);
+		if (mode === "off") {
+			return {
+				kind: "host",
+				sandboxMode: "off",
+				runSupported: true,
+				debugSupported: true,
+				note: "Sandbox is off for this workspace: Run and Debug execute on the host PATH.",
+			};
+		}
+		const environment = sandbox.environmentForWorkspace(workspaceId);
+		const container = environment ? sandboxContainerName(environment.id) : undefined;
+		const ready = Boolean(environment?.ingressPort);
+		return {
+			kind: "sandbox",
+			sandboxMode: mode,
+			...(container ? { container } : {}),
+			runSupported: true,
+			debugSupported: ready,
+			note: ready
+				? "Run executes through docker exec; Debug runs DAP adapters and V8 Inspector inside the sandbox through the ingress proxy. PHP DBGp still needs an adapterCommand."
+				: "Sandbox is active but no running environment with an ingress port exists yet; the first launch starts it on demand.",
+		};
+	});
+	setDebugPrepareResolver(async (workspaceId, mode) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target) return;
+		if (sandbox.modeFor(target) === "off") return;
+		if (mode === "run") return;
+		await sandbox.ensureEnvironment(target);
+	});
+	setFileExecutableEnvironmentResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		const enabled = target ? sandbox.modeFor(target) !== "off" : false;
+		if (!target || !enabled) {
+			return {
+				workspaceId,
+				sandboxActive: false,
+				sandboxReady: false,
+				defaultPlacement: "host",
+				note: "Sandbox is off for this workspace: file executables run on the host by default.",
+			};
+		}
+		const mode = sandbox.modeFor(target);
+		const environment = sandbox.environmentForWorkspace(workspaceId);
+		const ready = environment?.state === "running" || environment?.state === "idle";
+		return {
+			workspaceId,
+			sandboxActive: true,
+			sandboxReady: ready,
+			sandboxMode: mode,
+			...(environment ? { container: sandboxContainerName(environment.id) } : {}),
+			defaultPlacement: "sandbox",
+			note: ready
+				? "Sandbox is active: file executables run inside it by default; pick Host on a run to execute outside."
+				: "Sandbox is active but not running yet; the first sandbox run starts it on demand. Host can still be chosen explicitly.",
+		};
+	});
+	setFileExecutableSpawnResolver((workspaceId) => {
+		const target = sandboxTargetForWorkspace(workspaceId);
+		if (!target) return null;
+		const mode = sandbox.modeFor(target);
+		if (mode === "off") return null;
+		return {
+			sandbox: async (options) => {
+				const environment = await sandbox.ensureEnvironment(target);
+				if (!environment) throw new Error("This workspace is not sandboxed.");
+				const env = sandboxEnv(process.env, options.env);
+				const proc = await sandbox.spawn(
+					environment.id,
+					["bash", "-lc", options.command],
+					options.cwd,
+					{
+						env,
+					},
+				);
+				return {
+					stdout: proc.stdout as ReadableStream<Uint8Array>,
+					stderr: proc.stderr as ReadableStream<Uint8Array>,
+					exited: proc.exited,
+					kill: () => proc.kill(),
+				};
+			},
+		};
+	});
+	setFileExecutablePublisher((event) => {
+		publishScoped(WS_CHANNELS.fileExecutablesEvent, event, { workspaceId: event.workspaceId });
+	});
+	setFileExecutableAnalysisRunner((workspaceId, request) =>
+		runExecutableAnalysisWithAgent(workspaceId, request, getWorkspace(workspaceId).worktreePath),
+	);
 	setSandboxBrowserResolver((workspaceId) => {
 		const target = sandboxTargetForWorkspace(workspaceId);
 		if (!target || sandbox.modeFor(target) === "off") return null;
@@ -694,6 +798,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.subscribe(WS_CHANNELS.providerChanged);
 				ws.subscribe(WS_CHANNELS.browserChanged);
 				ws.subscribe(WS_CHANNELS.debugEvent);
+				if (ws.data.protocolVersion >= FILE_EXECUTABLES_PROTOCOL_VERSION)
+					ws.subscribe(WS_CHANNELS.fileExecutablesEvent);
 				ws.subscribe(WS_CHANNELS.projectUpdated);
 				ws.subscribe(WS_CHANNELS.terminalTabs);
 				if (ws.data.protocolVersion >= SANDBOX_TERMINAL_PROTOCOL_VERSION) {
@@ -1750,7 +1856,13 @@ function restoreSeamDefaults(): void {
 	setSessionToolsResolver(null);
 	setRunSpawnResolver(null);
 	setSandboxBrowserResolver(null);
+	setDebugEnvironmentResolver(null);
+	setDebugPrepareResolver(null);
 	setDebugSandboxResolver(null);
+	setFileExecutableEnvironmentResolver(null);
+	setFileExecutableSpawnResolver(null);
+	setFileExecutableAnalysisRunner(null);
+	setFileExecutablePublisher(null);
 	setTerminalSpawnResolver(null);
 	setSandboxUsageProvider(null);
 	resetSandboxManager();

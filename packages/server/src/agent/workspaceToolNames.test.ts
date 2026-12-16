@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { browserToolsExtension } from "./browserTools";
+import { executableToolsExtension } from "./executableTools";
 import { gitControlToolsExtension } from "./gitControlTools";
 import { httpRequestToolsExtension } from "./httpRequestTools";
 import { memoryToolsExtension } from "./memoryTools";
@@ -82,5 +83,19 @@ test("ssh tools expose credential-free host exec and tunnel controls", () => {
 		"ssh_tunnel_status",
 		"ssh_tunnel_start",
 		"ssh_tunnel_stop",
+	]);
+});
+
+test("file executable tools cover detection, rule CRUD, matching, running and environment", () => {
+	expect(namesOf(executableToolsExtension)).toEqual([
+		"executables_state",
+		"executables_detect",
+		"executables_rule_create",
+		"executables_rule_update",
+		"executables_rule_delete",
+		"executables_match",
+		"executables_run",
+		"executables_stop",
+		"executables_environment",
 	]);
 });

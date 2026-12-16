@@ -1646,6 +1646,19 @@ projects ACP sessions into Pi state.
   `null`, the default resolver policy, no concurrency resolver, and the unavailable `request_review` /
   `resolve_comment` / `set_title` handlers. The PI runtime, its factories, the session manager factory
   and `registerBundledRuntime` are not reset by `stop()`; whoever configures them restores them.
+  **Run & Debug and file executables agent tools.** `debugTools.ts` registers the `debug_*` tools; the
+  `debug_config_create`, `debug_config_update` and `debug_config_delete` tools edit saved targets in
+  `.thinkrail/debug.json` (auto-detected targets are read-only), and `debug_run` / `debug_start` accept
+  `configId`, `configIds`, `all` (every saved non-compound target, else the auto-detected primaries) and
+  `currentFile`. `debug_state` reports `environment` (`host` vs `sandbox`). `executableTools.ts` registers
+  `executables_state`, `executables_detect`, `executables_rule_create/update/delete`,
+  `executables_match`, `executables_run`, `executables_stop` and `executables_environment`, backed by the
+  sibling `executables` module (never `.thinkrail/debug.json`, which owns servers/compilers). The bundled
+  `debug-and-run` skill documents both flows. `executableAnalysis.ts` runs an internal one-shot-style
+  pi session restricted to read-only workspace tools (`list_workspace_files`, `ls`, `grep`, `find`,
+  `read`) for the host-injected `setFileExecutableAnalysisRunner`, so the model inspects structure with
+  bounded tools instead of reading files individually; ACP models are used through the host's
+  `runOneShotPrompt` one-shot seam instead.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (runtime); `@earendil-works/pi-ai` (types + test
   fixtures + **pure catalog helpers value-imported from the package root** — today exactly
   `getSupportedThinkingLevels` + `clampThinkingLevel`, data-only projections over `Model`; *dispatch*

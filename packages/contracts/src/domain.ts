@@ -4197,13 +4197,166 @@ export interface DebugSessionSnapshot {
 	stoppedAt?: number;
 }
 
+export interface DebugEnvironmentInfo {
+	kind: "host" | "sandbox";
+	sandboxMode?: "off" | "project" | "stack" | "workspace";
+	container?: string;
+	runSupported: boolean;
+	debugSupported: boolean;
+	note?: string;
+}
+
 export interface DebugEvent {
 	workspaceId: string;
 	sessionId: string;
-	kind: "snapshot" | "output" | "breakpoints" | "terminated";
+	kind: "snapshot" | "output" | "breakpoints" | "terminated" | "configs";
 	snapshot?: DebugSessionSnapshot;
 	output?: DebugOutputEntry;
 	breakpoints?: DebugBreakpoint[];
+	configs?: DebugConfiguration[];
+	configPath?: string;
+}
+
+export type FileExecutableMatch = "extension" | "regex";
+
+export type FileExecutablePlacement = "default" | "sandbox" | "host";
+
+export interface FileExecutableRule {
+	/** Stable id in `.thinkrail/executables.json`. */
+	id: string;
+	name: string;
+	description?: string;
+	/** Matches every file with this extension (with or without the leading dot, case-insensitive). */
+	extension?: string;
+	/** Alternative to `extension`: JavaScript regex tested against the workspace-relative POSIX path. */
+	regex?: string;
+	/** Command template. Supports {{file}}, {{dir}}, {{name}}, {{stem}}, {{ext}} and {{absFile}}. */
+	command: string;
+	/** Extra arguments appended after the rendered command, split safely by the host. */
+	args?: string[];
+	/** Working directory template; defaults to the workspace root. Supports the same tokens. */
+	cwd?: string;
+	/** Environment variables for the child process. */
+	env?: Record<string, string>;
+	/** Where the rule runs when the sandbox is active. `default` follows the sandbox policy. */
+	placement?: FileExecutablePlacement;
+	enabled: boolean;
+	source?: "builtin" | "user" | "ai" | "prompt";
+	createdAt?: number;
+	updatedAt?: number;
+}
+
+export interface FileExecutableInput {
+	id?: string;
+	name: string;
+	description?: string;
+	extension?: string;
+	regex?: string;
+	command: string;
+	args?: string[];
+	cwd?: string;
+	env?: Record<string, string>;
+	placement?: FileExecutablePlacement;
+	enabled?: boolean;
+	source?: FileExecutableRule["source"];
+}
+
+export interface FileExecutableMatchResult {
+	ruleId: string;
+	ruleName: string;
+	file: string;
+	matchedBy: FileExecutableMatch;
+	commandPreview: string;
+	placement: FileExecutablePlacement;
+	effectivePlacement: "host" | "sandbox";
+}
+
+export interface FileExecutableDetection {
+	extension: string;
+	matches: number;
+	executable: boolean;
+	suggestedCommand?: string;
+	suggestedRuleId?: string;
+	/** A built-in rule already covers this extension. */
+	coveredBy?: string;
+}
+
+export interface FileExecutableEnvironment {
+	workspaceId: string;
+	sandboxActive: boolean;
+	sandboxReady: boolean;
+	sandboxMode?: "off" | "project" | "stack" | "workspace";
+	container?: string;
+	defaultPlacement: "host" | "sandbox";
+	note?: string;
+}
+
+export type FileExecutableRunStatus = "starting" | "running" | "exited" | "error" | "stopped";
+
+export interface FileExecutableRun {
+	id: string;
+	workspaceId: string;
+	ruleId: string;
+	ruleName: string;
+	file: string;
+	command: string;
+	cwd: string;
+	placement: "host" | "sandbox";
+	status: FileExecutableRunStatus;
+	startedAt: number;
+	finishedAt?: number;
+	exitCode?: number;
+	error?: string;
+}
+
+export interface FileExecutableOutputEntry {
+	id: string;
+	runId: string;
+	stream: "stdout" | "stderr" | "system";
+	text: string;
+	at: number;
+}
+
+export interface FileExecutionContext {
+	workspaceId: string;
+	environment: FileExecutableEnvironment;
+	rules: FileExecutableRule[];
+	builtinRules: FileExecutableRule[];
+	runs: FileExecutableRun[];
+	outputByRun: Record<string, FileExecutableOutputEntry[]>;
+	analysisJobs: FileExecutablePromptJob[];
+}
+
+export type FileExecutableEvent =
+	| { workspaceId: string; kind: "run"; run: FileExecutableRun }
+	| { workspaceId: string; kind: "output"; runId: string; output: FileExecutableOutputEntry }
+	| { workspaceId: string; kind: "rules" }
+	| { workspaceId: string; kind: "job"; job: FileExecutablePromptJob };
+
+export interface FileExecutableUpdateResult {
+	rule: FileExecutableRule;
+	rules: FileExecutableRule[];
+}
+
+export interface FileExecutableDetectionResult {
+	scannedFiles: number;
+	truncated: boolean;
+	detections: FileExecutableDetection[];
+	environment: FileExecutableEnvironment;
+}
+
+export interface FileExecutablePromptJob {
+	id: string;
+	workspaceId: string;
+	prompt: string;
+	status: "queued" | "running" | "completed" | "failed" | "cancelled";
+	createdAt: number;
+	updatedAt: number;
+	createdRules: number;
+	updatedRules: number;
+	summary?: string;
+	steps?: string[];
+	error?: string;
 }
 
 export interface IdeSymbolItem {

@@ -32,6 +32,11 @@ export {
 	trashWorkspaceDelegation,
 } from "./delegation";
 export {
+	createListWorkspaceFilesTool,
+	type ExecutableAnalysisRequest,
+	runExecutableAnalysisWithAgent,
+} from "./executableAnalysis";
+export {
 	type BundledExtensionFactory,
 	type BundledExtensions,
 	bumpPackageSwitchGeneration,

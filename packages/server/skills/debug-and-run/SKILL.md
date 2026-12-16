@@ -14,11 +14,22 @@ use these tools instead of `bash`: the session is visible in their panel, and th
 
 - `debug_state` first when you need to know the detected runtimes, the workspace configurations from
   `.thinkrail/debug.json` (or `.vscode/launch.json`), the active sessions, breakpoints and recent console
-  output.
+  output. It also reports `environment` (`kind: "host" | "sandbox"`, `sandboxMode`, `container`,
+  `runSupported`, `debugSupported`, `note`): run targets execute through `docker exec` inside an active
+  sandbox, debug uses DAP/V8 Inspector inside the container (PHP DBGp needs `adapterCommand`), and host
+  runs detect binaries from the host PATH.
 - `debug_run` runs the project without a debugger; `debug_start` starts a debug session. Both default to
   Zero-Config Auto, which picks a target from the workspace (Go, Node/Vite, Python, .NET, PHP, Rust,
-  Java/Gradle and compound stacks). Pass `configId`, or `configIds` for several targets at once, and
-  `currentFile` to help Auto choose.
+  Java/Gradle and compound stacks). Pass `configId`, `configIds` for several targets at once, or
+  `all: true` to launch every runnable target together (saved non-compound configurations when present,
+  otherwise the auto-detected primary targets), and `currentFile` to help Auto choose. Backed by
+  `.thinkrail/debug.json`, the same file the top-bar picker and Debug panel use; a sandboxed workspace
+  runs targets through `docker exec` and starts its environment on demand before debug launches.
+- `debug_config_create`, `debug_config_update` and `debug_config_delete` manage the saved configurations
+  in `.thinkrail/debug.json` (the UI's Run & Debug config dialog shows the same entries immediately).
+  Fields mirror VS Code launch.json: `name`, `type`, `request`, `program`/`command`, `args`, `cwd`, `env`,
+  `port`/`host`, `stopOnEntry`, `adapterCommand`/`adapterArgs`, `compounds`. Auto-detected entries
+  (`detected: true`) are read-only: copy one into a saved configuration before editing or deleting it.
 - `debug_restart`, `debug_pause`, `debug_continue` and `debug_stop` (`stopAll: true`) control a live
   session. Never kill the debug process with `bash`.
 

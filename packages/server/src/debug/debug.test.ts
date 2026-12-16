@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DebugEvent } from "@thinkrail/contracts";
+import type { DebugConfiguration, DebugEvent } from "@thinkrail/contracts";
 import { DapDebugDriver } from "./dapClient";
 import {
 	AUTO_CONFIG_ID,
 	closeAllDebugSessions,
+	createDebugConfig,
 	DapMessageParser,
 	DbgpMessageParser,
 	DEBUG_CONFIG_REL_PATH,
+	deleteDebugConfig,
 	detectWorkspaceDebugConfigs,
 	encodeDapMessage,
 	listDebugState,
@@ -23,9 +25,12 @@ import {
 	runWorkspaceTargets,
 	saveDebugConfigs,
 	setDebugBreakpoints,
+	setDebugEnvironmentResolver,
+	setDebugPrepareResolver,
 	setDebugPublisher,
 	setRunSpawnResolver,
 	stopDebugSession,
+	updateDebugConfig,
 } from "./index";
 
 let dataDir = "";
@@ -48,6 +53,8 @@ beforeEach(() => {
 afterEach(async () => {
 	setDebugPublisher(null);
 	setRunSpawnResolver(null);
+	setDebugEnvironmentResolver(null);
+	setDebugPrepareResolver(null);
 	await closeAllDebugSessions();
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
@@ -418,6 +425,149 @@ describe("debug configurations and breakpoints", () => {
 		expect(saved.configPath).toBe(DEBUG_CONFIG_REL_PATH);
 		expect(readFileSync(join(worktree, DEBUG_CONFIG_REL_PATH), "utf8")).toContain("Dev API");
 		expect(listDebugState("w1").configs[0]?.id).toBe("dev-api");
+	});
+
+	test("creates, updates and deletes saved configurations without persisting detected entries", () => {
+		writeFileSync(join(worktree, "main.py"), "print('hi')\n");
+		const detected = detectWorkspaceDebugConfigs(worktree).find((c) =>
+			c.id.startsWith("auto-python"),
+		);
+		expect(detected).toBeDefined();
+
+		const created = createDebugConfig("w1", {
+			name: "Dev API",
+			type: "bun",
+			request: "launch",
+			program: "src/index.ts",
+			env: { PORT: "3000" },
+		});
+		expect(created.config.id).toBe("dev-api");
+		expect(created.configs.some((c) => c.id === "dev-api")).toBe(true);
+		const disk = JSON.parse(readFileSync(join(worktree, DEBUG_CONFIG_REL_PATH), "utf8")) as {
+			configurations: DebugConfiguration[];
+		};
+		expect(disk.configurations.map((c) => c.id)).toEqual(["dev-api"]);
+		expect(disk.configurations.every((c) => c.detected !== true)).toBe(true);
+
+		const updated = updateDebugConfig("w1", "dev-api", { name: "API server", args: ["--watch"] });
+		expect(updated.config.name).toBe("API server");
+		expect(updated.config.args).toEqual(["--watch"]);
+		expect(updated.config.env).toEqual({ PORT: "3000" });
+
+		expect(() => createDebugConfig("w1", { name: "API server", type: "node" })).toThrow(
+			/already exists/,
+		);
+		expect(() => updateDebugConfig("w1", detected?.id ?? "auto-python", { name: "Nope" })).toThrow(
+			/auto-detected/,
+		);
+		expect(() => deleteDebugConfig("w1", detected?.id ?? "auto-python")).toThrow(/auto-detected/);
+
+		const removed = deleteDebugConfig("w1", "dev-api");
+		expect(removed.deleted.id).toBe("dev-api");
+		expect(removed.configs.some((c) => c.id === "dev-api")).toBe(false);
+		expect(removed.configs.some((c) => c.detected === true)).toBe(true);
+		expect(listDebugState("w1").configs.some((c) => c.id === "dev-api")).toBe(false);
+	});
+
+	test("reports host or sandbox environment from the resolver", () => {
+		expect(listDebugState("w1").environment).toMatchObject({ kind: "host", debugSupported: true });
+		setDebugEnvironmentResolver(() => ({
+			kind: "sandbox",
+			sandboxMode: "project",
+			container: "tr-sandbox-env1",
+			runSupported: true,
+			debugSupported: true,
+		}));
+		try {
+			expect(listDebugState("w1").environment).toMatchObject({
+				kind: "sandbox",
+				container: "tr-sandbox-env1",
+				debugSupported: true,
+			});
+		} finally {
+			setDebugEnvironmentResolver(null);
+		}
+	});
+
+	test("config CRUD emits configs events so the panel updates live", () => {
+		const events: DebugEvent[] = [];
+		setDebugPublisher((event) => events.push(event));
+		const created = createDebugConfig("w1", {
+			name: "Live API",
+			type: "shell",
+			request: "launch",
+			command: "echo live",
+		});
+		updateDebugConfig("w1", created.config.id, { command: "echo updated" });
+		deleteDebugConfig("w1", created.config.id);
+		const configEvents = events.filter((event) => event.kind === "configs");
+		expect(configEvents).toHaveLength(3);
+		expect(configEvents[0]?.configs?.some((c) => c.id === "live-api")).toBe(true);
+		expect(configEvents[1]?.configs?.find((c) => c.id === "live-api")?.command).toBe(
+			"echo updated",
+		);
+		expect(configEvents[2]?.configs?.some((c) => c.id === "live-api")).toBe(false);
+		expect(configEvents[2]?.configPath).toBe(DEBUG_CONFIG_REL_PATH);
+	});
+
+	test("awaits the host prepare resolver before launching a session", async () => {
+		const calls: string[] = [];
+		setDebugPrepareResolver(async (workspaceId, mode) => {
+			calls.push(`${workspaceId}:${mode}`);
+			await Promise.resolve();
+		});
+		saveDebugConfigs("w1", [
+			{ id: "prep", name: "Prep", type: "shell", request: "launch", command: "echo prep" },
+		]);
+		await runWorkspaceTargets("w1", { configId: "prep" });
+		expect(calls).toEqual(["w1:run"]);
+		await stopDebugSession("w1", undefined, true);
+	});
+
+	test("all=true launches every saved non-compound configuration at once", async () => {
+		saveDebugConfigs("w1", [
+			{ id: "a", name: "A", type: "shell", request: "launch", command: "echo a" },
+			{ id: "b", name: "B", type: "shell", request: "launch", command: "echo b" },
+			{
+				id: "ab",
+				name: "All",
+				type: "shell",
+				request: "launch",
+				compounds: ["a", "b"],
+			},
+		]);
+		const result = await runWorkspaceTargets("w1", { all: true });
+		expect(result.sessions.map((s) => s.configId).sort()).toEqual(["a", "b"]);
+		await stopDebugSession("w1", undefined, true);
+	});
+
+	test("all=true falls back to the auto-detected primary targets", async () => {
+		writeFileSync(join(worktree, "go.mod"), "module example.com/allauto\n");
+		writeFileSync(join(worktree, "main.go"), "package main\nfunc main() {}\n");
+		mkdirSync(join(worktree, "frontend"), { recursive: true });
+		writeFileSync(
+			join(worktree, "frontend", "package.json"),
+			JSON.stringify({
+				scripts: { dev: "vite" },
+				dependencies: { react: "19.0.0" },
+				devDependencies: { vite: "6.0.0" },
+			}),
+		);
+		const result = await runWorkspaceTargets("w1", { all: true });
+		expect(result.sessions).toHaveLength(2);
+		expect(result.sessions.some((s) => s.adapterType === "go")).toBe(true);
+		expect(result.sessions.some((s) => s.configName.includes("frontend"))).toBe(true);
+		await stopDebugSession("w1", undefined, true);
+	});
+
+	test("configIds launches only the requested configurations", async () => {
+		saveDebugConfigs("w1", [
+			{ id: "x", name: "X", type: "shell", request: "launch", command: "echo x" },
+			{ id: "y", name: "Y", type: "shell", request: "launch", command: "echo y" },
+		]);
+		const result = await runWorkspaceTargets("w1", { configIds: ["x"] });
+		expect(result.sessions.map((s) => s.configId)).toEqual(["x"]);
+		await stopDebugSession("w1", undefined, true);
 	});
 
 	test("deduplicates and stores workspace breakpoints", async () => {
