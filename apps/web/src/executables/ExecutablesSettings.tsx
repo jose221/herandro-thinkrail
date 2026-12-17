@@ -2,6 +2,7 @@ import {
 	RiAddLine,
 	RiDeleteBinLine,
 	RiEditLine,
+	RiLoader4Line,
 	RiRefreshLine,
 	RiRobot2Line,
 	RiStopLine,
@@ -25,7 +26,7 @@ import {
 import { Input } from "@thinkrail/ui/input";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { cn } from "@thinkrail/ui/utils";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SelectedAcpModel } from "@/acp";
 import { parseModelRef } from "@/chat/ModelEffortLabel";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -38,15 +39,19 @@ import {
 import { SettingsNotice, SettingsPage, SettingsRow } from "@/settingsKit";
 import { selectActiveWorkspace, selectPickerModels, toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { formatElapsed } from "../chat/SessionStatsBar";
+import { fileName } from "../lib";
 import {
 	analyzeExecutablesPrompt,
 	cancelExecutableAnalysis,
 	createExecutableRule,
 	deleteExecutableRule,
+	openExecutableRunTerminal,
 	stopExecutableRun,
 	updateExecutableRule,
 } from "./actions";
-import { useExecutablesSubscription } from "./ExecutablesBar";
+import { PlacementIcon, RunStatusIcon, useExecutablesSubscription } from "./ExecutablesBar";
+import { isRunActive, RUN_STATUS_KEYS, runDurationMs, useRunClock } from "./runStatus";
 import { supportsFileExecutables, useExecutablesStore, workspaceExecutablesState } from "./store";
 
 const TOKENS_HINT = "{{file}} {{dir}} {{name}} {{stem}} {{ext}} {{absFile}} {{python}}";
@@ -522,6 +527,12 @@ function AnalysisSection({ workspaceId }: { workspaceId: string }) {
 	);
 }
 
+function outputStreamClass(stream: "stdout" | "stderr" | "system"): string {
+	if (stream === "stderr") return "text-feedback-error";
+	if (stream === "system") return "text-text-subtle";
+	return "text-text-default";
+}
+
 function RunsSection({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
 	const state = useExecutablesStore((store) => workspaceExecutablesState(store, workspaceId));
@@ -530,46 +541,58 @@ function RunsSection({ workspaceId }: { workspaceId: string }) {
 		state.runs[state.runs.length - 1] ??
 		null;
 	const output = selected ? (state.outputByRun[selected.id] ?? []) : [];
+	const outputText = useMemo(() => output.map((entry) => entry.text).join(""), [output]);
+	const active = isRunActive(selected);
+	const now = useRunClock(active);
+	const outputRef = useRef<HTMLPreElement>(null);
+	useEffect(() => {
+		const element = outputRef.current;
+		if (element) element.scrollTop = element.scrollHeight;
+	}, [selected?.id, outputText]);
 	if (state.runs.length === 0) {
-		return <p className="tr-text-metadata text-text-muted">{t("executables.runs.empty")}</p>;
+		return (
+			<div className="flex items-center gap-8 rounded-md border border-dashed border-border-default bg-control-bg px-12 py-16 text-text-muted">
+				<RiTerminalBoxLine className="size-14 shrink-0 text-text-subtle" aria-hidden />
+				<span className="tr-text-metadata">{t("executables.runs.empty")}</span>
+			</div>
+		);
 	}
 	return (
-		<div className="grid min-w-0 grid-cols-1 gap-12 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
-			<ul className="flex min-w-0 flex-col gap-6">
+		<div className="grid min-w-0 grid-cols-1 gap-12 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
+			<ul className="flex min-w-0 flex-col gap-8">
 				{state.runs.map((run) => {
-					const active = run.id === selected?.id;
+					const selectedRun = run.id === selected?.id;
+					const running = isRunActive(run);
 					return (
 						<li key={run.id}>
 							<button
 								type="button"
+								data-testid={`executable-run-item-${run.id}`}
+								data-active={selectedRun || undefined}
 								className={cn(
-									"flex w-full min-w-0 flex-col gap-2 rounded-sm border px-8 py-6 text-left",
-									active
+									"flex w-full min-w-0 flex-col gap-6 rounded-md border px-12 py-8 text-left transition-colors",
+									selectedRun
 										? "border-primary bg-primary-subtle"
 										: "border-border-default bg-control-bg hover:bg-control-bg-hovered",
 								)}
 								onClick={() => useExecutablesStore.getState().selectRun(workspaceId, run.id)}
 							>
-								<span className="flex items-center gap-6">
+								<span className="flex min-w-0 items-center gap-8">
+									<RunStatusIcon status={run.status} className="size-14" />
 									<span className="min-w-0 flex-1 truncate tr-text-ui text-text-default">
-										{run.file.split("/").at(-1) ?? run.file}
+										{fileName(run.file)}
 									</span>
-									<span
-										className={cn(
-											"size-6 shrink-0 rounded-full",
-											run.status === "running" || run.status === "starting"
-												? "bg-feedback-info"
-												: run.status === "exited"
-													? "bg-feedback-success"
-													: "bg-feedback-error",
-										)}
-									/>
 								</span>
-								<span className="truncate tr-text-metadata text-text-muted">
-									{run.ruleName} ·{" "}
-									{run.placement === "sandbox"
-										? t("executables.runs.placement.sandbox")
-										: t("executables.runs.placement.host")}
+								<span className="flex min-w-0 items-center gap-8 tr-text-metadata text-text-muted">
+									<PlacementIcon placement={run.placement} className="size-12" />
+									<span className="min-w-0 flex-1 truncate">{run.ruleName}</span>
+									<span className="shrink-0 tabular-nums text-text-subtle">
+										{running
+											? formatElapsed(t, runDurationMs(run, now))
+											: run.exitCode !== undefined
+												? t("executables.runs.exitCode", { code: run.exitCode })
+												: t(RUN_STATUS_KEYS[run.status])}
+									</span>
 								</span>
 							</button>
 						</li>
@@ -578,29 +601,108 @@ function RunsSection({ workspaceId }: { workspaceId: string }) {
 			</ul>
 			{selected ? (
 				<div className="flex min-w-0 flex-col gap-8">
-					<div className="flex min-w-0 flex-wrap items-center gap-8">
-						<span className="min-w-0 flex-1 truncate tr-code-text-small text-text-default">
-							{selected.command}
-						</span>
-						{selected.status === "running" || selected.status === "starting" ? (
-							<Button
-								variant="outline"
-								size="s"
-								iconLeft={RiStopLine}
-								onClick={() => void stopExecutableRun(workspaceId, selected.id)}
-							>
-								{t("executables.runs.stop")}
-							</Button>
-						) : null}
-						{selected.exitCode !== undefined ? (
-							<span className="tr-text-metadata text-text-muted">
-								{t("executables.runs.exitCode", { code: selected.exitCode })}
+					<div className="flex min-w-0 flex-col gap-8 rounded-md border border-border-default bg-container-elevated-bg p-12">
+						<div className="flex min-w-0 flex-wrap items-center gap-8">
+							<RunStatusIcon status={selected.status} className="size-14" />
+							<span className="min-w-0 truncate tr-text-ui text-text-default">
+								{fileName(selected.file)}
 							</span>
-						) : null}
+							<span className="flex shrink-0 items-center gap-4 rounded-sm border border-border-default bg-control-bg px-6 py-2 tr-text-metadata text-text-muted">
+								<PlacementIcon placement={selected.placement} className="size-12" />
+								{selected.placement === "sandbox"
+									? t("executables.runs.placement.sandbox")
+									: t("executables.runs.placement.host")}
+							</span>
+							<span
+								data-testid="executable-run-status"
+								className={cn(
+									"rounded-sm px-6 py-2 tr-text-metadata",
+									selected.status === "running" || selected.status === "starting"
+										? "bg-feedback-info-subtle text-feedback-info"
+										: selected.status === "exited"
+											? "bg-feedback-success-subtle text-feedback-success"
+											: selected.status === "error"
+												? "bg-feedback-error-subtle text-feedback-error"
+												: "bg-control-bg-hovered text-text-muted",
+								)}
+							>
+								{t(RUN_STATUS_KEYS[selected.status])}
+							</span>
+							<span className="ml-auto flex shrink-0 items-center gap-6">
+								<span className="tabular-nums tr-text-metadata text-text-muted">
+									{formatElapsed(t, runDurationMs(selected, now))}
+								</span>
+								{selected.exitCode !== undefined ? (
+									<span className="tr-text-metadata text-text-muted">
+										{t("executables.runs.exitCode", { code: selected.exitCode })}
+									</span>
+								) : null}
+								<Button
+									variant="outline"
+									size="s"
+									iconLeft={RiTerminalBoxLine}
+									data-testid="executable-run-open-terminal"
+									onClick={() => openExecutableRunTerminal(workspaceId, selected)}
+								>
+									{t("executables.runs.openTerminal")}
+								</Button>
+								{active ? (
+									<Button
+										variant="outline"
+										size="s"
+										iconLeft={RiStopLine}
+										data-testid="executable-run-stop"
+										onClick={() => void stopExecutableRun(workspaceId, selected.id)}
+									>
+										{t("executables.runs.stop")}
+									</Button>
+								) : null}
+							</span>
+						</div>
+						<div className="flex min-w-0 items-center gap-8 rounded-sm border border-border-default bg-control-bg px-8 py-6">
+							<RiTerminalBoxLine className="size-12 shrink-0 text-text-subtle" aria-hidden />
+							<code
+								className="min-w-0 flex-1 truncate tr-code-text-small text-text-default"
+								title={selected.command}
+							>
+								{selected.command}
+							</code>
+						</div>
+						<span className="truncate tr-text-metadata text-text-subtle" title={selected.ruleName}>
+							{selected.ruleName} · {selected.file}
+						</span>
 					</div>
-					<pre className="max-h-80 min-h-24 overflow-auto rounded-md border border-border-default bg-control-bg p-8 tr-code-text-small whitespace-pre-wrap text-text-default">
-						{output.map((entry) => entry.text).join("")}
-					</pre>
+					<div className="flex min-w-0 flex-col overflow-hidden rounded-md border border-border-default bg-container-terminal-bg">
+						<div className="flex shrink-0 items-center gap-8 border-b border-border-default bg-container-elevated-bg px-12 py-6">
+							<span className="tr-text-eyebrow text-text-subtle">
+								{t("executables.runs.output")}
+							</span>
+							{active ? (
+								<span className="ml-auto flex items-center gap-6 tr-text-metadata text-feedback-info">
+									<RiLoader4Line
+										className="size-12 shrink-0 animate-spin motion-reduce:animate-none"
+										aria-hidden
+									/>
+									{t(RUN_STATUS_KEYS[selected.status])}
+								</span>
+							) : null}
+						</div>
+						<pre
+							ref={outputRef}
+							data-testid="executable-run-output"
+							className="max-h-96 min-h-40 overflow-auto p-12 tr-code-text-small whitespace-pre-wrap break-words text-text-default"
+						>
+							{output.length === 0 ? (
+								<span className="text-text-muted">{t("executables.runs.waitingOutput")}</span>
+							) : (
+								output.map((entry, index) => (
+									<span key={`${entry.id}-${index}`} className={outputStreamClass(entry.stream)}>
+										{entry.text}
+									</span>
+								))
+							)}
+						</pre>
+					</div>
 				</div>
 			) : null}
 		</div>

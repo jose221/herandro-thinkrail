@@ -1,5 +1,18 @@
-import { RiPlayLine, RiStopLine, RiTerminalBoxLine } from "@remixicon/react";
-import { FILE_EXECUTABLES_PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
+import {
+	RiCheckLine,
+	RiComputerLine,
+	RiErrorWarningLine,
+	RiLoader4Line,
+	RiRobot2Line,
+	RiShieldCheckLine,
+	RiStopLine,
+	RiTerminalBoxLine,
+} from "@remixicon/react";
+import {
+	FILE_EXECUTABLES_PROTOCOL_VERSION,
+	type FileExecutableEvent,
+	WS_CHANNELS,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import {
@@ -10,11 +23,15 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
+import { cn } from "@thinkrail/ui/utils";
 import { useEffect } from "react";
+import { fileName } from "@/lib";
 import { SettingsSection, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
-import { loadExecutables, stopExecutableRun } from "./actions";
+import { loadExecutables, openExecutableRunTerminal, stopExecutableRun } from "./actions";
 import { supportsFileExecutables, useExecutablesStore, workspaceExecutablesState } from "./store";
+
+const subscriptions = new Map<string, { count: number; unsubscribe: () => void }>();
 
 export function useExecutablesSubscription(workspaceId: string | null): void {
 	const supported = useAppStore(
@@ -22,17 +39,74 @@ export function useExecutablesSubscription(workspaceId: string | null): void {
 	);
 	useEffect(() => {
 		if (!supported || !workspaceId) return;
-		void loadExecutables(workspaceId);
-		const unsubscribe = getTransport().subscribe(WS_CHANNELS.fileExecutablesEvent, (raw) => {
-			const event = raw as import("@thinkrail/contracts").FileExecutableEvent | null;
-			if (!event || typeof event.workspaceId !== "string") return;
-			useExecutablesStore.getState().applyEvent(event);
-			if (event.kind === "job" && event.job.status === "completed") {
-				void loadExecutables(event.workspaceId);
+		let entry = subscriptions.get(workspaceId);
+		if (!entry) {
+			void loadExecutables(workspaceId);
+			const unsubscribe = getTransport().subscribe(WS_CHANNELS.fileExecutablesEvent, (raw) => {
+				const event = raw as FileExecutableEvent | null;
+				if (!event || typeof event.workspaceId !== "string") return;
+				useExecutablesStore.getState().applyEvent(event);
+				if (event.kind === "job" && event.job.status === "completed") {
+					void loadExecutables(event.workspaceId);
+				}
+			});
+			entry = { count: 0, unsubscribe };
+			subscriptions.set(workspaceId, entry);
+		}
+		entry.count += 1;
+		return () => {
+			const current = subscriptions.get(workspaceId);
+			if (!current) return;
+			current.count -= 1;
+			if (current.count <= 0) {
+				current.unsubscribe();
+				subscriptions.delete(workspaceId);
 			}
-		});
-		return unsubscribe;
+		};
 	}, [supported, workspaceId]);
+}
+
+export function RunStatusIcon({
+	status,
+	className,
+}: {
+	status: import("@thinkrail/contracts").FileExecutableRunStatus;
+	className?: string;
+}) {
+	if (status === "starting" || status === "running") {
+		return (
+			<RiLoader4Line
+				className={cn(
+					"shrink-0 animate-spin text-feedback-info motion-reduce:animate-none",
+					className,
+				)}
+				aria-hidden
+			/>
+		);
+	}
+	if (status === "exited") {
+		return <RiCheckLine className={cn("shrink-0 text-feedback-success", className)} aria-hidden />;
+	}
+	if (status === "stopped") {
+		return <RiStopLine className={cn("shrink-0 text-text-muted", className)} aria-hidden />;
+	}
+	return (
+		<RiErrorWarningLine className={cn("shrink-0 text-feedback-error", className)} aria-hidden />
+	);
+}
+
+export function PlacementIcon({
+	placement,
+	className,
+}: {
+	placement: "host" | "sandbox";
+	className?: string;
+}) {
+	return placement === "sandbox" ? (
+		<RiShieldCheckLine className={cn("shrink-0", className)} aria-hidden />
+	) : (
+		<RiComputerLine className={cn("shrink-0", className)} aria-hidden />
+	);
 }
 
 export function ExecutablesBar({ workspaceId }: { workspaceId: string }) {
@@ -60,9 +134,12 @@ export function ExecutablesBar({ workspaceId }: { workspaceId: string }) {
 						aria-label={t("executables.runs.title")}
 						className="flex h-24 items-center gap-6 rounded-sm px-6 tr-text-metadata text-text-default hover:bg-control-bg-hovered focus-visible:focus-ring"
 					>
-						<RiPlayLine className="size-12 shrink-0 text-feedback-info" aria-hidden />
 						{live.length > 0 ? (
 							<>
+								<RiLoader4Line
+									className="size-12 shrink-0 animate-spin text-feedback-info motion-reduce:animate-none"
+									aria-hidden
+								/>
 								<span className="max-w-[12rem] truncate">
 									{t("executables.bar.running", { count: live.length })}
 								</span>
@@ -71,7 +148,10 @@ export function ExecutablesBar({ workspaceId }: { workspaceId: string }) {
 								</span>
 							</>
 						) : (
-							<span className="max-w-[12rem] truncate">{t("executables.ai.status.running")}</span>
+							<>
+								<RiRobot2Line className="size-12 shrink-0 text-feedback-info" aria-hidden />
+								<span className="max-w-[12rem] truncate">{t("executables.ai.status.running")}</span>
+							</>
 						)}
 					</button>
 				</DropdownMenuTrigger>
@@ -82,12 +162,13 @@ export function ExecutablesBar({ workspaceId }: { workspaceId: string }) {
 							key={run.id}
 							onSelect={() => {
 								useExecutablesStore.getState().selectRun(workspaceId, run.id);
-								openExecutablesSettings();
+								openExecutableRunTerminal(workspaceId, run);
 							}}
 						>
-							<RiTerminalBoxLine />
-							<span className="min-w-0 flex-1 truncate">{run.file}</span>
-							<span className="tr-text-metadata text-text-subtle">
+							<RunStatusIcon status={run.status} className="size-12" />
+							<span className="min-w-0 flex-1 truncate">{fileName(run.file)}</span>
+							<span className="flex shrink-0 items-center gap-4 tr-text-metadata text-text-subtle">
+								<PlacementIcon placement={run.placement} className="size-12" />
 								{run.placement === "sandbox"
 									? t("executables.runs.placement.sandbox")
 									: t("executables.runs.placement.host")}

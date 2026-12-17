@@ -2,10 +2,13 @@ import type {
 	AcpModelSelection,
 	FileExecutableInput,
 	FileExecutableRule,
+	FileExecutableRun,
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
+import { fileName } from "@/lib";
 import { toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { executableRunTabKey } from "./runTerminal";
 import { supportsFileExecutables, useExecutablesStore } from "./store";
 
 export async function loadExecutables(workspaceId: string): Promise<void> {
@@ -84,10 +87,32 @@ export async function runExecutableFile(
 			...(placement ? { placement } : {}),
 		});
 		useExecutablesStore.getState().selectRun(workspaceId, res.run.id);
+		openExecutableRunTerminal(workspaceId, res.run);
 		toast.success(t("executables.ruleStarted", { name: res.run.ruleName, file }));
 	} catch (error) {
 		toast.error(errorText(error), t("executables.actionFailed"));
 	}
+}
+
+export function openExecutableRunTerminal(workspaceId: string, run: FileExecutableRun): void {
+	const tabKey = executableRunTabKey(run.id);
+	const state = useAppStore.getState();
+	const existing = state.terminalsByWorkspace[workspaceId]?.find((tab) => tab.tabKey === tabKey);
+	if (existing) {
+		state.setActiveTerminalTab(workspaceId, tabKey);
+		return;
+	}
+	state.addTerminal(
+		workspaceId,
+		undefined,
+		undefined,
+		undefined,
+		true,
+		tabKey,
+		false,
+		run.placement === "host" ? "host" : undefined,
+		fileName(run.file),
+	);
 }
 
 export async function stopExecutableRun(

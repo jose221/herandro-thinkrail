@@ -10,17 +10,25 @@ depends-on: [module-contracts, submodule-web-store, submodule-web-panels]
 ## Responsibility
 
 The browser surface for workspace per-file executables: event-driven store of rules, runs and output;
-the Settings → Executables page (extension scan, saved/built-in rules CRUD, AI prompt-to-rules jobs, run
-log); the file-tree context menu entries for files matched by executable rules; and the topbar widget
-that makes background runs visible and opens their output.
+the Settings → Executables page (extension scan, saved/built-in rules CRUD, AI prompt-to-rules jobs,
+polished run log with live status/elapsed/exit badges and terminal-styled output); the file-tree context
+menu entries for files matched by executable rules; the topbar widget that makes background runs visible
+and opens their terminal; and a dedicated run terminal tab (`exec-run:<runId>`) opened in the workbench
+terminal pane for every run, live-streaming the run output in xterm with placement, status, elapsed and
+stop controls.
 
 ## Boundary
 
-- **Owns:** `useExecutablesStore`, `ExecutablesSettings`, `ExecutablesBar`, `FileExecutablesMenuItems`
-  and the `useExecutablesSubscription` hook. It mirrors host state through `file.executables.*` WS
-  methods and the `file.executables.event` channel only.
-- **Public surface (barrel):** `ExecutablesBar`, `ExecutablesSettings`, `useExecutablesSubscription`,
-  `useExecutablesStore`, `supportsFileExecutables`.
+- **Owns:** `useExecutablesStore`, `ExecutablesSettings`, `ExecutablesBar`, `FileExecutablesMenuItems`,
+  `ExecutableRunTerminal`, the ref-counted `useExecutablesSubscription` hook, and the `exec-run:` tab-key
+  helpers (`runTerminal.ts`). It mirrors host state through `file.executables.*` WS methods and the
+  `file.executables.event` channel only; run terminals are local view tabs placed through `addTerminal`
+  and never attach a host PTY.
+- **Public surface (barrel):** `ExecutablesBar`, `ExecutablesSettings`, `FileExecutablesMenuItems`,
+  `PlacementIcon`, `RunStatusIcon`, `useExecutablesSubscription`, `useExecutablesStore`,
+  `openExecutableRunTerminal`, `supportsFileExecutables`, `EXECUTABLE_RUN_TAB_PREFIX`,
+  `executableRunIdFromTabKey`, `executableRunTabKey`.
 - **Allowed deps:** `contracts`, `locales`, `ui`, `@/store`, `@/transport`, `@/components`, `@/chat`
-  (model picker hooks), `@/panels` shared dialogs never imported; it presents its own UI.
+  (`formatElapsed` + model picker hooks), `@/lib`, `@/panels` terminal presentation/theme helpers and
+  model picker control; it presents its own UI.
 - **Forbidden:** importing `server`/`shared`; running processes directly; editing `.thinkrail/debug.json`.

@@ -94,13 +94,24 @@ export const useExecutablesStore = create<ExecutablesStore>((set) => ({
 			} else if (event.kind === "output") {
 				const current = prev.outputByRun[event.runId] ?? [];
 				const last = current[current.length - 1];
+				if (last?.id === event.output.id) {
+					return { byWorkspace: { ...s.byWorkspace, [event.workspaceId]: prev } };
+				}
 				let combined: FileExecutableOutputEntry[];
 				if (
 					last &&
 					last.stream === event.output.stream &&
 					last.text.length + event.output.text.length < 16_000
 				) {
-					combined = [...current.slice(0, -1), { ...last, text: last.text + event.output.text }];
+					combined = [
+						...current.slice(0, -1),
+						{
+							...last,
+							id: event.output.id,
+							text: last.text + event.output.text,
+							at: event.output.at,
+						},
+					];
 				} else {
 					combined = [...current, event.output];
 				}

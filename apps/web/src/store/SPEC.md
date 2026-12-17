@@ -305,8 +305,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   owns terminal existence keyed by `(workspaceId, tabKey)`; a workspace view locally references that key.
   `setWorkspaceTerminals` adopts `terminal.list` / `terminal.tabs`, retaining an omitted local tab only while
   reservation is in flight, removes dead references, and offers unrepresented catalog tabs to local placement
-  reconciliation without changing frame geometry or attention. `addTerminal` mints a durable key and emits one
-  local placement intent; captured group destination preserves contextual creation, while an uncaptured request
+  reconciliation without changing frame geometry or attention. `addTerminal` mints a durable key (or takes
+  a caller key such as an executable run tab), accepts an optional explicit title, and emits one local
+  placement intent; captured group destination preserves contextual creation, while an uncaptured request
   resolves to bottom. Default-terminal reservation is a host-owned workspace-creation handshake and surfaces
   receive the resulting catalog entry. Confirmed close removes domain membership and every local reference;
   rejection preserves placement. There is no workspace-global `activeTerminal`: workspace attention decides

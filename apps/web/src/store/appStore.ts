@@ -1708,6 +1708,7 @@ interface AppState {
 		requestedTabKey?: string,
 		newPaneBelow?: boolean,
 		scope?: TerminalScope,
+		title?: string,
 	) => void;
 	setWorkspaceTerminals: (workspaceId: string, tabs: TerminalTabInfo[]) => void;
 	confirmTerminalReservation: (workspaceId: string, tabKey: string) => void;
@@ -4399,6 +4400,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		requestedTabKey,
 		newPaneBelow = false,
 		scope,
+		title,
 	) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspaceId]) return {};
@@ -4412,7 +4414,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			const tab: TerminalTab = {
 				tabKey,
 				workspaceId,
-				title: nextTerminalTitle(list, scope),
+				title: title?.trim() || nextTerminalTitle(list, scope),
 				...(scope === "host" ? { scope } : {}),
 				reservationPending: true,
 				...(initialCommand ? { initialCommand } : {}),

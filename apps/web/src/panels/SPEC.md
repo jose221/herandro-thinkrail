@@ -94,7 +94,10 @@ described in `shell/SPEC.md`.
 without shrinking its hit target; top/bottom state comes from xterm's public `buffer.active.viewportY/baseY`
 and `onScroll`/`onWriteParsed` API rather than pretending its non-native viewport has DOM scroll metrics.
 Persistent and inline ACP terminals share the semantic font, ANSI palette, selection, and contrast
-presentation in `terminalPresentation.ts`.
+presentation in `terminalPresentation.ts`. `TerminalWorkbenchBody` renders the registered terminal body
+for ordinary tabs and lazily swaps in `executables`' `ExecutableRunTerminal` for `exec-run:<runId>` tabs,
+which stream a file executable run's output without attaching a PTY; those tabs still use the ordinary
+host catalog reservation, placement, and close flow.
 Those edges also authoritatively signal whether vertical scrollback exists, allowing the frame to expose
 xterm's otherwise-invisible controller for local intent and accessibility modes without inventing a second
 scroll model. The same neutral intent-revealed thumb + directional curtains therefore follow the terminal

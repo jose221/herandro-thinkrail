@@ -14,6 +14,7 @@ import {
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { executableRunIdFromTabKey } from "../executables";
 import { terminalName } from "../lib";
 import type { TerminalTab } from "../store";
 import { isConnectedGeneration, toast, useAppStore } from "../store";
@@ -21,6 +22,7 @@ import { errorText, getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 const TerminalInstance = lazy(() => import("./TerminalInstance"));
+const ExecutableRunTerminal = lazy(() => import("../executables/ExecutableRunTerminal"));
 
 export function useTerminalCatalog(workspaceId: string | null): boolean {
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
@@ -79,42 +81,51 @@ export function TerminalWorkbenchBody({
 	onAdd: (scope?: TerminalScope) => void;
 }) {
 	const t = useT();
+	const executableRunId = executableRunIdFromTabKey(tab.tabKey);
 	return (
 		<div data-testid="terminal-panel" className="relative h-full min-h-0 bg-container-terminal-bg">
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<IconButton
-						variant="outline"
-						size="s"
-						icon={Plus}
-						label={t("panels.terminalWorkbench.newTerminal")}
-						wrapTrigger
-						data-testid="terminal-add"
-						className="absolute top-4 right-4 z-10"
-					/>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
-					<DropdownMenuItem
-						data-testid="terminal-add-workspace"
-						onSelect={() => onAdd("workspace")}
-					>
-						<SquareTerminal />
-						{t("panels.terminalWorkbench.workspaceTerminal")}
-					</DropdownMenuItem>
-					<DropdownMenuItem data-testid="terminal-add-host" onSelect={() => onAdd("host")}>
-						<HostShell />
-						{t("panels.terminalWorkbench.hostTerminal")}
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
-			<Suspense fallback={null}>
-				<TerminalInstance
-					tabKey={tab.tabKey}
-					workspaceId={tab.workspaceId}
-					{...(tab.scope ? { scope: tab.scope } : {})}
-					{...(tab.initialCommand ? { initialCommand: tab.initialCommand } : {})}
-				/>
-			</Suspense>
+			{executableRunId ? (
+				<Suspense fallback={null}>
+					<ExecutableRunTerminal workspaceId={tab.workspaceId} runId={executableRunId} />
+				</Suspense>
+			) : (
+				<>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<IconButton
+								variant="outline"
+								size="s"
+								icon={Plus}
+								label={t("panels.terminalWorkbench.newTerminal")}
+								wrapTrigger
+								data-testid="terminal-add"
+								className="absolute top-4 right-4 z-10"
+							/>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							<DropdownMenuItem
+								data-testid="terminal-add-workspace"
+								onSelect={() => onAdd("workspace")}
+							>
+								<SquareTerminal />
+								{t("panels.terminalWorkbench.workspaceTerminal")}
+							</DropdownMenuItem>
+							<DropdownMenuItem data-testid="terminal-add-host" onSelect={() => onAdd("host")}>
+								<HostShell />
+								{t("panels.terminalWorkbench.hostTerminal")}
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+					<Suspense fallback={null}>
+						<TerminalInstance
+							tabKey={tab.tabKey}
+							workspaceId={tab.workspaceId}
+							{...(tab.scope ? { scope: tab.scope } : {})}
+							{...(tab.initialCommand ? { initialCommand: tab.initialCommand } : {})}
+						/>
+					</Suspense>
+				</>
+			)}
 		</div>
 	);
 }
