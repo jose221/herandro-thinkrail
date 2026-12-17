@@ -71,7 +71,7 @@ jobs:
       matrix:
         include:
           - label: macos-arm64
-            os: macos-latest
+            os: macos-15
             artifact_alias: thinkrail-desktop-darwin-arm64.dmg
           - label: linux-x64
             os: ubuntu-24.04
