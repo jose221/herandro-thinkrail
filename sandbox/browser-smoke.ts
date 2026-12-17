@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DockerSandboxEngine } from "../packages/server/src/sandbox/engine";
 import { SandboxManager, type SandboxTarget } from "../packages/server/src/sandbox/manager";
+import { sandboxResourceNames } from "../packages/server/src/sandbox/names";
 import { SandboxStore } from "../packages/server/src/sandbox/store";
 
 const repo = new URL("..", import.meta.url).pathname;
@@ -68,6 +69,7 @@ try {
 	};
 	const environment = await manager.ensureEnvironment(target);
 	if (!environment) throw new Error("expected a sandbox environment");
+	const names = sandboxResourceNames(environment);
 
 	const server = await manager.spawn(
 		environment.id,
@@ -83,11 +85,11 @@ try {
 		await wait(500);
 		const browser = await manager.browser(environment.id, "w1");
 		assert(
-			browser.rewriteUrl("http://localhost:3000").includes("tr-sandbox-browser-env"),
+			browser.rewriteUrl("http://localhost:3000") === `http://${names.container}:3000/`,
 			"local URLs are rewritten to the environment app container",
 		);
 		assert(
-			browser.rewriteUrl("http://p5173.localhost:58000").includes("tr-sandbox-browser-env"),
+			browser.rewriteUrl("http://p5173.localhost:58000") === `http://${names.container}:5173/`,
 			"ingress-style URLs are rewritten too",
 		);
 
