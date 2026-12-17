@@ -22,6 +22,7 @@ import {
 	SandboxManager,
 	type SandboxTarget,
 } from "./manager";
+import { SANDBOX_NAME_MAX_LENGTH, sandboxProjectSlug, sandboxResourceNames } from "./names";
 import { sandboxEnv, sandboxInspectorUrl } from "./run";
 import { SandboxStore } from "./store";
 
@@ -208,7 +209,7 @@ test("project mode creates one container, mounts the worktree root and .git read
 	expect(spec.worktreePath).toBe("/projects/app/workspace-1");
 	expect(spec.resources.cpus).toBe(DEFAULT_SANDBOX_SETTINGS.defaultResources.cpus);
 	expect(spec.networkMode).toBe("allowlist");
-	expect(spec.proxyName).toBe("tr-sandbox-proxy-env-1");
+	expect(spec.proxyName).toBe("tr-sandbox-proxy-env-1-project");
 	expect(spec.allowlist).toContain("registry.npmjs.org");
 });
 
@@ -237,10 +238,10 @@ test("stop and remove reach the engine and update the store", async () => {
 	const environment = await manager.ensureEnvironment(target);
 	if (!environment) throw new Error("expected an environment");
 	await manager.stop(environment.id);
-	expect(engine.stopped).toEqual(["tr-sandbox-env-1"]);
+	expect(engine.stopped).toEqual(["tr-sandbox-env-1-project"]);
 	expect(store.environments()[0]?.state).toBe("stopped");
 	await manager.remove(environment.id);
-	expect(engine.removed).toEqual(["tr-sandbox-env-1"]);
+	expect(engine.removed).toEqual(["tr-sandbox-env-1-project"]);
 	expect(store.environments()).toHaveLength(0);
 });
 
@@ -327,7 +328,7 @@ test("denials returns only proxy DENY lines from a running environment", async (
 		environmentId: environment.id,
 		lines: ["DENY GET tracker.example"],
 	});
-	expect(engine.logCalls).toEqual(["tr-sandbox-proxy-env-1"]);
+	expect(engine.logCalls).toEqual(["tr-sandbox-proxy-env-1-project"]);
 	await manager.stop(environment.id);
 	expect((await manager.denials(environment.id)).lines).toEqual([]);
 });
@@ -369,7 +370,7 @@ test("idle reaping stops an environment after its timeout", async () => {
 	expect(await manager.reap()).toEqual([]);
 	now += 2 * 60_000;
 	expect(await manager.reap()).toEqual([environment.id]);
-	expect(engine.stopped).toEqual([`tr-sandbox-${environment.id}`]);
+	expect(engine.stopped).toEqual([`tr-sandbox-${environment.id}-project`]);
 	expect(store.environments()[0]?.state).toBe("stopped");
 });
 
@@ -569,7 +570,7 @@ test("start and ensureEnvironment recreate the container when the previous conta
 
 	const restarted = await manager.start(first.id, target);
 	expect(restarted.state).toBe("running");
-	expect(engine.removed).toContain(`tr-sandbox-${first.id}`);
+	expect(engine.removed).toContain(`tr-sandbox-${first.id}-project`);
 	expect(engine.started).toHaveLength(0);
 	expect(engine.created).toHaveLength(2);
 });
@@ -685,4 +686,19 @@ test("sandbox bash reports newly denied proxy hosts when a command fails", async
 	const output = Buffer.concat(chunks).toString();
 	expect(output).toContain("go.dev");
 	expect(output).toContain("sandbox_request_network");
+});
+
+test("resource names stay DNS-safe and carry the project slug", () => {
+	const environment = {
+		id: "3f2b8c1e-1234-4abc-9def-0123456789ab",
+		name: "Herandro ThinkRail — Proyecto con un nombre muy, muy largo",
+	};
+	const names = sandboxResourceNames(environment);
+	for (const name of Object.values(names)) {
+		expect(name.length).toBeLessThanOrEqual(SANDBOX_NAME_MAX_LENGTH);
+		expect(name).toMatch(/^[a-z0-9-]+$/);
+		expect(name).not.toMatch(/-$/);
+	}
+	expect(names.container).toBe("tr-sandbox-3f2b8c1e-herandro-thinkrail-proye");
+	expect(sandboxProjectSlug("¡¡!!")).toBe("project");
 });

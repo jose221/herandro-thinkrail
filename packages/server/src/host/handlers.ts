@@ -1087,7 +1087,7 @@ function invalidSurveyOnThrow<T>(build: () => T): T {
 
 function lspSandboxFor(workspaceId: string): { container: string } | undefined {
 	const environment = sandboxManager().environmentForWorkspace(workspaceId);
-	return environment ? { container: sandboxContainerName(environment.id) } : undefined;
+	return environment ? { container: sandboxContainerName(environment) } : undefined;
 }
 
 const handlers: WsHandlers = {

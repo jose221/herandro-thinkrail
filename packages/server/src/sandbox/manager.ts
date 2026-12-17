@@ -22,6 +22,12 @@ import {
 import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
 import type { SandboxGitBroker } from "./gitBroker";
 import { sandboxUser } from "./identity";
+import {
+	legacySandboxResourceNames,
+	sandboxProjectSlug,
+	sandboxResourceNames,
+	sandboxShortId,
+} from "./names";
 import type { SandboxStore } from "./store";
 
 export type SandboxWorkspaceKind = "default" | "managed" | "external" | "chat";
@@ -156,16 +162,21 @@ export interface SandboxManagerOptions {
 	startDaemon?: () => Promise<DockerActionOutcome>;
 }
 
-function containerName(environmentId: string): string {
-	return `tr-sandbox-${environmentId}`;
+function containerName(environment: Pick<SandboxEnvironment, "id" | "name">): string {
+	return sandboxResourceNames(environment).container;
 }
 
-export function sandboxContainerName(environmentId: string): string {
-	return containerName(environmentId);
+/** Container name for an environment record (includes the `-<project-slug>` suffix). */
+export function sandboxContainerName(environment: Pick<SandboxEnvironment, "id" | "name">): string {
+	return containerName(environment);
 }
 
-function proxyName(environmentId: string): string {
-	return `tr-sandbox-proxy-${environmentId}`;
+function proxyName(environment: Pick<SandboxEnvironment, "id" | "name">): string {
+	return sandboxResourceNames(environment).proxy;
+}
+
+function resourceContext(environment: Pick<SandboxEnvironment, "id" | "name">) {
+	return { environmentId: environment.id, names: sandboxResourceNames(environment) };
 }
 
 function mergeMode(target: SandboxTarget, mode: SandboxMode): boolean {
@@ -197,7 +208,7 @@ export class SandboxManager {
 		const engine = await this.engine.status();
 		const environments = await Promise.all(
 			this.store.environments().map(async (environment) => {
-				const state = await this.engine.inspect(containerName(environment.id)).catch(() => null);
+				const state = await this.engine.inspect(containerName(environment)).catch(() => null);
 				if (!state) return environment;
 				return {
 					...environment,
@@ -206,7 +217,13 @@ export class SandboxManager {
 				};
 			}),
 		);
-		return { settings: this.store.settings(), engine, environments };
+		const seen = new Set<string>();
+		const unique = environments.filter((environment) => {
+			if (seen.has(environment.id)) return false;
+			seen.add(environment.id);
+			return true;
+		});
+		return { settings: this.store.settings(), engine, environments: unique };
 	}
 
 	async installEngine(): Promise<SandboxEngineActionResult> {
@@ -250,7 +267,8 @@ export class SandboxManager {
 
 	/** The user this environment's container runs as (old environments may predate host-uid mapping). */
 	async user(environmentId: string): Promise<string> {
-		return (await this.engine.user?.(containerName(environmentId))) ?? sandboxUser();
+		const environment = this.requireEnvironment(environmentId);
+		return (await this.engine.user?.(containerName(environment))) ?? sandboxUser();
 	}
 
 	async tcpBridge(
@@ -260,12 +278,13 @@ export class SandboxManager {
 		const environment = this.requireEnvironment(environmentId);
 		await this.startEnvironment(environment);
 		await this.engine.ensureImage(DEFAULT_TCP_IMAGE);
-		const name = `tr-sandbox-tcp-${environmentId}-${targetPort}`;
+		const names = sandboxResourceNames(environment);
+		const name = `tr-sandbox-tcp-${sandboxShortId(environment.id)}-${sandboxProjectSlug(environment.name)}-${targetPort}`;
 		const port = await this.engine.createTcpBridge({
 			name,
 			environmentId,
-			networkName: `tr-sandbox-net-${environmentId}`,
-			targetName: containerName(environmentId),
+			networkName: names.network,
+			targetName: names.container,
 			targetPort,
 			image: DEFAULT_TCP_IMAGE,
 		});
@@ -290,8 +309,10 @@ export class SandboxManager {
 		await this.engine.ensureImage(DEFAULT_TCP_IMAGE);
 		const hash = createHash("sha1").update(workspaceId).digest("hex").slice(0, 8);
 		const short = environmentId.slice(0, 8);
-		const browserName = `tr-sbx-browser-${short}-${hash}`;
-		const bridgeName = `tr-sbx-tcp-${short}-${hash}-9223`;
+		const slug = sandboxProjectSlug(environment.name);
+		const browserName = `tr-sbx-browser-${short}-${hash}-${slug}`;
+		const bridgeName = `tr-sbx-tcp-${short}-${hash}-${slug}-9223`;
+		const names = sandboxResourceNames(environment);
 		const networkMode =
 			environment.network.mode === "full"
 				? "full"
@@ -301,10 +322,10 @@ export class SandboxManager {
 		await this.engine.createBrowser({
 			name: browserName,
 			environmentId,
-			networkName: `tr-sandbox-net-${environmentId}`,
+			networkName: names.network,
 			image: DEFAULT_BROWSER_IMAGE,
-			appName: containerName(environmentId),
-			...(networkMode === "allowlist" ? { proxyName: `tr-sandbox-proxy-${environmentId}` } : {}),
+			appName: names.container,
+			...(networkMode === "allowlist" ? { proxyName: names.proxy } : {}),
 			memoryMb: Math.min(environment.resources.memoryMb, 1536),
 			cpus: Math.min(environment.resources.cpus, 2),
 			pids: Math.min(environment.resources.pids, 512),
@@ -314,7 +335,7 @@ export class SandboxManager {
 			port = await this.engine.createTcpBridge({
 				name: bridgeName,
 				environmentId,
-				networkName: `tr-sandbox-net-${environmentId}`,
+				networkName: names.network,
 				targetName: browserName,
 				targetPort: 9223,
 				image: DEFAULT_TCP_IMAGE,
@@ -368,16 +389,18 @@ export class SandboxManager {
 			return raw;
 		}
 		const port = url.port;
+		const environment = this.requireEnvironment(environmentId);
+		const container = containerName(environment);
 		if (
 			(url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1") &&
 			port
 		) {
-			url.hostname = containerName(environmentId);
+			url.hostname = container;
 			return url.toString();
 		}
 		const hostMatch = /^p(\d+)\.localhost$/.exec(url.hostname);
 		if (hostMatch?.[1]) {
-			url.hostname = containerName(environmentId);
+			url.hostname = container;
 			url.port = hostMatch[1];
 			return url.toString();
 		}
@@ -385,13 +408,10 @@ export class SandboxManager {
 	}
 
 	async denials(environmentId: string, limit = 100): Promise<SandboxDenials> {
-		const environment = this.store
-			.environments()
-			.find((candidate) => candidate.id === environmentId);
-		if (!environment) throw new Error(`Unknown sandbox environment: ${environmentId}`);
-		const state = await this.engine.inspect(containerName(environmentId)).catch(() => null);
+		const environment = this.requireEnvironment(environmentId);
+		const state = await this.engine.inspect(containerName(environment)).catch(() => null);
 		if (!state?.running || !this.engine.logs) return { environmentId, lines: [] };
-		const lines = await this.engine.logs(proxyName(environmentId), 500);
+		const lines = await this.engine.logs(proxyName(environment), 500);
 		return {
 			environmentId,
 			lines: lines.filter((line) => line.startsWith("DENY ")).slice(-Math.max(1, limit)),
@@ -440,7 +460,7 @@ export class SandboxManager {
 		const environment = this.requireEnvironment(environmentId);
 		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
-		await this.engine.stop(containerName(environmentId));
+		await this.engine.stop(containerName(environment), resourceContext(environment));
 		const { temporaryAllow: _cleared, ...rest } = environment;
 		const stopped = { ...rest, state: "stopped" as SandboxState, lastUsedAt: this.now() };
 		this.store.upsertEnvironment(stopped);
@@ -584,7 +604,7 @@ export class SandboxManager {
 			if (environment.state !== "running" && environment.state !== "idle") continue;
 			const diskLimitBytes = environment.resources.diskMb * 1024 * 1024;
 			if (diskLimitBytes > 0) {
-				const diskBytes = await this.engine.diskUsage(containerName(environment.id)).catch(() => 0);
+				const diskBytes = await this.engine.diskUsage(containerName(environment)).catch(() => 0);
 				if (diskBytes > diskLimitBytes) {
 					try {
 						const stoppedEnvironment = await this.stop(environment.id);
@@ -626,7 +646,8 @@ export class SandboxManager {
 		for (const id of ids) {
 			await this.gitBroker?.stop(id).catch(() => {});
 			this.targets.delete(id);
-			await this.engine.remove(containerName(id)).catch(() => {});
+			const legacy = legacySandboxResourceNames(id);
+			await this.engine.remove(legacy.container, { environmentId: id }).catch(() => {});
 			rmSync(this.proxyConfigDir(id), { recursive: true, force: true });
 		}
 		return ids;
@@ -638,7 +659,9 @@ export class SandboxManager {
 		this.targets.delete(environmentId);
 		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
-		await this.engine.remove(containerName(environmentId)).catch(() => {});
+		await this.engine
+			.remove(containerName(environment), resourceContext(environment))
+			.catch(() => {});
 		rmSync(this.proxyConfigDir(environmentId), { recursive: true, force: true });
 		this.store.removeEnvironment(environment.id);
 	}
@@ -652,7 +675,7 @@ export class SandboxManager {
 		const environment = this.requireEnvironment(environmentId);
 		const running = await this.startEnvironment(environment);
 		this.touch(running.id);
-		return this.engine.exec(containerName(running.id), command, cwd, options);
+		return this.engine.exec(containerName(running), command, cwd, options);
 	}
 
 	async spawn(
@@ -664,13 +687,13 @@ export class SandboxManager {
 		const environment = this.requireEnvironment(environmentId);
 		const running = await this.startEnvironment(environment);
 		this.touch(running.id);
-		return this.engine.spawn(containerName(running.id), command, cwd, options);
+		return this.engine.spawn(containerName(running), command, cwd, options);
 	}
 
 	async usage(environmentId: string): Promise<SandboxUsage> {
 		const environment = this.requireEnvironment(environmentId);
 		const usage = await this.engine.usage(
-			containerName(environmentId),
+			containerName(environment),
 			environment.id,
 			environment.workspaceIds,
 		);
@@ -693,7 +716,7 @@ export class SandboxManager {
 			environments.map(async (environment): Promise<SandboxUsage | null> => {
 				try {
 					const usage = await this.engine.usage(
-						containerName(environment.id),
+						containerName(environment),
 						environment.id,
 						environment.workspaceIds,
 					);
@@ -793,28 +816,29 @@ export class SandboxManager {
 					: undefined;
 			if (networkMode === "allowlist") await this.engine.ensureImage(DEFAULT_PROXY_IMAGE);
 			await this.engine.ensureImage(DEFAULT_INGRESS_IMAGE);
+			const names = sandboxResourceNames(environment);
 			const spec: SandboxContainerSpec = {
-				name: containerName(environment.id),
+				name: names.container,
 				image: environment.image,
 				worktreePath: target.worktreePath,
 				mountPath: mountPathFor(target, mode),
 				projectPath: target.projectPath,
 				gitDir: join(target.projectPath, ".git"),
-				homeVolume: `tr-sandbox-home-${environment.id}`,
+				homeVolume: names.homeVolume,
 				resources,
 				workspaceId: target.workspaceId,
 				environmentId: environment.id,
 				networkMode,
-				networkName: `tr-sandbox-net-${environment.id}`,
-				proxyName: `tr-sandbox-proxy-${environment.id}`,
+				networkName: names.network,
+				proxyName: names.proxy,
 				proxyImage: DEFAULT_PROXY_IMAGE,
 				...(proxyConfigDir ? { proxyConfigDir } : {}),
-				ingressProxyName: `tr-sandbox-ingress-${environment.id}`,
+				ingressProxyName: names.ingress,
 				ingressImage: DEFAULT_INGRESS_IMAGE,
 				allowlist: effectiveAllow,
 				...(endpoint
 					? {
-							gitBrokerName: `tr-sandbox-git-${environment.id}`,
+							gitBrokerName: names.git,
 							gitBrokerImage: environment.image,
 							gitBrokerScript: endpoint.scriptPath,
 							gitBrokerUrl: endpoint.url,
@@ -895,7 +919,7 @@ export class SandboxManager {
 					.catch(() => undefined);
 			}
 		}
-		const inspected = await this.engine.inspect(containerName(environment.id));
+		const inspected = await this.engine.inspect(containerName(environment));
 		if (inspected.running) {
 			if (environment.network.mode === "allowlist") {
 				this.writeProxyAllowlist(environment.id, this.effectiveAllowlist(environment));
@@ -928,9 +952,9 @@ export class SandboxManager {
 		if (environment.network.mode === "allowlist") {
 			this.writeProxyAllowlist(environment.id, this.effectiveAllowlist(environment));
 		}
-		await this.engine.start(containerName(environment.id));
+		await this.engine.start(containerName(environment), resourceContext(environment));
 		const ingressPort = await this.engine
-			.ingressPort(`tr-sandbox-ingress-${environment.id}`)
+			.ingressPort(sandboxResourceNames(environment).ingress)
 			.catch(() => null);
 		const started = {
 			...environment,
@@ -972,11 +996,12 @@ export class SandboxManager {
 		if (environment.network.mode !== "allowlist") return;
 		const allowlist = this.effectiveAllowlist(environment);
 		const proxyConfigDir = this.writeProxyAllowlist(environment.id, allowlist);
+		const names = sandboxResourceNames(environment);
 		await this.engine.updateProxyAllowlist?.({
 			environmentId: environment.id,
-			proxyName: proxyName(environment.id),
+			proxyName: names.proxy,
 			proxyImage: DEFAULT_PROXY_IMAGE,
-			networkName: `tr-sandbox-net-${environment.id}`,
+			networkName: names.network,
 			allowlist,
 			proxyConfigDir,
 		});

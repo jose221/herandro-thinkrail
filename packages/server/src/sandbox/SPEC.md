@@ -87,7 +87,7 @@ lazily on first use.
   validates the cwd and an allowlist of subcommands, rejects host-only options, and runs it on the host
   with `core.hooksPath=/dev/null` and `core.fsmonitor=false`; this path keeps host credentials for
   pushes. Everything else that calls `git` inside the app container goes through a per-environment
-  `tr-sandbox-git-<id>` sidecar on the internal network: a host-UID Bun server with the project and
+  `tr-sandbox-git-<short-id>-<slug>` sidecar on the internal network: a host-UID Bun server with the project and
   `.git` mounted RW, the same argument policy (including `-C` path checks against the workspace root and
   `safe.directory=*` for container uid bind-mount mapping), hooks/fsmonitor off, and a per-environment
   bearer token. The app's `.git` stays RO; `git config`, `-c`, custom exec paths and hooks remain refused. For HTTPS
@@ -112,8 +112,12 @@ lazily on first use.
 - **Persistence and orphan pruning.** `~/.thinkrail/sandbox.json` holds settings, environments and
   project/workspace policies. Runtime state is re-read from the engine on `status`; a corrupt file falls
   back to disabled defaults. While the sandbox is enabled, host boot and the idle timer ask the engine
-  for labeled containers/networks and `tr-sandbox-home-*` volumes whose environment id is no longer in
-  the store, then remove them with the environment's sidecars.
+  for labeled containers/networks/volumes whose environment id is no longer in the store, then remove
+  everything carrying that `thinkrail.environment` label plus the legacy UUID-only names.
+- **Resource names are DNS labels.** `names.ts` derives every container/network/volume name as
+  `tr-sandbox-[kind-]<first 8 id chars>-<project slug (≤24)>`, so Docker Desktop shows the project and
+  each name stays ≤63 chars: proxy, app and browser names are resolved as hostnames on the internal
+  network (`HTTP_PROXY`, ingress, browser), and longer labels fail DNS. The full id lives in labels.
 
 ## Follow-ups
 

@@ -59,7 +59,7 @@ export async function sandboxTerminalPty(
 			"TERM=xterm-256color",
 			"-e",
 			"PS1=sandbox@\\h:\\w\\$ ",
-			sandboxContainerName(environment.id),
+			sandboxContainerName(environment),
 			"bash",
 			...(options.cleanProfile ? ["--noprofile", "--norc"] : ["-l"]),
 		],

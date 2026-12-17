@@ -11,6 +11,7 @@ import type {
 import { buildDockerEngineStatus, dockerSpawnEnv, resolveDockerBinary } from "./dockerSetup";
 import { type SandboxIdentity, sandboxIdentity, sandboxUser } from "./identity";
 import { SANDBOX_IMAGE_DEFINITIONS } from "./images";
+import { legacySandboxResourceNames, type SandboxResourceNames } from "./names";
 
 export interface SandboxContainerSpec {
 	name: string;
@@ -68,14 +69,19 @@ export interface SandboxProcess {
 	kill(): void;
 }
 
+export interface SandboxResourceContext {
+	environmentId?: string;
+	names?: SandboxResourceNames;
+}
+
 export interface SandboxEngine {
 	readonly kind: SandboxEngineKind;
 	status(): Promise<SandboxEngineStatus>;
 	ensureImage(image: string): Promise<void>;
 	create(spec: SandboxContainerSpec): Promise<{ ingressPort?: number }>;
-	start(name: string): Promise<void>;
-	stop(name: string): Promise<void>;
-	remove(name: string): Promise<void>;
+	start(name: string, context?: SandboxResourceContext): Promise<void>;
+	stop(name: string, context?: SandboxResourceContext): Promise<void>;
+	remove(name: string, context?: SandboxResourceContext): Promise<void>;
 	/** Environment ids with leftover containers, networks or volumes that the store no longer knows. */
 	orphans(knownIds: readonly string[]): Promise<string[]>;
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
@@ -374,9 +380,27 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"--internal",
 				"--label",
 				"thinkrail.sandbox=1",
+				"--label",
+				`thinkrail.environment=${spec.environmentId}`,
 				spec.networkName,
 			]);
 			if (!created.ok) throw new Error(created.stderr || "Could not create the sandbox network.");
+		}
+		const volume = await command(["docker", "volume", "inspect", spec.homeVolume]);
+		if (!volume.ok) {
+			const createdVolume = await command([
+				"docker",
+				"volume",
+				"create",
+				"--label",
+				"thinkrail.sandbox=1",
+				"--label",
+				`thinkrail.environment=${spec.environmentId}`,
+				spec.homeVolume,
+			]);
+			if (!createdVolume.ok) {
+				throw new Error(createdVolume.stderr || "Could not create the sandbox home volume.");
+			}
 		}
 		await this.ensureGitBroker(spec);
 		const networkArgs: string[] = ["--network", spec.networkName];
@@ -747,16 +771,17 @@ export class DockerSandboxEngine implements SandboxEngine {
 		await this.ensureProxy(spec);
 	}
 
-	async start(name: string): Promise<void> {
-		const broker = name.replace(/^tr-sandbox-/, "tr-sandbox-git-");
+	async start(name: string, context?: SandboxResourceContext): Promise<void> {
+		const names = context?.names;
+		const broker = names?.git ?? name.replace(/^tr-sandbox-/, "tr-sandbox-git-");
 		if ((await command(["docker", "container", "inspect", broker])).ok) {
 			await command(["docker", "start", broker]);
 		}
-		const proxy = name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
+		const proxy = names?.proxy ?? name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
 		if ((await command(["docker", "container", "inspect", proxy])).ok) {
 			await command(["docker", "start", proxy]);
 		}
-		const ingress = name.replace(/^tr-sandbox-/, "tr-sandbox-ingress-");
+		const ingress = names?.ingress ?? name.replace(/^tr-sandbox-/, "tr-sandbox-ingress-");
 		if ((await command(["docker", "container", "inspect", ingress])).ok) {
 			await command(["docker", "start", ingress]);
 		}
@@ -764,41 +789,84 @@ export class DockerSandboxEngine implements SandboxEngine {
 		if (!result.ok) throw new Error(result.stderr || `Could not start ${name}.`);
 	}
 
-	async stop(name: string): Promise<void> {
+	async stop(name: string, context?: SandboxResourceContext): Promise<void> {
+		const names = context?.names;
 		const result = await command(["docker", "stop", "-t", "5", name], 30_000);
-		const broker = name.replace(/^tr-sandbox-/, "tr-sandbox-git-");
+		const broker = names?.git ?? name.replace(/^tr-sandbox-/, "tr-sandbox-git-");
 		if ((await command(["docker", "container", "inspect", broker])).ok) {
 			await command(["docker", "stop", "-t", "5", broker], 30_000);
 		}
-		const proxy = name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
+		const proxy = names?.proxy ?? name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
 		if ((await command(["docker", "container", "inspect", proxy])).ok) {
 			await command(["docker", "stop", "-t", "5", proxy], 30_000);
 		}
-		const ingress = name.replace(/^tr-sandbox-/, "tr-sandbox-ingress-");
+		const ingress = names?.ingress ?? name.replace(/^tr-sandbox-/, "tr-sandbox-ingress-");
 		if ((await command(["docker", "container", "inspect", ingress])).ok) {
 			await command(["docker", "stop", "-t", "5", ingress], 30_000);
 		}
 		if (!result.ok) throw new Error(result.stderr || `Could not stop ${name}.`);
 	}
 
-	async remove(name: string): Promise<void> {
-		const environment = name.replace(/^tr-sandbox-/, "");
+	async remove(name: string, context?: SandboxResourceContext): Promise<void> {
+		const environmentId = context?.environmentId ?? name.replace(/^tr-sandbox-/, "");
+		const names = context?.names ?? legacySandboxResourceNames(environmentId);
 		this.users.delete(name);
-		const broker = `tr-sandbox-git-${environment}`;
-		const proxy = `tr-sandbox-proxy-${environment}`;
-		const ingress = `tr-sandbox-ingress-${environment}`;
-		const network = `tr-sandbox-net-${environment}`;
-		await command(["docker", "rm", "-f", name], 30_000);
-		await command(["docker", "rm", "-f", broker], 30_000);
-		await command(["docker", "rm", "-f", proxy], 30_000);
-		await command(["docker", "rm", "-f", ingress], 30_000);
-		await command(["docker", "network", "rm", network], 30_000);
-		await command(["docker", "volume", "rm", `tr-sandbox-home-${environment}`], 30_000);
+		for (const container of [name, names.git, names.proxy, names.ingress]) {
+			await command(["docker", "rm", "-f", container], 30_000);
+		}
+		await command(["docker", "network", "rm", names.network], 30_000);
+		await command(["docker", "volume", "rm", "-f", names.homeVolume], 30_000);
+		if (context?.names) {
+			const legacy = legacySandboxResourceNames(environmentId);
+			for (const legacyName of [legacy.container, legacy.git, legacy.proxy, legacy.ingress]) {
+				await command(["docker", "rm", "-f", legacyName], 30_000);
+			}
+			await command(["docker", "network", "rm", legacy.network], 30_000);
+			await command(["docker", "volume", "rm", "-f", legacy.homeVolume], 30_000);
+		}
+		await this.removeLabeled(environmentId);
+	}
+
+	private async removeLabeled(environmentId: string): Promise<void> {
+		const label = `label=thinkrail.environment=${environmentId}`;
+		const listIds = async (args: string[]) =>
+			(await command(["docker", ...args, "--filter", label])).stdout.split("\n").filter(Boolean);
+		const containers = await listIds(["ps", "-aq"]);
+		if (containers.length > 0) await command(["docker", "rm", "-f", ...containers], 30_000);
+		const networks = await listIds(["network", "ls", "-q"]);
+		if (networks.length > 0) await command(["docker", "network", "rm", ...networks], 30_000);
+		const volumes = await listIds(["volume", "ls", "-q"]);
+		if (volumes.length > 0) await command(["docker", "volume", "rm", "-f", ...volumes], 30_000);
+	}
+
+	private async pruneStaleImages(): Promise<void> {
+		const ls = await command(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"]);
+		if (!ls.ok) return;
+		const keep = new Set(Object.keys(SANDBOX_IMAGE_DEFINITIONS));
+		for (const line of ls.stdout.split("\n")) {
+			const ref = line.trim();
+			if (!ref || ref.includes("<none>")) continue;
+			const [repo = ""] = ref.split(":");
+			const managed = repo === "thinkrail/sandbox-base" || repo.startsWith("thinkrail-sandbox-");
+			if (managed && !keep.has(ref)) {
+				await command(["docker", "image", "rm", "-f", ref], 30_000);
+			}
+		}
 	}
 
 	async orphans(knownIds: readonly string[]): Promise<string[]> {
 		const known = new Set(knownIds);
 		const ids = new Set<string>();
+		const uuidPrefix =
+			/^tr-sandbox-(?:|proxy-|ingress-|git-|net-|home-)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-|$)/;
+		const addFromNames = (names: string, filter: (name: string) => boolean) => {
+			for (const raw of names.split("\n")) {
+				const name = raw.trim();
+				if (!name || !filter(name)) continue;
+				const match = uuidPrefix.exec(name);
+				if (match?.[1]) ids.add(match[1]);
+			}
+		};
 		const containers = await command([
 			"docker",
 			"ps",
@@ -806,10 +874,15 @@ export class DockerSandboxEngine implements SandboxEngine {
 			"--filter",
 			"label=thinkrail.sandbox=1",
 			"--format",
-			'{{.Label "thinkrail.environment"}}',
+			'{{.Names}}|{{.Label "thinkrail.environment"}}',
 		]);
-		for (const id of containers.stdout.split("\n")) {
-			if (id) ids.add(id);
+		for (const line of containers.stdout.split("\n")) {
+			const [name = "", label = ""] = line.split("|");
+			if (label) {
+				ids.add(label);
+				continue;
+			}
+			addFromNames(name, (candidate) => candidate.startsWith("tr-sandbox-"));
 		}
 		const networks = await command([
 			"docker",
@@ -818,15 +891,34 @@ export class DockerSandboxEngine implements SandboxEngine {
 			"--filter",
 			"label=thinkrail.sandbox=1",
 			"--format",
-			"{{.Name}}",
+			'{{.Name}}|{{.Label "thinkrail.environment"}}',
 		]);
-		for (const name of networks.stdout.split("\n")) {
-			if (name.startsWith("tr-sandbox-net-")) ids.add(name.slice("tr-sandbox-net-".length));
+		for (const line of networks.stdout.split("\n")) {
+			const [name = "", label = ""] = line.split("|");
+			if (label) {
+				ids.add(label);
+				continue;
+			}
+			addFromNames(name, (candidate) => candidate.startsWith("tr-sandbox-net-"));
 		}
-		const volumes = await command(["docker", "volume", "ls", "--format", "{{.Name}}"]);
-		for (const name of volumes.stdout.split("\n")) {
-			if (name.startsWith("tr-sandbox-home-")) ids.add(name.slice("tr-sandbox-home-".length));
+		const volumes = await command([
+			"docker",
+			"volume",
+			"ls",
+			"--filter",
+			"label=thinkrail.sandbox=1",
+			"--format",
+			'{{.Name}}|{{.Label "thinkrail.environment"}}',
+		]);
+		for (const line of volumes.stdout.split("\n")) {
+			const [name = "", label = ""] = line.split("|");
+			if (label) {
+				ids.add(label);
+				continue;
+			}
+			addFromNames(name, (candidate) => candidate.startsWith("tr-sandbox-home-"));
 		}
+		await this.pruneStaleImages();
 		return [...ids].filter((id) => id.length > 0 && !known.has(id));
 	}
 

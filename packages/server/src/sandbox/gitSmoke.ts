@@ -9,6 +9,7 @@ import { SandboxBashOperations } from "./bash";
 import { DockerSandboxEngine } from "./engine";
 import { SidecarGitBroker } from "./gitBroker";
 import { SandboxManager, type SandboxTarget } from "./manager";
+import { sandboxResourceNames } from "./names";
 import { SandboxStore } from "./store";
 
 const repo = new URL("../../../../", import.meta.url).pathname;
@@ -101,8 +102,9 @@ try {
 		"HTTPS Git traffic from the sidecar goes through the egress proxy",
 	);
 
+	const names = sandboxResourceNames(environment);
 	if (process.env.SSH_AUTH_SOCK) {
-		const sidecar = `tr-sandbox-git-${environment.id}`;
+		const sidecar = names.git;
 		const keyList = Bun.spawnSync(["docker", "exec", sidecar, "ssh-add", "-l"], {
 			stdout: "pipe",
 			stderr: "pipe",
@@ -131,7 +133,7 @@ try {
 	assert(refused instanceof Error, "git config is refused by the broker");
 	assert(refused.message.includes("not allowed"), "the refusal explains the policy");
 
-	const container = `tr-sandbox-${environment.id}`;
+	const container = names.container;
 	const containerStatus = Bun.spawnSync(
 		["docker", "exec", "--workdir", worktree, container, "git", "status", "--short"],
 		{ stdout: "pipe", stderr: "pipe" },
@@ -153,7 +155,7 @@ try {
 			"exec",
 			"--workdir",
 			worktree,
-			`tr-sandbox-${environment.id}`,
+			container,
 			"bash",
 			"-lc",
 			'gitdir="$(git rev-parse --git-dir)" && test -r "$gitdir" && test ! -w "$gitdir"',

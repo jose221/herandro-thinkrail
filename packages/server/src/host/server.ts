@@ -520,7 +520,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			};
 		}
 		const environment = sandbox.environmentForWorkspace(workspaceId);
-		const container = environment ? sandboxContainerName(environment.id) : undefined;
+		const container = environment ? sandboxContainerName(environment) : undefined;
 		const ready = Boolean(environment?.ingressPort);
 		return {
 			kind: "sandbox",
@@ -560,7 +560,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			sandboxActive: true,
 			sandboxReady: ready,
 			sandboxMode: mode,
-			...(environment ? { container: sandboxContainerName(environment.id) } : {}),
+			...(environment ? { container: sandboxContainerName(environment) } : {}),
 			defaultPlacement: "sandbox",
 			note: ready
 				? "Sandbox is active: file executables run inside it by default; pick Host on a run to execute outside."
@@ -623,7 +623,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (!environment?.ingressPort) return null;
 		const ingressPort = environment.ingressPort;
 		return {
-			container: sandboxContainerName(environment.id),
+			container: sandboxContainerName(environment),
 			ingressPort,
 			spawn: (cmd, options) =>
 				sandbox.spawn(environment.id, cmd, options.cwd, { env: sandboxEnv(options.env) }),

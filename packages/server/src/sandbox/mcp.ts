@@ -165,7 +165,7 @@ class SandboxStdioTransport implements McpTransport {
 				"--user",
 				user,
 				...Object.entries(env).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
-				sandboxContainerName(environment.id),
+				sandboxContainerName(environment),
 				"bash",
 				"-lc",
 				command,
