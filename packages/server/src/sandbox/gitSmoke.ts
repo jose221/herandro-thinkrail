@@ -158,7 +158,7 @@ try {
 			container,
 			"bash",
 			"-lc",
-			'gitdir="$(git rev-parse --git-dir)" && test -r "$gitdir" && test ! -w "$gitdir"',
+			'gitdir="$(/usr/bin/git rev-parse --git-dir)" && test -r "$gitdir" && test ! -w "$gitdir"',
 		],
 		{ stdout: "pipe", stderr: "pipe" },
 	);
