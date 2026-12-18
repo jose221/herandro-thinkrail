@@ -42,6 +42,7 @@ import {
 	selectChatPersisted,
 	selectComposerFocusRequested,
 	selectPickerModels,
+	selectPromptMayQueue,
 	selectQuestionMayClaimFocus,
 	selectSkillsStale,
 	selectSupportsMcp,
@@ -765,7 +766,7 @@ export default function ChatView({
 		behavior: Exclude<SubmitBehavior, "interrupt">,
 	) => {
 		const allAttachments = [...videoFrameAttachments(videos), ...attachments];
-		const queued = behavior !== "send";
+		const queued = behavior !== "send" || selectPromptMayQueue(useAppStore.getState(), sessionId);
 		if (!queued && (text || allAttachments.length > 0)) {
 			transcriptRef.current?.armImmediateTurn();
 			useAppStore.getState().appendUserMessage(sessionId, text, allAttachments);
@@ -791,7 +792,8 @@ export default function ChatView({
 					);
 				const unsent = removing || code === "FRAME_TOO_LARGE";
 				if (queued || unsent) restoreTextToDraft(text);
-				if (unsent) composerRef.current?.restoreAttachments(attachments);
+				if (unsent || (queued && method === "session.prompt"))
+					composerRef.current?.restoreAttachments(attachments);
 				if (!queued) {
 					const streaming = useAppStore.getState().sessions[sessionId]?.isStreaming ?? false;
 					transcriptRef.current?.cancelImmediateTurn(streaming);
@@ -810,6 +812,7 @@ export default function ChatView({
 			.catch((err) => {
 				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
 				restoreTextToDraft(text);
+				composerRef.current?.restoreAttachments(attachments);
 			});
 	};
 
