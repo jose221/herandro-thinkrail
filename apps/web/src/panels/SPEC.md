@@ -75,7 +75,14 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
   outside the pane surfaces without the Refresh button. Both paths are silent (a failure keeps the last
   good snapshot instead of a toast), single-flight (the next slot is planned only after the previous
   refresh settles), and suspend while the pane is hidden or another Git action owns the repository, so
-  a background fetch never competes with a user Fetch/Pull/Push.
+  a background fetch never competes with a user Fetch/Pull/Push. Its toolbar carries the branch switcher,
+  the ahead/behind badge and **one** grouped `GitActionsMenu` instead of a button per action: synchronize
+  (Fetch, Pull, Push), branches (Merge…, New branch) and remote (PR); the whole menu is disabled while any
+  action owns the repository. Merge opens `MergeBranchDialog` — a description, two selects (source,
+  defaulting to the current branch, and destination, empty until picked) and a swap button — and states the
+  resolved `source → destination` merge before submitting; a destination other than the current branch
+  switches the workspace to it first, which the dialog says. The branch tree and the worktree detail keep
+  merging straight into the current branch.
 
 All four wait for a compatible host before making requests and show no controls on an older client.
 

@@ -7,7 +7,6 @@ import {
 	RiFileCopyLine,
 	RiGitBranchLine,
 	RiGitMergeLine,
-	RiGitPullRequestLine,
 	RiLayoutLeftLine,
 	RiRefreshLine,
 	RiSettings3Line,
@@ -54,9 +53,11 @@ import {
 } from "./AiModelConfigControl";
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { GitActionsMenu } from "./GitActionsMenu";
 import { PatchView, parsePatch } from "./GitPatch";
 import { startGitAutoRefresh } from "./gitAutoRefresh";
 import { chunkPaths, toggleFileSelection } from "./gitFileSelection";
+import { MergeBranchDialog } from "./MergeBranchDialog";
 import { openDiffInTab } from "./openTabs";
 
 const COMMIT_PROMPT_STORAGE_KEY = "thinkrail:git:commit-prompt";
@@ -287,7 +288,6 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [branchName, setBranchName] = useState("");
 	const [createOpen, setCreateOpen] = useState(false);
 	const [mergeOpen, setMergeOpen] = useState(false);
-	const [mergeBranch, setMergeBranch] = useState("");
 	const [stashMessage, setStashMessage] = useState("");
 	const [filter, setFilter] = useState("");
 	const [treeOpen, setTreeOpen] = useState(false);
@@ -656,17 +656,18 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			await load();
 		});
 
-	const mergeIntoCurrent = (targetBranch: string) =>
+	const merge = (source: string, destination?: string) =>
 		run("merge", async () => {
 			const res = await getTransport().request("git.control.merge", {
 				workspaceId,
-				branch: targetBranch,
+				branch: source,
+				...(destination ? { into: destination } : {}),
 			});
 			if (res.conflicts) {
 				toast.error(t("git.mergeConflicts"));
 				setView("changes");
 			} else {
-				toast.success(res.output || t("git.merged", { branch: targetBranch }));
+				toast.success(res.output || t("git.merged", { branch: source }));
 			}
 			setMergeOpen(false);
 			await load();
@@ -948,25 +949,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							variant="ghost"
 							size="s"
 							selected={createOpen}
-							onClick={() => {
-								setCreateOpen((open) => !open);
-								setMergeOpen(false);
-							}}
-						/>
-						<IconButton
-							icon={RiGitMergeLine}
-							label={t("git.mergeBranch")}
-							variant="ghost"
-							size="s"
-							selected={mergeOpen}
-							onClick={() => {
-								setMergeOpen((open) => !open);
-								setCreateOpen(false);
-								if (!mergeBranch) {
-									const candidate = branches.local.find((b) => b !== branches.current) ?? "";
-									setMergeBranch(candidate);
-								}
-							}}
+							onClick={() => setCreateOpen((open) => !open)}
 						/>
 						{(status.ahead ?? 0) > 0 || (status.behind ?? 0) > 0 ? (
 							<span className="shrink-0 rounded-sm bg-control-bg px-6 py-2 tr-code-text text-text-muted">
@@ -976,44 +959,32 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							</span>
 						) : null}
 						<div className="flex-1" />
-						<Button
-							variant="ghost"
-							size="s"
-							loading={busy === "fetch"}
-							disabled={busy !== null}
-							onClick={() => network("fetch")}
+						<GitActionsMenu
+							busy={busy !== null}
+							onFetch={() => network("fetch")}
+							onPull={() => network("pull")}
+							onPush={() => network("push")}
+							onMerge={() => {
+								setMergeOpen(true);
+								setCreateOpen(false);
+							}}
+							onNewBranch={() => {
+								setCreateOpen(true);
+								setMergeOpen(false);
+							}}
+							onPullRequest={() => void openPullRequest()}
 						>
-							{t("git.fetch")}
-						</Button>
-						<Button
-							variant="ghost"
-							size="s"
-							loading={busy === "pull"}
-							disabled={busy !== null}
-							onClick={() => network("pull")}
-						>
-							{t("git.pull")}
-						</Button>
-						<Button
-							variant="outline"
-							size="s"
-							iconLeft={RiUploadLine}
-							loading={busy === "push"}
-							disabled={busy !== null}
-							onClick={() => network("push")}
-						>
-							{t("git.push")}
-						</Button>
-						<Button
-							variant="ghost"
-							size="s"
-							iconLeft={RiGitPullRequestLine}
-							loading={busy === "pr"}
-							disabled={busy !== null}
-							onClick={() => void openPullRequest()}
-						>
-							{t("git.pr")}
-						</Button>
+							<Button
+								variant="outline"
+								size="s"
+								iconLeft={RiGitBranchLine}
+								iconRight={RiArrowDownSLine}
+								loading={busy !== null}
+								data-testid="git-actions-trigger"
+							>
+								{t("git.actions")}
+							</Button>
+						</GitActionsMenu>
 					</div>
 
 					{status.inProgress ? (
@@ -1031,46 +1002,6 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								{t("git.abort")}
 							</Button>
 						</div>
-					) : null}
-
-					{mergeOpen ? (
-						<form
-							className="flex shrink-0 items-center gap-4 border-border-default border-b px-8 py-4"
-							onSubmit={(event) => {
-								event.preventDefault();
-								if (mergeBranch) void mergeIntoCurrent(mergeBranch);
-							}}
-						>
-							<select
-								className={cn(INPUT_CLASS, "flex-1 tr-code-text")}
-								value={mergeBranch}
-								onChange={(event) => setMergeBranch(event.currentTarget.value)}
-								aria-label={t("git.mergeTarget")}
-							>
-								{branches.local
-									.filter((b) => b !== branches.current)
-									.map((b) => (
-										<option key={`local:${b}`} value={b}>
-											{b}
-										</option>
-									))}
-								{branches.remote.map((b) => (
-									<option key={`remote:${b}`} value={b}>
-										{b}
-									</option>
-								))}
-							</select>
-							<Button
-								type="submit"
-								variant="primary"
-								size="s"
-								iconLeft={RiGitMergeLine}
-								loading={busy === "merge"}
-								disabled={busy !== null || !mergeBranch}
-							>
-								{t("git.mergeIntoCurrent")}
-							</Button>
-						</form>
 					) : null}
 
 					{createOpen ? (
@@ -1161,7 +1092,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																variant="ghost"
 																size="s"
 																disabled={busy !== null}
-																onClick={() => void mergeIntoCurrent(name)}
+																onClick={() => void merge(name)}
 															/>
 															{!wt ? (
 																<IconButton
@@ -1201,7 +1132,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 													variant="ghost"
 													size="s"
 													disabled={busy !== null}
-													onClick={() => void mergeIntoCurrent(name)}
+													onClick={() => void merge(name)}
 												/>
 											</div>
 										))}
@@ -2074,7 +2005,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 														iconLeft={RiGitMergeLine}
 														loading={busy === "merge"}
 														disabled={busy !== null}
-														onClick={() => void mergeIntoCurrent(selectedWorktree.branch)}
+														onClick={() => void merge(selectedWorktree.branch)}
 													>
 														{t("git.mergeIntoCurrent")}
 													</Button>
@@ -2283,6 +2214,15 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+			<MergeBranchDialog
+				open={mergeOpen}
+				onOpenChange={setMergeOpen}
+				localBranches={branches?.local ?? []}
+				remoteBranches={branches?.remote ?? []}
+				currentBranch={branches?.current ?? ""}
+				busy={busy !== null}
+				onMerge={(source, destination) => void merge(source, destination)}
+			/>
 			<ConfirmDialog
 				open={confirmAction !== null}
 				onOpenChange={(open) => {

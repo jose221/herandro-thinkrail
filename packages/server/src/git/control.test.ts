@@ -210,6 +210,37 @@ posix("worktrees, merge, revert, discard, stash and resetSoft work", async () =>
 	expect(typeof gitControlStashDrop).toBe("function");
 });
 
+posix("merge can target a destination branch other than the current one", async () => {
+	git(repo, "switch", "-c", "feature/x");
+	writeFileSync(join(repo, "feature.txt"), "from feature\n");
+	git(repo, "add", "feature.txt");
+	git(repo, "commit", "-m", "feat: feature work");
+	const featureSha = (await gitControlLog("w1", 1))[0]?.sha;
+	git(repo, "switch", "main");
+
+	const merged = await gitControlMerge("w1", "feature/x", "main");
+	expect(merged.conflicts).toBeUndefined();
+	expect((await gitControlStatus("w1")).branch).toBe("main");
+	expect((await gitControlLog("w1", 5))[0]?.sha).toBe(featureSha);
+
+	git(repo, "switch", "-c", "release");
+	git(repo, "switch", "feature/x");
+	writeFileSync(join(repo, "feature.txt"), "more feature\n");
+	git(repo, "commit", "-am", "feat: more feature");
+	const moreSha = (await gitControlLog("w1", 1))[0]?.sha;
+	git(repo, "switch", "release");
+
+	const intoMain = await gitControlMerge("w1", "feature/x", "main");
+	expect(intoMain.conflicts).toBeUndefined();
+	expect((await gitControlStatus("w1")).branch).toBe("main");
+	expect((await gitControlLog("w1", 5))[0]?.sha).toBe(moreSha);
+
+	await expect(gitControlMerge("w1", "main", "main")).rejects.toThrow(
+		"Choose two different branches",
+	);
+	await expect(gitControlMerge("w1", "main", "-bad")).rejects.toThrow("Invalid branch name");
+});
+
 posix("pull fast-forwards a branch without upstream tracking and sets its upstream", async () => {
 	const bare = join(dataDir, "remote.git");
 	git(dataDir, "init", "--bare", bare);

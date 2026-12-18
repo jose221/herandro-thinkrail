@@ -479,11 +479,19 @@ async function conflictAwareOperation(
 	failure(result);
 }
 
-export function gitControlMerge(
+export async function gitControlMerge(
 	workspaceId: string,
 	branch: string,
+	into?: string,
 ): Promise<GitControlOperationResult> {
 	if (!isSafeRef(branch)) throw new Error("Invalid branch name");
+	if (into !== undefined && !isSafeRef(into)) throw new Error("Invalid branch name");
+	if (into === branch) throw new Error("Choose two different branches");
+	if (into !== undefined) {
+		const current = await gitAsync(worktree(workspaceId), ["branch", "--show-current"]);
+		const currentName = current.ok ? current.out.trim() : "";
+		if (into !== currentName) await gitControlSwitchBranch(workspaceId, into);
+	}
 	return conflictAwareOperation(workspaceId, ["merge", "--no-edit", branch], "merge");
 }
 

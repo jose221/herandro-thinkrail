@@ -420,6 +420,11 @@ details also return the changed-file list with numstat counts for the panel's fi
 pull (`--ff-only`) and push are network-bound with the module's 55 s budget; both resolve the remote
 tracking target on the active branch when no upstream is yet configured (`pull` binds `--set-upstream-to`
 when the remote-tracking ref exists; `push` passes `-u`). Commit never force-pushes and never rewrites history.
+**Merge names both ends.** `gitControlMerge` takes the source branch and an optional destination: when the
+destination is not the checked-out branch the workspace switches to it first (through
+`gitControlSwitchBranch`, so a branch checked out in another worktree is still refused) and the merge lands
+there, so "merge this branch into that one" is one request instead of a switch the panel has to sequence.
+Source and destination must be distinct safe refs — the same ref for both is refused before git runs.
 
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,

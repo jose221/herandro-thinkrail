@@ -2657,7 +2657,7 @@ export interface WsMethodMap {
 		result: { output: string; truncated: boolean; files: GitControlCommitFile[] };
 	};
 	"git.control.merge": {
-		params: { workspaceId: string; branch: string };
+		params: { workspaceId: string; branch: string; into?: string };
 		result: GitControlOperationResult;
 	};
 	"git.control.abort": {
