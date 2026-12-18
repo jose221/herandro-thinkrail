@@ -16,6 +16,7 @@ import type {
 	AcpClientConfig,
 	AcpPermissionRequest,
 	AcpSessionEvent,
+	AcpSessionSnapshot,
 } from "@thinkrail/contracts";
 import { AcpSessionManager } from "./runtime";
 
@@ -1965,6 +1966,342 @@ process.stdin.on("data", (chunk) => {
 			prompt: "Suggest a commit",
 		});
 		expect(output).toBe("fix(acp): await async stream");
+	} finally {
+		await manager.closeAll();
+	}
+});
+
+test("surfaces ThinkRail tool dialogs as ACP interactions and returns the answer", async () => {
+	tempDirectory = mkdtempSync(join(tmpdir(), "thinkrail-acp-tool-dialog-"));
+	const workspace = join(tempDirectory, "workspace");
+	const agentPath = join(tempDirectory, "fake-agent.mjs");
+	mkdirSync(workspace);
+	writeFileSync(agentPath, fakeAgent);
+	previousDataDirectory = process.env.THINKRAIL_DATA_DIR;
+	process.env.THINKRAIL_DATA_DIR = join(tempDirectory, "data");
+	const config = {
+		id: "fake-agent",
+		name: "Fake ACP agent",
+		command: process.execPath,
+		args: [agentPath],
+		enabled: true,
+	};
+	const interactions: Array<Extract<AcpSessionEvent, { type: "interaction" }>["interaction"]> = [];
+	const interactionWaiters: Array<
+		(
+			interaction: NonNullable<Extract<AcpSessionEvent, { type: "interaction" }>["interaction"]>,
+		) => void
+	> = [];
+	const nextInteraction = () =>
+		new Promise<NonNullable<Extract<AcpSessionEvent, { type: "interaction" }>["interaction"]>>(
+			(resolve) => {
+				const queued = interactions.shift();
+				if (queued) resolve(queued);
+				else interactionWaiters.push(resolve);
+			},
+		);
+	const manager = new AcpSessionManager({
+		getClient: (id) => (id === config.id ? config : undefined),
+		resolveWorkspaceCwd: () => workspace,
+		publish: (event) => {
+			if (event.type !== "interaction" || !event.interaction) return;
+			const waiter = interactionWaiters.shift();
+			if (waiter) waiter(event.interaction);
+			else interactions.push(event.interaction);
+		},
+		publishAuthTerminal: () => true,
+		clientVersion: "test",
+	});
+	try {
+		const session = await manager.create("workspace", config.id);
+		const sessionId = session.summary.id;
+		const answer = manager.requestToolDialog(sessionId, {
+			id: "extui_test_1",
+			sessionId,
+			kind: "select",
+			title: "Allow network access?",
+			options: ["Allow", "Deny"],
+		});
+		expect(answer).not.toBeNull();
+		const interaction = await nextInteraction();
+		expect(interaction).toMatchObject({
+			kind: "select",
+			title: "Allow network access?",
+			options: ["Allow", "Deny"],
+		});
+		expect(manager.get("workspace", sessionId).interaction).toEqual(interaction);
+		await manager.replyInteraction("workspace", sessionId, {
+			requestId: interaction.requestId,
+			action: "submit",
+			values: { value: "Allow" },
+		});
+		expect(await answer).toBe("Allow");
+		expect(manager.get("workspace", sessionId).interaction).toBeNull();
+
+		const confirmation = manager.requestToolDialog(sessionId, {
+			id: "extui_test_2",
+			sessionId,
+			kind: "confirm",
+			title: 'SSH command on "prod"',
+			message: "ls",
+		});
+		const confirmInteraction = await nextInteraction();
+		expect(confirmInteraction).toMatchObject({
+			kind: "confirm",
+			title: 'SSH command on "prod"',
+			message: "ls",
+		});
+		await manager.replyInteraction("workspace", sessionId, {
+			requestId: confirmInteraction.requestId,
+			action: "cancel",
+		});
+		expect(await confirmation).toBe(false);
+	} finally {
+		await manager.closeAll();
+	}
+});
+
+test("bridges ACP form elicitation into an interaction and returns the submitted content", async () => {
+	tempDirectory = mkdtempSync(join(tmpdir(), "thinkrail-acp-elicitation-"));
+	const workspace = join(tempDirectory, "workspace");
+	const agentPath = join(tempDirectory, "fake-elicitation-agent.mjs");
+	const capabilityPath = join(tempDirectory, "capabilities.json");
+	mkdirSync(workspace);
+	writeFileSync(
+		agentPath,
+		`
+import { writeFileSync } from "node:fs";
+let buffered = "";
+let promptId;
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffered += chunk;
+  let newline;
+  while ((newline = buffered.indexOf("\\n")) >= 0) {
+    const message = JSON.parse(buffered.slice(0, newline));
+    buffered = buffered.slice(newline + 1);
+    if (message.method === "initialize") {
+      writeFileSync(${JSON.stringify(capabilityPath)}, JSON.stringify(message.params.clientCapabilities));
+      send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1 } });
+    } else if (message.method === "session/new") {
+      send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "elicitation-session" } });
+    } else if (message.method === "session/prompt") {
+      promptId = message.id;
+      send({
+        jsonrpc: "2.0",
+        id: "ask-user",
+        method: "elicitation/create",
+        params: {
+          sessionId: "elicitation-session",
+          mode: "form",
+          message: "Pick a label",
+          toolCallId: "tool-1",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              label: { type: "string", title: "Label" },
+              confirm: { type: "boolean", title: "Proceed?" },
+              channel: { type: "string", title: "Channel", enum: ["stable", "beta"] }
+            },
+            required: ["label"]
+          }
+        }
+      });
+    } else if (message.id === "ask-user") {
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: "elicitation-session",
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: JSON.stringify(message.result) }
+          }
+        }
+      });
+      send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
+    }
+  }
+});
+`,
+	);
+	previousDataDirectory = process.env.THINKRAIL_DATA_DIR;
+	process.env.THINKRAIL_DATA_DIR = join(tempDirectory, "data");
+	const config = {
+		id: "fake-elicitation-agent",
+		name: "Fake elicitation agent",
+		command: process.execPath,
+		args: [agentPath],
+		enabled: true,
+	};
+	let resolveInteraction:
+		| ((interaction: NonNullable<AcpSessionSnapshot["interaction"]>) => void)
+		| undefined;
+	const interactionReady = new Promise<NonNullable<AcpSessionSnapshot["interaction"]>>(
+		(resolve) => {
+			resolveInteraction = resolve;
+		},
+	);
+	let finishPrompt: (() => void) | undefined;
+	let sessionId = "";
+	const manager = new AcpSessionManager({
+		getClient: (id) => (id === config.id ? config : undefined),
+		resolveWorkspaceCwd: () => workspace,
+		publish: (event) => {
+			if (event.type === "interaction" && event.interaction) {
+				resolveInteraction?.(event.interaction);
+			}
+			if (event.type === "state" && event.sessionId === sessionId && event.state === "idle") {
+				finishPrompt?.();
+			}
+		},
+		publishAuthTerminal: () => true,
+		clientVersion: "test",
+	});
+	try {
+		const session = await manager.create("workspace", config.id);
+		sessionId = session.summary.id;
+		expect(JSON.parse(readFileSync(capabilityPath, "utf8")).elicitation).toEqual({ form: {} });
+		const waitForPrompt = new Promise<void>((resolve) => {
+			finishPrompt = resolve;
+		});
+		await manager.prompt("workspace", sessionId, "ask me");
+		const interaction = await interactionReady;
+		expect(interaction).toMatchObject({
+			kind: "form",
+			title: "Pick a label",
+			toolCallId: "tool-1",
+			fields: [
+				{ type: "text", name: "label", label: "Label", required: true },
+				{ type: "boolean", name: "confirm", label: "Proceed?" },
+				{
+					type: "select",
+					name: "channel",
+					label: "Channel",
+					options: [
+						{ value: "stable", label: "stable" },
+						{ value: "beta", label: "beta" },
+					],
+				},
+			],
+		});
+		await manager.replyInteraction("workspace", sessionId, {
+			requestId: interaction.requestId,
+			action: "submit",
+			values: { label: "Ready", confirm: true, channel: "beta" },
+		});
+		await waitForPrompt;
+		expect(manager.get("workspace", sessionId).messages).toContainEqual(
+			expect.objectContaining({
+				role: "assistant",
+				text: JSON.stringify({
+					action: "accept",
+					content: { label: "Ready", confirm: true, channel: "beta" },
+				}),
+			}),
+		);
+	} finally {
+		await manager.closeAll();
+	}
+});
+
+test("passes the HTTP MCP bridge to ACP v2 sessions that advertise it", async () => {
+	tempDirectory = mkdtempSync(join(tmpdir(), "thinkrail-acp-v2-mcp-"));
+	const workspace = join(tempDirectory, "workspace");
+	const agentPath = join(tempDirectory, "fake-v2-mcp-agent.mjs");
+	const auditPath = join(tempDirectory, "mcp-audit.jsonl");
+	mkdirSync(workspace);
+	writeFileSync(
+		agentPath,
+		`
+import { appendFileSync } from "node:fs";
+const methods = ${JSON.stringify({
+			initialize: AcpV2.methods.agent.initialize,
+			sessionNew: AcpV2.methods.agent.session.new,
+			sessionClose: AcpV2.methods.agent.session.close,
+		})};
+let buffered = "";
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffered += chunk;
+  let newline;
+  while ((newline = buffered.indexOf("\\n")) >= 0) {
+    const message = JSON.parse(buffered.slice(0, newline));
+    buffered = buffered.slice(newline + 1);
+    if (message.method === methods.initialize) {
+      if (!message.params.capabilities) {
+        send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "ACP v2 required" } });
+      } else {
+        send({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            protocolVersion: 2,
+            info: { name: "MCP v2 ACP", version: "test" },
+            capabilities: { session: { mcp: { http: {} } } },
+            authMethods: []
+          }
+        });
+      }
+    } else if (message.method === methods.sessionNew) {
+      appendFileSync(${JSON.stringify(auditPath)}, JSON.stringify({ mcpServers: message.params.mcpServers }) + "\\n");
+      send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "v2-mcp-session", configOptions: [] } });
+    } else if (message.method === methods.sessionClose) {
+      send({ jsonrpc: "2.0", id: message.id, result: {} });
+    }
+  }
+});
+`,
+	);
+	previousDataDirectory = process.env.THINKRAIL_DATA_DIR;
+	process.env.THINKRAIL_DATA_DIR = join(tempDirectory, "data");
+	const config = {
+		id: "fake-v2-mcp",
+		name: "Fake v2 MCP agent",
+		command: process.execPath,
+		args: [agentPath],
+		enabled: true,
+	};
+	const seenSessions: string[] = [];
+	const manager = new AcpSessionManager({
+		getClient: (id) => (id === config.id ? config : undefined),
+		resolveWorkspaceCwd: () => workspace,
+		resolveMcpServers: (_workspaceId, _cwd, sessionId) => {
+			seenSessions.push(sessionId);
+			return [
+				{
+					type: "http",
+					name: "thinkrail",
+					url: `http://127.0.0.1:1/api/acp-mcp/${sessionId}`,
+					headers: [],
+				},
+			];
+		},
+		publish: () => {},
+		publishAuthTerminal: () => true,
+		clientVersion: "test",
+	});
+	try {
+		expect(await manager.checkClient(config.id)).toMatchObject({
+			available: true,
+			mcpHttpSupported: true,
+		});
+		const session = await manager.create("workspace", config.id);
+		expect(seenSessions).toEqual([session.summary.id]);
+		const audit = readFileSync(auditPath, "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line) as { mcpServers: unknown[] });
+		expect(audit[0]?.mcpServers).toEqual([
+			{
+				type: "http",
+				name: "thinkrail",
+				url: `http://127.0.0.1:1/api/acp-mcp/${session.summary.id}`,
+				headers: [],
+			},
+		]);
 	} finally {
 		await manager.closeAll();
 	}

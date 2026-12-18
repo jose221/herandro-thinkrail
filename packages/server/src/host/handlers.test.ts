@@ -3165,6 +3165,7 @@ test("workspaceCreationHandoff starts an ACP session, sets its model, and sends 
 				availableCommands: [],
 				usage: null,
 				permission: null,
+				interaction: null,
 			};
 		},
 		get: (workspaceId: string, sessionId: string) => ({
@@ -3207,6 +3208,7 @@ test("workspaceCreationHandoff starts an ACP session, sets its model, and sends 
 			availableCommands: [],
 			usage: null,
 			permission: null,
+			interaction: null,
 		}),
 		setConfigOption: async (
 			workspaceId: string,

@@ -3,6 +3,7 @@ import type {
 	AcpClientCheckResult,
 	AcpConfigOption,
 	AcpDistributionKind,
+	AcpInteractionReply,
 	AcpModelSelection,
 	AcpSessionEvent,
 	AcpSessionSnapshot,
@@ -289,7 +290,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 158;
+export const PROTOCOL_VERSION = 159;
+export const ACP_INTERACTION_PROTOCOL_VERSION = 159;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 158;
 export const FILE_EXECUTABLES_PROTOCOL_VERSION = 157;
 export const ACP_STORE_PROTOCOL_VERSION = 156;
@@ -1000,6 +1002,7 @@ export const WS_METHODS = {
 	acpSessionCancel: "acp.session.cancel",
 	acpSessionDelete: "acp.session.delete",
 	acpPermissionReply: "acp.permission.reply",
+	acpInteractionReply: "acp.interaction.reply",
 	acpSessionSetMode: "acp.session.setMode",
 	acpSessionSetConfigOption: "acp.session.setConfigOption",
 	debugConfigsList: "debug.configs.list",
@@ -2889,6 +2892,10 @@ export interface WsMethodMap {
 	};
 	"acp.permission.reply": {
 		params: { workspaceId: string; sessionId: string; requestId: string; optionId: string };
+		result: Ack;
+	};
+	"acp.interaction.reply": {
+		params: { workspaceId: string; sessionId: string } & AcpInteractionReply;
 		result: Ack;
 	};
 	"acp.session.setMode": {

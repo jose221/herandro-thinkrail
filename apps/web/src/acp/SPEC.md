@@ -21,9 +21,9 @@ typed host transport.
   generation fences. ACP ids and snapshots remain separate from `sessions`, Pi transcript types,
   Pi model selection, and `ChatView`.
 - **Public surface:** ACP chat renderer and creation controls consumed by the shell/workbench.
-- **Allowed deps:** contracts, store, transport, components (`QuietScrollArea`), `@thinkrail/ui/*`,
-  `@thinkrail/locales`, shared presentational primitives (`../chat/Markdown`, `../chat/CopyButton`,
-  `../prompt/SlashCommandCompletion`), React, and Remix icons.
+- **Allowed deps:** contracts, store, transport, lib (`mediaCapture`), components (`QuietScrollArea`),
+  `@thinkrail/ui/*`, `@thinkrail/locales`, shared presentational primitives (`../chat/Markdown`,
+  `../chat/CopyButton`, `../prompt/SlashCommandCompletion`), React, and Remix icons.
 - **Forbidden:** server/shared/pi imports, Pi session methods or Pi-turn renderers, launcher detection,
   and changing the existing Pi new-chat path.
 
@@ -59,6 +59,14 @@ typed host transport.
   client/model/effort for workspace creation (replacing the Pi model/extra-params pickers until cleared)
   without changing the active Pi model. An already-open ACP chat is restored through `acp.session.get`,
   never Pi session methods.
+- Agent elicitations and ThinkRail MCP tool dialogs render as an interaction prompt on the ACP chat
+  (select, confirm, input, editor, and bounded form fields); the composer stays blocked while an
+  interaction or permission is pending, replies travel through `acp.interaction.reply`, and the prompt
+  disappears when the interaction event clears.
+- Browser and Android emulator captures target the active chat whether it is a Pi chat or an ACP chat;
+  `AcpChatPane` listens for the media-capture announcement matching its workspace and session, prepends
+  the capture note to its composer, attaches the captured image (downscaled to the ACP image budget), and
+  focuses the prompt.
 - A reconnect rehydrates the host's ACP snapshot before applying live updates for the new generation.
   Events received during hydration are buffered with a bound, replayed onto the snapshot, and discarded
   when the request or connection generation becomes stale.

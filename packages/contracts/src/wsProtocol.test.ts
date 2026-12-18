@@ -17,6 +17,7 @@ import {
 import {
 	ACP_AUTH_PROTOCOL_VERSION,
 	ACP_CONFIG_OPTIONS_PROTOCOL_VERSION,
+	ACP_INTERACTION_PROTOCOL_VERSION,
 	ACP_MODEL_CATALOG_PROTOCOL_VERSION,
 	ACP_SESSION_TITLE_PROTOCOL_VERSION,
 	ACP_START_TIMEOUT_PROTOCOL_VERSION,
@@ -247,6 +248,12 @@ test("ACP session title updates are versioned at protocol v103", () => {
 test("ACP start timeout configuration is versioned at protocol v104", () => {
 	expect(ACP_START_TIMEOUT_PROTOCOL_VERSION).toBe(104);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ACP_START_TIMEOUT_PROTOCOL_VERSION);
+});
+
+test("ACP user interactions are versioned at protocol v159", () => {
+	expect(ACP_INTERACTION_PROTOCOL_VERSION).toBe(159);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ACP_INTERACTION_PROTOCOL_VERSION);
+	expect(WS_METHODS.acpInteractionReply).toBe("acp.interaction.reply");
 });
 
 test("ACP store and detection methods are versioned at protocol v156", () => {
@@ -1113,7 +1120,7 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(SANDBOX_PROTOCOL_VERSION).toBe(153);
 	expect(SANDBOX_TERMINAL_PROTOCOL_VERSION).toBe(154);
 	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
-	expect(PROTOCOL_VERSION).toBe(157);
+	expect(PROTOCOL_VERSION).toBe(159);
 	expect(SSH_PROTOCOL_VERSION).toBe(155);
 	expect(WS_METHODS.sshExec).toBe("ssh.exec");
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");

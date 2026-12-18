@@ -18,6 +18,9 @@ import {
 import type {
 	AcpAvailableCommand,
 	AcpConfigOption,
+	AcpInteractionField,
+	AcpInteractionRequest,
+	AcpInteractionValue,
 	AcpPermissionOption,
 	AcpToolCallSummary,
 	AcpTranscriptEntry,
@@ -33,6 +36,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass, textareaClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { Textarea } from "@thinkrail/ui/textarea";
@@ -42,6 +46,7 @@ import { CopyButton } from "../chat/CopyButton";
 import { BlockMarkdown, Markdown } from "../chat/Markdown";
 import { EffortBars, EffortSlider, effortTone, TONE_TEXT } from "../components/EffortControl";
 import { QuietScrollArea } from "../components/QuietScrollArea";
+import { MEDIA_CAPTURE_EVENT, type MediaCapturePayload } from "../lib/mediaCapture";
 import {
 	type SlashCommandItem,
 	SlashCommandMenu,
@@ -570,6 +575,253 @@ function ToolCallGroup({ toolCalls }: { toolCalls: AcpToolCallSummary[] }) {
 	);
 }
 
+function initialInteractionValues(
+	interaction: AcpInteractionRequest,
+): Record<string, AcpInteractionValue> {
+	if (interaction.kind === "select") return { value: "" };
+	if (interaction.kind === "confirm") return { value: false };
+	if (interaction.kind === "input" || interaction.kind === "editor") return { value: "" };
+	const values: Record<string, AcpInteractionValue> = {};
+	for (const field of interaction.fields) {
+		if (field.default !== undefined) values[field.name] = field.default;
+		else if (field.type === "boolean") values[field.name] = false;
+		else if (field.type === "multiselect") values[field.name] = [];
+		else if (field.type === "text" || field.type === "select") values[field.name] = "";
+	}
+	return values;
+}
+
+function InteractionFieldControl({
+	field,
+	value,
+	onChange,
+}: {
+	field: AcpInteractionField;
+	value: AcpInteractionValue | undefined;
+	onChange: (value: AcpInteractionValue) => void;
+}) {
+	const labelId = `acp-interaction-field-${field.name}`;
+	if (field.type === "boolean") {
+		return (
+			<label className="flex min-w-0 items-center gap-8 tr-text-ui">
+				<input
+					type="checkbox"
+					checked={value === true}
+					onChange={(event) => onChange(event.currentTarget.checked)}
+					className="size-16 shrink-0"
+				/>
+				<span className="min-w-0 break-words">{field.label}</span>
+			</label>
+		);
+	}
+	if (field.type === "select" || field.type === "multiselect") {
+		return (
+			<div className="flex min-w-0 flex-col gap-4">
+				<span id={labelId} className="tr-text-ui text-text-default">
+					{field.label}
+				</span>
+				{field.description ? (
+					<span className="break-words text-text-muted tr-text-metadata">{field.description}</span>
+				) : null}
+				{field.type === "select" ? (
+					<select
+						aria-labelledby={labelId}
+						value={typeof value === "string" ? value : ""}
+						onChange={(event) => onChange(event.currentTarget.value)}
+						className={inputClass()}
+					>
+						<option value="">—</option>
+						{field.options.map((option) => (
+							<option key={option.value} value={option.value}>
+								{option.label}
+							</option>
+						))}
+					</select>
+				) : (
+					<div className="flex min-w-0 flex-col gap-2">
+						{field.options.map((option) => {
+							const selected =
+								Array.isArray(value) && value.includes(option.value) ? option.value : null;
+							return (
+								<label key={option.value} className="flex min-w-0 items-center gap-8 tr-text-ui">
+									<input
+										type="checkbox"
+										checked={selected !== null}
+										onChange={(event) => {
+											const current = Array.isArray(value)
+												? value.filter((entry) => typeof entry === "string")
+												: [];
+											const next = event.currentTarget.checked
+												? [...current, option.value]
+												: current.filter((entry) => entry !== option.value);
+											onChange(next);
+										}}
+										className="size-16 shrink-0"
+									/>
+									<span className="min-w-0 break-words">{option.label}</span>
+								</label>
+							);
+						})}
+					</div>
+				)}
+			</div>
+		);
+	}
+	if (field.type === "number" || field.type === "integer") {
+		return (
+			<div className="flex min-w-0 flex-col gap-4">
+				<label htmlFor={labelId} className="tr-text-ui text-text-default">
+					{field.label}
+				</label>
+				{field.description ? (
+					<span className="break-words text-text-muted tr-text-metadata">{field.description}</span>
+				) : null}
+				<input
+					id={labelId}
+					type="number"
+					aria-labelledby={labelId}
+					value={typeof value === "number" ? String(value) : ""}
+					min={field.minimum}
+					max={field.maximum}
+					step={field.type === "integer" ? 1 : "any"}
+					onChange={(event) => {
+						const next = event.currentTarget.value;
+						onChange(next === "" ? 0 : Number(next));
+					}}
+					className={inputClass()}
+				/>
+			</div>
+		);
+	}
+	return (
+		<div className="flex min-w-0 flex-col gap-4">
+			<label htmlFor={labelId} className="tr-text-ui text-text-default">
+				{field.label}
+			</label>
+			{field.description ? (
+				<span className="break-words text-text-muted tr-text-metadata">{field.description}</span>
+			) : null}
+			<input
+				id={labelId}
+				type="text"
+				aria-labelledby={labelId}
+				value={typeof value === "string" ? value : ""}
+				onChange={(event) => onChange(event.currentTarget.value)}
+				className={inputClass()}
+			/>
+		</div>
+	);
+}
+
+function AcpInteractionPrompt({
+	interaction,
+	onReply,
+}: {
+	interaction: AcpInteractionRequest;
+	onReply: (action: "submit" | "cancel", values?: Record<string, AcpInteractionValue>) => void;
+}) {
+	const t = useT();
+	const [values, setValues] = useState<Record<string, AcpInteractionValue>>(() =>
+		initialInteractionValues(interaction),
+	);
+	const [text, setText] = useState(
+		interaction.kind === "editor" ? (interaction.prefill ?? "") : "",
+	);
+	const setValue = (name: string, value: AcpInteractionValue) =>
+		setValues((current) => ({ ...current, [name]: value }));
+	const cancel = () => onReply("cancel");
+	return (
+		<section
+			data-testid="acp-interaction-prompt"
+			className="flex min-w-0 flex-col gap-8 border-t border-border-default bg-control-bg px-12 py-8"
+		>
+			<div className="flex min-w-0 flex-col gap-2">
+				<h3 className="tr-title-compact text-text-default">{t("acp.chat.interaction.title")}</h3>
+				<p className="break-words whitespace-pre-wrap text-text-default tr-text-ui">
+					{interaction.title}
+				</p>
+				{interaction.kind === "confirm" && interaction.message ? (
+					<p className="break-words whitespace-pre-wrap text-text-muted tr-text-metadata">
+						{interaction.message}
+					</p>
+				) : null}
+			</div>
+			{interaction.kind === "select" ? (
+				<div className="flex min-w-0 flex-wrap gap-4">
+					{interaction.options.map((option) => (
+						<Button
+							key={option}
+							type="button"
+							variant="outline"
+							size="m"
+							onClick={() => onReply("submit", { value: option })}
+						>
+							{option}
+						</Button>
+					))}
+				</div>
+			) : null}
+			{interaction.kind === "input" ? (
+				<input
+					value={text}
+					placeholder={interaction.placeholder ?? ""}
+					onChange={(event) => setText(event.currentTarget.value)}
+					onKeyDown={(event) => {
+						if (isImeComposing(event.nativeEvent)) return;
+						if (event.key === "Enter") {
+							event.preventDefault();
+							onReply("submit", { value: text });
+						}
+					}}
+					className={inputClass()}
+				/>
+			) : null}
+			{interaction.kind === "editor" ? (
+				<textarea
+					value={text}
+					rows={6}
+					onChange={(event) => setText(event.currentTarget.value)}
+					className={textareaClass("max-h-[40vh] min-h-[6lh] resize-y tr-code-text")}
+				/>
+			) : null}
+			{interaction.kind === "form" ? (
+				interaction.fields.length > 0 ? (
+					<div className="flex min-w-0 flex-col gap-8">
+						{interaction.fields.map((field) => (
+							<InteractionFieldControl
+								key={field.name}
+								field={field}
+								value={values[field.name]}
+								onChange={(value) => setValue(field.name, value)}
+							/>
+						))}
+					</div>
+				) : null
+			) : null}
+			<div className="flex min-w-0 flex-wrap gap-4">
+				<Button type="button" variant="outline" size="m" onClick={cancel}>
+					{t("common.cancel")}
+				</Button>
+				{interaction.kind === "select" ? null : (
+					<Button
+						type="button"
+						variant="primary"
+						size="m"
+						onClick={() => {
+							if (interaction.kind === "confirm") onReply("submit", { value: true });
+							else if (interaction.kind === "input" || interaction.kind === "editor") {
+								onReply("submit", { value: text });
+							} else onReply("submit", values);
+						}}
+					>
+						{interaction.kind === "confirm" ? t("chat.extUi.ok") : t("acp.chat.interaction.submit")}
+					</Button>
+				)}
+			</div>
+		</section>
+	);
+}
+
 async function dispatchAcpPrompt(params: {
 	workspaceId: string;
 	sessionId: string;
@@ -708,6 +960,7 @@ export function AcpChatPane({
 		isRunning ||
 		(isInterrupted && !snapshot?.summary.resumable) ||
 		snapshot?.permission !== null ||
+		snapshot?.interaction !== null ||
 		sending ||
 		attachments.pending > 0;
 	const isEmpty =
@@ -845,6 +1098,26 @@ export function AcpChatPane({
 		}
 	};
 
+	const replyToInteraction = async (
+		action: "submit" | "cancel",
+		values?: Record<string, AcpInteractionValue>,
+	) => {
+		const interaction = snapshot?.interaction;
+		if (!interaction) return;
+		const params = {
+			workspaceId,
+			sessionId,
+			requestId: interaction.requestId,
+			action,
+			...(values ? { values } : {}),
+		};
+		try {
+			await getTransport().request("acp.interaction.reply", params);
+		} catch {
+			actionFailed();
+		}
+	};
+
 	const submitOnShortcut = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (isImeComposing(event.nativeEvent)) return;
 		if (!event.metaKey && !event.ctrlKey && !event.altKey && slashCompletion.handleKeyDown(event)) {
@@ -856,6 +1129,33 @@ export function AcpChatPane({
 	};
 
 	const imageHandlers = acpImagePasteDropHandlers(attachments);
+	const addImageContent = attachments.addImageContent;
+
+	useEffect(() => {
+		const onCapture = (event: Event) => {
+			const detail = (event as CustomEvent<MediaCapturePayload>).detail;
+			if (detail.workspaceId !== workspaceId || detail.sessionId !== sessionId) return;
+			if (detail.note.trim()) {
+				setText((current) => [detail.note, current].filter((part) => part.trim()).join("\n\n"));
+			}
+			if (detail.capture?.kind === "image" && detail.image) {
+				addImageContent(detail.capture.fileName, {
+					type: "image",
+					mimeType: detail.image.mimeType,
+					data: detail.image.data,
+				});
+			} else if (detail.poster) {
+				addImageContent(`${detail.capture?.fileName ?? "capture"}.jpg`, {
+					type: "image",
+					mimeType: detail.poster.mimeType,
+					data: detail.poster.data,
+				});
+			}
+			requestAnimationFrame(() => promptRef.current?.focus());
+		};
+		window.addEventListener(MEDIA_CAPTURE_EVENT, onCapture);
+		return () => window.removeEventListener(MEDIA_CAPTURE_EVENT, onCapture);
+	}, [addImageContent, sessionId, workspaceId]);
 
 	return (
 		<section
@@ -1069,6 +1369,14 @@ export function AcpChatPane({
 							)}
 						</div>
 					</QuietScrollArea>
+
+					{snapshot.interaction ? (
+						<AcpInteractionPrompt
+							key={snapshot.interaction.requestId}
+							interaction={snapshot.interaction}
+							onReply={(action, values) => void replyToInteraction(action, values)}
+						/>
+					) : null}
 
 					{snapshot.permission ? (
 						<section

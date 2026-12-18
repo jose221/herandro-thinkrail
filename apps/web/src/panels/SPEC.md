@@ -47,7 +47,9 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
   `browser.snapshot` for a bounded text-only read; **DevTools** inspects console/REPL, network/CORS/cURL,
   and local/session storage with one-click Ask AI actions. **Capture** / **Highlight** save crisp CDP
   screenshots (or crop via `getDisplayMedia` in iframe fallback) and optional numbered region annotations
-  through `capture.save`; the temporary file is deleted when the attachment is sent or removed. The panel
+  through `capture.save`; the temporary file is deleted when the attachment is sent or removed. Capture
+  targets the active chat of either kind — a Pi chat or an ACP agent chat — and the ACP pane consumes the
+  same media-capture announcement as the Pi chat. The panel
   pauses hidden streams after 90 s hidden and resumes explicitly, so a background tab costs no renderer.
 - **`RequestsPane`** keeps a bounded per-workspace history and saved-request list in full Request/
   History/Saved tabs; every send goes through `http.request.send`, so headers, cookies and bodies reach

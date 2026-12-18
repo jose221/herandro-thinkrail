@@ -27,6 +27,11 @@ import {
 	type AcpClientCheckResult,
 	type AcpClientConfig,
 	type AcpConfigOption,
+	type AcpInteractionField,
+	type AcpInteractionOption,
+	type AcpInteractionReply,
+	type AcpInteractionRequest,
+	type AcpInteractionValue,
 	type AcpPermissionOption,
 	type AcpPermissionRequest,
 	type AcpPlanEntry,
@@ -38,6 +43,7 @@ import {
 	type AcpTranscriptEntry,
 	type AcpUsage,
 	DEFAULT_ACP_START_TIMEOUT_MS,
+	type ExtUiRequest,
 	IMAGE_MAX_BASE64_BYTES,
 	type ImageContent,
 	isAcpClientConfig,
@@ -86,6 +92,13 @@ const ACP_WRITE_FILE_BYTE_LIMIT = 2 * 1024 * 1024;
 const ACP_TERMINAL_COUNT_LIMIT = 10;
 const ACP_TERMINAL_OUTPUT_LIMIT = 1024 * 1024;
 const ACP_PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;
+const ACP_INTERACTION_TIMEOUT_MS = 5 * 60 * 1000;
+const ACP_INTERACTION_ID_LIMIT = 128;
+const ACP_INTERACTION_TITLE_LIMIT = 2_000;
+const ACP_INTERACTION_DESCRIPTION_LIMIT = 4_000;
+const ACP_INTERACTION_OPTION_LIMIT = 64;
+const ACP_INTERACTION_FIELD_LIMIT = 32;
+const ACP_INTERACTION_VALUE_LIMIT = 100_000;
 const ACP_SESSION_LIMIT = 500;
 const ACP_PERSIST_DEBOUNCE_MS = 100;
 const ACP_PERSIST_RETRY_MS = 500;
@@ -500,6 +513,18 @@ type PendingPermissionInput = Pick<
 	"requestId" | "toolCallId" | "title" | "options"
 >;
 
+type InteractionOutcome =
+	| { action: "submit"; values?: Record<string, AcpInteractionValue> }
+	| { action: "cancel" };
+
+interface PendingInteraction {
+	sessionId: string;
+	request: AcpInteractionRequest;
+	resolve: (outcome: InteractionOutcome) => void;
+	timer: ReturnType<typeof setTimeout>;
+	abortEntries: Array<{ signal: AbortSignal; listener: () => void }>;
+}
+
 interface TerminalProcess {
 	child: TerminalChild;
 	output: string;
@@ -518,6 +543,7 @@ interface LiveAcpSession {
 	booleanConfigOptionIds: Set<string>;
 	closing: boolean;
 	pendingPermission: PendingPermission | null;
+	pendingInteraction: PendingInteraction | null;
 	terminals: Map<string, TerminalProcess>;
 	pendingMessages: Map<string, AcpTranscriptEntry>;
 }
@@ -559,7 +585,7 @@ export interface AcpSessionManagerOptions {
 	getClient: (id: string) => AcpClientConfig | undefined;
 	getStartTimeout?: () => number;
 	resolveWorkspaceCwd: (workspaceId: string) => string;
-	resolveMcpServers?: (workspaceId: string, cwd: string) => AcpMcpHttpServer[];
+	resolveMcpServers?: (workspaceId: string, cwd: string, sessionId: string) => AcpMcpHttpServer[];
 	publish: (event: AcpSessionEvent) => void;
 	publishAuthTerminal: (clientKey: string, event: AcpAuthTerminalEvent) => boolean;
 	publishAuthEvent?: (clientKey: string, event: AcpAuthStatusEvent) => void;
@@ -608,6 +634,7 @@ function emptySnapshot(summary: AcpSessionSummary): AcpSessionSnapshot {
 		availableCommands: [],
 		usage: null,
 		permission: null,
+		interaction: null,
 	};
 }
 
@@ -976,6 +1003,179 @@ function hasControlCharacter(value: string): boolean {
 	return false;
 }
 
+function clampInteractionText(value: unknown, maxLength: number): string {
+	if (typeof value !== "string") return "";
+	return value.slice(0, maxLength);
+}
+
+function normalizeInteractionOptions(values: unknown): AcpInteractionOption[] {
+	if (!Array.isArray(values)) return [];
+	const options: AcpInteractionOption[] = [];
+	for (const entry of values.slice(0, ACP_INTERACTION_OPTION_LIMIT)) {
+		if (typeof entry === "string") {
+			const value = clampInteractionText(entry, ACP_INTERACTION_TITLE_LIMIT);
+			if (value) options.push({ value, label: value });
+		} else if (
+			isRecord(entry) &&
+			typeof entry.const === "string" &&
+			typeof entry.title === "string"
+		) {
+			const value = clampInteractionText(entry.const, ACP_INTERACTION_TITLE_LIMIT);
+			if (value) {
+				options.push({
+					value,
+					label: clampInteractionText(entry.title, ACP_INTERACTION_TITLE_LIMIT) || value,
+				});
+			}
+		}
+	}
+	return options;
+}
+
+function normalizeElicitationFields(requestedSchema: unknown): AcpInteractionField[] {
+	if (!isRecord(requestedSchema) || !isRecord(requestedSchema.properties)) return [];
+	const required = new Set(
+		Array.isArray(requestedSchema.required)
+			? requestedSchema.required.filter((value): value is string => typeof value === "string")
+			: [],
+	);
+	const fields: AcpInteractionField[] = [];
+	for (const [name, raw] of Object.entries(requestedSchema.properties)) {
+		if (fields.length >= ACP_INTERACTION_FIELD_LIMIT) break;
+		if (!boundedString(name, ACP_INTERACTION_ID_LIMIT) || hasControlCharacter(name)) continue;
+		if (!isRecord(raw) || typeof raw.type !== "string") continue;
+		const label = clampInteractionText(
+			typeof raw.title === "string" && raw.title ? raw.title : name,
+			ACP_INTERACTION_TITLE_LIMIT,
+		);
+		const description =
+			typeof raw.description === "string" && raw.description
+				? clampInteractionText(raw.description, ACP_INTERACTION_DESCRIPTION_LIMIT)
+				: undefined;
+		const base = {
+			name,
+			label,
+			...(required.has(name) ? { required: true } : {}),
+			...(description ? { description } : {}),
+		};
+		if (raw.type === "string") {
+			const options =
+				normalizeInteractionOptions(raw.oneOf).length > 0
+					? normalizeInteractionOptions(raw.oneOf)
+					: normalizeInteractionOptions(raw.enum);
+			if (options.length > 0) {
+				fields.push({
+					...base,
+					type: "select",
+					options,
+					...(typeof raw.default === "string" &&
+					options.some((option) => option.value === raw.default)
+						? { default: raw.default }
+						: {}),
+				});
+			} else {
+				fields.push({
+					...base,
+					type: "text",
+					...(typeof raw.default === "string"
+						? { default: clampInteractionText(raw.default, ACP_INTERACTION_VALUE_LIMIT) }
+						: {}),
+				});
+			}
+		} else if (raw.type === "number" || raw.type === "integer") {
+			fields.push({
+				...base,
+				type: raw.type,
+				...(typeof raw.minimum === "number" && Number.isFinite(raw.minimum)
+					? { minimum: raw.minimum }
+					: {}),
+				...(typeof raw.maximum === "number" && Number.isFinite(raw.maximum)
+					? { maximum: raw.maximum }
+					: {}),
+				...(typeof raw.default === "number" && Number.isFinite(raw.default)
+					? { default: raw.default }
+					: {}),
+			});
+		} else if (raw.type === "boolean") {
+			fields.push({
+				...base,
+				type: "boolean",
+				...(typeof raw.default === "boolean" ? { default: raw.default } : {}),
+			});
+		} else if (raw.type === "array" && isRecord(raw.items)) {
+			const options =
+				normalizeInteractionOptions(raw.items.anyOf).length > 0
+					? normalizeInteractionOptions(raw.items.anyOf)
+					: normalizeInteractionOptions(raw.items.enum);
+			if (options.length === 0) continue;
+			const defaults = Array.isArray(raw.default)
+				? raw.default.filter(
+						(value): value is string =>
+							typeof value === "string" && options.some((option) => option.value === value),
+					)
+				: [];
+			fields.push({
+				...base,
+				type: "multiselect",
+				options,
+				...(defaults.length > 0 ? { default: defaults } : {}),
+			});
+		}
+	}
+	return fields;
+}
+
+function interactionFromDialogRequest(
+	request: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }>,
+): AcpInteractionRequest {
+	const common = {
+		requestId: randomUUID(),
+		...(request.toolCallId
+			? { toolCallId: clampInteractionText(request.toolCallId, ACP_INTERACTION_ID_LIMIT) }
+			: {}),
+		title: clampInteractionText(request.title, ACP_INTERACTION_TITLE_LIMIT),
+	};
+	switch (request.kind) {
+		case "select":
+			return {
+				...common,
+				kind: "select",
+				options: request.options
+					.slice(0, ACP_INTERACTION_OPTION_LIMIT)
+					.map((option) => clampInteractionText(option, ACP_INTERACTION_TITLE_LIMIT)),
+			};
+		case "confirm":
+			return {
+				...common,
+				kind: "confirm",
+				message: clampInteractionText(request.message, ACP_INTERACTION_DESCRIPTION_LIMIT),
+			};
+		case "input":
+			return {
+				...common,
+				kind: "input",
+				...(request.placeholder !== undefined
+					? {
+							placeholder: clampInteractionText(
+								request.placeholder,
+								ACP_INTERACTION_DESCRIPTION_LIMIT,
+							),
+						}
+					: {}),
+			};
+		case "editor":
+			return {
+				...common,
+				kind: "editor",
+				...(request.prefill !== undefined
+					? {
+							prefill: clampInteractionText(request.prefill, ACP_INTERACTION_VALUE_LIMIT),
+						}
+					: {}),
+			};
+	}
+}
+
 function isExecutableUnavailable(error: Error): boolean {
 	const code = "code" in error && typeof error.code === "string" ? error.code : undefined;
 	return ["EACCES", "ENOENT", "ENOTDIR"].includes(code ?? "");
@@ -1208,6 +1408,7 @@ function normalizeStoredSession(value: unknown): StoredAcpSession | null {
 					}
 				: null,
 		permission: null,
+		interaction: null,
 	};
 	if (
 		!boundedString(value.agentSessionId, 512) ||
@@ -1439,6 +1640,10 @@ export class AcpSessionManager {
 
 	get(workspaceId: string, sessionId: string): AcpSessionSnapshot {
 		return structuredClone(this.getRecord(workspaceId, sessionId).snapshot);
+	}
+
+	workspaceIdOfSession(sessionId: string): string | undefined {
+		return this.records.get(sessionId)?.snapshot.summary.workspaceId;
 	}
 
 	async checkClient(clientId: string): Promise<AcpClientCheckResult> {
@@ -2008,7 +2213,11 @@ export class AcpSessionManager {
 			try {
 				const { live, initialized } = await this.openSession(record, config, cwd);
 				const mcpServers =
-					this.options.resolveMcpServers?.(record.snapshot.summary.workspaceId, cwd) ?? [];
+					this.options.resolveMcpServers?.(
+						record.snapshot.summary.workspaceId,
+						cwd,
+						record.snapshot.summary.id,
+					) ?? [];
 				const created = await this.createAgentSession(live.connection, cwd, timeoutMs, mcpServers);
 				live.agentSessionId = created.sessionId;
 				record.agentSessionId = created.sessionId;
@@ -2088,7 +2297,11 @@ export class AcpSessionManager {
 			}
 			live.v2StateUpdateReceived = false;
 			const mcpServers =
-				this.options.resolveMcpServers?.(record.snapshot.summary.workspaceId, cwd) ?? [];
+				this.options.resolveMcpServers?.(
+					record.snapshot.summary.workspaceId,
+					cwd,
+					record.snapshot.summary.id,
+				) ?? [];
 			const loaded = await this.resumeAgentSession(
 				live.connection,
 				cwd,
@@ -2190,6 +2403,9 @@ export class AcpSessionManager {
 		if (live.pendingPermission) {
 			this.resolvePermission(live, { outcome: "cancelled" });
 		}
+		if (live.pendingInteraction) {
+			this.resolveInteraction(live, { action: "cancel" });
+		}
 		await this.cancelAgentSession(live.connection, live.agentSessionId);
 		return { ok: true };
 	}
@@ -2208,6 +2424,49 @@ export class AcpSessionManager {
 		const selected = pending.options.find((option) => option.optionId === optionId);
 		if (!selected) throw new Error("Choose one of the available ACP permission options.");
 		this.resolvePermission(live, { outcome: "selected", optionId });
+		return { ok: true };
+	}
+
+	requestToolDialog(
+		sessionId: string,
+		request: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }>,
+		signal?: AbortSignal,
+	): Promise<string | boolean | null> | null {
+		const record = this.records.get(sessionId);
+		const live = this.live.get(sessionId);
+		if (!record || !live || live.closing) return null;
+		const signals = [live.connection.connection.signal];
+		if (signal && signal !== signals[0]) signals.push(signal);
+		return this.waitForInteraction(
+			record,
+			live,
+			interactionFromDialogRequest(request),
+			signals,
+		).then((outcome) => {
+			if (outcome.action !== "submit") return request.kind === "confirm" ? false : null;
+			const value = outcome.values?.value;
+			if (request.kind === "confirm") return value === true;
+			return typeof value === "string" ? value : null;
+		});
+	}
+
+	async replyInteraction(
+		workspaceId: string,
+		sessionId: string,
+		reply: AcpInteractionReply,
+	): Promise<{ ok: true }> {
+		this.getRecord(workspaceId, sessionId);
+		const live = this.requireLive(sessionId);
+		const pending = live.pendingInteraction;
+		if (!pending || pending.request.requestId !== reply.requestId) {
+			throw new Error("This ACP interaction is no longer active.");
+		}
+		if (reply.action === "cancel") {
+			this.resolveInteraction(live, { action: "cancel" });
+			return { ok: true };
+		}
+		const values = this.normalizeInteractionReply(pending.request, reply.values);
+		this.resolveInteraction(live, { action: "submit", values });
 		return { ok: true };
 	}
 
@@ -2321,6 +2580,7 @@ export class AcpSessionManager {
 		appV1.onRequest(methods.client.session.requestPermission, () => ({
 			outcome: { outcome: "cancelled" as const },
 		}));
+		appV1.onRequest(methods.client.elicitation.create, () => ({ action: "cancel" as const }));
 
 		const appV2 = AcpV2.client();
 		appV2.onNotification(AcpV2.methods.client.session.update, ({ params }) => {
@@ -2366,6 +2626,9 @@ export class AcpSessionManager {
 		});
 		appV2.onRequest(AcpV2.methods.client.session.requestPermission, () => ({
 			outcome: { outcome: "cancelled" as const },
+		}));
+		appV2.onRequest(AcpV2.methods.client.elicitation.create, () => ({
+			action: "cancel" as const,
 		}));
 
 		let connection: ConnectedAcp | undefined;
@@ -2852,6 +3115,9 @@ export class AcpSessionManager {
 				signal,
 			),
 		);
+		appV1.onRequest(methods.client.elicitation.create, ({ params, signal }) =>
+			this.answerElicitation(record, live, params, signal),
+		);
 		appV1.onRequest(methods.client.fs.readTextFile, async ({ params }) => {
 			this.assertAgentSession(live, params.sessionId);
 			const root = this.options.resolveWorkspaceCwd(record.snapshot.summary.workspaceId);
@@ -2943,6 +3209,9 @@ export class AcpSessionManager {
 				);
 			},
 		);
+		appV2.onRequest(AcpV2.methods.client.elicitation.create, ({ params, signal }) =>
+			this.answerElicitation(record, live, params, signal),
+		);
 
 		const connected = await this.connectClient(config, cwd, { v1: appV1, v2: appV2 });
 		live.connection = connected;
@@ -2953,6 +3222,7 @@ export class AcpSessionManager {
 		live.booleanConfigOptionIds = new Set();
 		live.closing = false;
 		live.pendingPermission = null;
+		live.pendingInteraction = null;
 		live.terminals = new Map();
 		live.pendingMessages = new Map();
 		this.live.set(sessionId, live);
@@ -3188,6 +3458,7 @@ export class AcpSessionManager {
 						auth: { terminal: true },
 						plan: {},
 						session: { configOptions: { boolean: {} }, notices: {} },
+						elicitation: { form: {} },
 					},
 					clientInfo: { name: "ThinkRail", version: this.options.clientVersion },
 				}),
@@ -3218,7 +3489,7 @@ export class AcpSessionManager {
 			connection.connection.agent.request(AcpV2.methods.agent.initialize, {
 				protocolVersion: ACP_V2,
 				info: { name: "ThinkRail", version: this.options.clientVersion },
-				capabilities: { auth: { terminal: {} } },
+				capabilities: { auth: { terminal: {} }, elicitation: { form: {} } },
 			}),
 			timeoutMs,
 			cancelledPromise,
@@ -3228,12 +3499,17 @@ export class AcpSessionManager {
 			.info;
 		const v2Title = v2Info?.title ?? v2Info?.name;
 		const v2Meta = extractAccountMetadata(initialized);
+		const v2SessionCapabilities = initialized.capabilities?.session as
+			| { mcp?: { http?: unknown } | null }
+			| null
+			| undefined;
+		const supportsHttpMcp = v2SessionCapabilities?.mcp?.http != null;
 		return {
 			protocolVersion: initialized.protocolVersion,
 			authMethods: v2AuthMethods,
 			canResumeSession: initialized.capabilities?.session != null,
 			canLogout: v2AuthMethods.length > 0,
-			supportsHttpMcp: false,
+			supportsHttpMcp,
 			...(v2Title ? { agentTitle: v2Title } : {}),
 			...(v2Info?.version ? { agentVersion: v2Info.version } : {}),
 			...v2Meta,
@@ -3280,7 +3556,7 @@ export class AcpSessionManager {
 		const setup = await this.requestWithTimeout(
 			connection.connection.agent.request(AcpV2.methods.agent.session.new, {
 				cwd,
-				mcpServers: [],
+				mcpServers: effectiveMcp,
 			}),
 			timeoutMs,
 		);
@@ -3310,7 +3586,7 @@ export class AcpSessionManager {
 			connection.connection.agent.request(AcpV2.methods.agent.session.resume, {
 				cwd,
 				sessionId,
-				mcpServers: [],
+				mcpServers: effectiveMcp,
 			}),
 			timeoutMs,
 		);
@@ -3952,6 +4228,182 @@ export class AcpSessionManager {
 		live.pendingMessages.clear();
 	}
 
+	private async answerElicitation(
+		record: StoredAcpSession,
+		live: LiveAcpSession,
+		params: unknown,
+		signal: AbortSignal,
+	): Promise<
+		| { action: "accept"; content: Record<string, AcpInteractionValue> }
+		| { action: "cancel" }
+		| { action: "decline" }
+	> {
+		const raw = isRecord(params) ? params : {};
+		if (raw.mode !== "form") return { action: "cancel" };
+		if (
+			typeof raw.sessionId === "string" &&
+			raw.sessionId.length > 0 &&
+			raw.sessionId !== live.agentSessionId
+		) {
+			return { action: "cancel" };
+		}
+		const message = clampInteractionText(raw.message, ACP_INTERACTION_TITLE_LIMIT);
+		if (!message) return { action: "cancel" };
+		const fields = normalizeElicitationFields(raw.requestedSchema);
+		const interaction: AcpInteractionRequest = {
+			requestId: randomUUID(),
+			kind: "form",
+			title: message,
+			fields,
+			...(typeof raw.toolCallId === "string" && raw.toolCallId
+				? { toolCallId: clampInteractionText(raw.toolCallId, ACP_INTERACTION_ID_LIMIT) }
+				: {}),
+		};
+		const outcome = await this.waitForInteraction(record, live, interaction, [signal]);
+		if (outcome.action !== "submit") return { action: "cancel" };
+		const content: Record<string, AcpInteractionValue> = {};
+		for (const field of fields) {
+			const value = outcome.values?.[field.name];
+			if (value !== undefined) content[field.name] = value;
+		}
+		return { action: "accept", content };
+	}
+
+	private normalizeInteractionReply(
+		request: AcpInteractionRequest,
+		rawValues: unknown,
+	): Record<string, AcpInteractionValue> {
+		if (!isRecord(rawValues)) throw new Error("Enter a response before submitting.");
+		const readValue = (name: string): unknown => rawValues[name];
+		if (request.kind === "select") {
+			const value = readValue("value");
+			if (typeof value !== "string" || !request.options.includes(value)) {
+				throw new Error("Choose one of the available options.");
+			}
+			return { value };
+		}
+		if (request.kind === "confirm") {
+			const value = readValue("value");
+			if (typeof value !== "boolean") throw new Error("Confirm or cancel this action.");
+			return { value };
+		}
+		if (request.kind === "input" || request.kind === "editor") {
+			const value = readValue("value");
+			if (typeof value !== "string" || value.length > ACP_INTERACTION_VALUE_LIMIT) {
+				throw new Error("The entered response is invalid.");
+			}
+			return { value };
+		}
+		const normalized: Record<string, AcpInteractionValue> = {};
+		for (const field of request.fields) {
+			const value = readValue(field.name);
+			if (value === undefined || value === null) {
+				if (field.required) throw new Error(`Fill in ${field.label || field.name}.`);
+				continue;
+			}
+			switch (field.type) {
+				case "text": {
+					if (typeof value !== "string" || value.length > ACP_INTERACTION_VALUE_LIMIT) {
+						throw new Error("The entered response is invalid.");
+					}
+					normalized[field.name] = value;
+					break;
+				}
+				case "number":
+				case "integer": {
+					if (typeof value !== "number" || !Number.isFinite(value)) {
+						throw new Error("Enter a valid number.");
+					}
+					if (field.type === "integer" && !Number.isInteger(value)) {
+						throw new Error("Enter a whole number.");
+					}
+					if (field.minimum !== undefined && value < field.minimum) {
+						throw new Error("The number is out of range.");
+					}
+					if (field.maximum !== undefined && value > field.maximum) {
+						throw new Error("The number is out of range.");
+					}
+					normalized[field.name] = value;
+					break;
+				}
+				case "boolean": {
+					if (typeof value !== "boolean") throw new Error("Choose yes or no.");
+					normalized[field.name] = value;
+					break;
+				}
+				case "select": {
+					if (value === "" && !field.required) continue;
+					if (
+						typeof value !== "string" ||
+						!field.options.some((option) => option.value === value)
+					) {
+						throw new Error("Choose one of the available options.");
+					}
+					normalized[field.name] = value;
+					break;
+				}
+				case "multiselect": {
+					if (
+						!Array.isArray(value) ||
+						value.some(
+							(entry) =>
+								typeof entry !== "string" ||
+								!field.options.some((option) => option.value === entry),
+						)
+					) {
+						throw new Error("Choose only the available options.");
+					}
+					normalized[field.name] = [...new Set(value)];
+					break;
+				}
+			}
+		}
+		return normalized;
+	}
+
+	private async waitForInteraction(
+		record: StoredAcpSession,
+		live: LiveAcpSession,
+		request: AcpInteractionRequest,
+		signals: AbortSignal[],
+	): Promise<InteractionOutcome> {
+		if (live.pendingInteraction) return { action: "cancel" };
+		if (signals.some((signal) => signal.aborted)) return { action: "cancel" };
+		return new Promise((resolvePromise) => {
+			const resolve = (outcome: InteractionOutcome) => resolvePromise(outcome);
+			const timer = setTimeout(() => {
+				this.resolveInteraction(live, { action: "cancel" });
+			}, ACP_INTERACTION_TIMEOUT_MS);
+			const abortEntries: PendingInteraction["abortEntries"] = [];
+			live.pendingInteraction = {
+				sessionId: record.snapshot.summary.id,
+				request,
+				resolve,
+				timer,
+				abortEntries,
+			};
+			record.snapshot.interaction = request;
+			try {
+				this.setState(record, "needs-input");
+			} catch {
+				record.snapshot.summary.state = "needs-input";
+				this.publishState(record);
+				log.warn("ACP interaction state could not be persisted");
+			}
+			this.emit({
+				type: "interaction",
+				sessionId: record.snapshot.summary.id,
+				interaction: request,
+			});
+			for (const signal of signals) {
+				const listener = () => this.resolveInteraction(live, { action: "cancel" });
+				abortEntries.push({ signal, listener });
+				signal.addEventListener("abort", listener, { once: true });
+				if (signal.aborted) listener();
+			}
+		});
+	}
+
 	private async waitForPermission(
 		record: StoredAcpSession,
 		live: LiveAcpSession,
@@ -4015,6 +4467,15 @@ export class AcpSessionManager {
 		return permissionIsGranted(result.outcome, options);
 	}
 
+	private restoreLiveState(record: StoredAcpSession, live: LiveAcpSession): void {
+		if (live.closing || live.pendingPermission || live.pendingInteraction) return;
+		if (live.connection.version === ACP_V1) {
+			this.setState(record, live.promptRunning ? "running" : "idle");
+		} else if (!live.promptRunning) {
+			this.setState(record, "idle");
+		}
+	}
+
 	private resolvePermission(live: LiveAcpSession, outcome: PermissionOutcome): void {
 		const pending = live.pendingPermission;
 		if (!pending) return;
@@ -4029,13 +4490,35 @@ export class AcpSessionManager {
 			try {
 				this.persist();
 				this.emit({ type: "permission", sessionId: record.snapshot.summary.id, permission: null });
-				if (!live.closing && live.connection.version === ACP_V1) {
-					this.setState(record, live.promptRunning ? "running" : "idle");
-				} else if (!live.closing && !live.promptRunning) {
-					this.setState(record, "idle");
-				}
+				this.restoreLiveState(record, live);
 			} catch {
 				log.warn("ACP permission state could not be persisted");
+			}
+		}
+		pending.resolve(outcome);
+	}
+
+	private resolveInteraction(live: LiveAcpSession, outcome: InteractionOutcome): void {
+		const pending = live.pendingInteraction;
+		if (!pending) return;
+		clearTimeout(pending.timer);
+		for (const entry of pending.abortEntries) {
+			entry.signal.removeEventListener("abort", entry.listener);
+		}
+		live.pendingInteraction = null;
+		const record = this.records.get(pending.sessionId);
+		if (record) {
+			record.snapshot.interaction = null;
+			try {
+				this.persist();
+				this.emit({
+					type: "interaction",
+					sessionId: record.snapshot.summary.id,
+					interaction: null,
+				});
+				this.restoreLiveState(record, live);
+			} catch {
+				log.warn("ACP interaction state could not be persisted");
 			}
 		}
 		pending.resolve(outcome);
@@ -4230,6 +4713,7 @@ export class AcpSessionManager {
 		live.promptRunning = false;
 		this.flushPendingMessages(record, live);
 		if (live.pendingPermission) this.resolvePermission(live, { outcome: "cancelled" });
+		if (live.pendingInteraction) this.resolveInteraction(live, { action: "cancel" });
 		await Promise.all(
 			[...live.terminals.values()].map((terminal) => this.terminateTerminal(terminal)),
 		);
@@ -4245,6 +4729,7 @@ export class AcpSessionManager {
 		this.resolveV2PromptTurn(live);
 		live.promptRunning = false;
 		if (live.pendingPermission) this.resolvePermission(live, { outcome: "cancelled" });
+		if (live.pendingInteraction) this.resolveInteraction(live, { action: "cancel" });
 		await Promise.all(
 			[...live.terminals.values()].map((terminal) => this.terminateTerminal(terminal)),
 		);

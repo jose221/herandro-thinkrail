@@ -4,7 +4,7 @@ import type {
 	ExtensionToolContext,
 	ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { HOST_INLINE_FACTORIES } from "../agent";
+import { createWebUiContext, HOST_INLINE_FACTORIES } from "../agent";
 import { logger } from "../log";
 
 const log = logger("acp-mcp");
@@ -27,12 +27,13 @@ const EXCLUDED_TOOLS = new Set([
 const MAX_TOKENS = 256;
 
 interface TokenTarget {
+	sessionId: string;
 	workspaceId: string;
 	cwd: string;
 }
 
 const tokenToTarget = new Map<string, TokenTarget>();
-const workspaceToToken = new Map<string, string>();
+const sessionToToken = new Map<string, string>();
 
 let cachedTools: Map<string, ToolDefinition> | null = null;
 
@@ -67,14 +68,19 @@ function collectThinkrailTools(): Map<string, ToolDefinition> {
 	return tools;
 }
 
-function buildToolContext(cwd: string, tools: Map<string, ToolDefinition>): ExtensionToolContext {
+function buildToolContext(
+	target: TokenTarget,
+	tools: Map<string, ToolDefinition>,
+	toolCallId: string,
+): ExtensionToolContext {
 	return {
-		cwd,
-		hasUI: false,
+		cwd: target.cwd,
+		hasUI: true,
+		ui: createWebUiContext(target.sessionId, () => toolCallId),
 		sessionManager: {
-			getSessionId: () => "acp",
-			getSessionDir: () => cwd,
-			getCwd: () => cwd,
+			getSessionId: () => target.sessionId,
+			getSessionDir: () => target.cwd,
+			getCwd: () => target.cwd,
 			getEntries: () => [],
 			getBranch: () => [],
 			getLeafId: () => null,
@@ -89,25 +95,31 @@ function buildToolContext(cwd: string, tools: Map<string, ToolDefinition>): Exte
 		getSystemPrompt: () => "",
 		tools: [...tools.values()].map((t) => ({ name: t.name, description: t.description })),
 		executeTool: async (name: string, input: Record<string, unknown>, signal?: AbortSignal) => {
-			const target = tools.get(name);
-			if (!target) throw new Error(`Unknown tool: ${name}`);
-			return target.execute(
-				`acp-nested-${randomBytes(6).toString("hex")}`,
+			const nested = tools.get(name);
+			if (!nested) throw new Error(`Unknown tool: ${name}`);
+			const nestedCallId = `acp-nested-${randomBytes(6).toString("hex")}`;
+			return nested.execute(
+				nestedCallId,
 				input as never,
 				signal,
 				undefined,
-				buildToolContext(cwd, tools),
+				buildToolContext(target, tools, nestedCallId),
 			);
 		},
 	} as unknown as ExtensionToolContext;
 }
 
-export function getOrCreateWorkspaceToken(workspaceId: string, cwd: string): string {
-	const existingToken = workspaceToToken.get(workspaceId);
+export function getOrCreateSessionToken(
+	sessionId: string,
+	workspaceId: string,
+	cwd: string,
+): string {
+	const existingToken = sessionToToken.get(sessionId);
 	if (existingToken) {
 		const target = tokenToTarget.get(existingToken);
 		if (target) {
 			target.cwd = cwd;
+			target.workspaceId = workspaceId;
 			return existingToken;
 		}
 	}
@@ -116,12 +128,12 @@ export function getOrCreateWorkspaceToken(workspaceId: string, cwd: string): str
 		if (oldest) {
 			const oldTarget = tokenToTarget.get(oldest);
 			tokenToTarget.delete(oldest);
-			if (oldTarget) workspaceToToken.delete(oldTarget.workspaceId);
+			if (oldTarget) sessionToToken.delete(oldTarget.sessionId);
 		}
 	}
 	const token = randomBytes(24).toString("hex");
-	tokenToTarget.set(token, { workspaceId, cwd });
-	workspaceToToken.set(workspaceId, token);
+	tokenToTarget.set(token, { sessionId, workspaceId, cwd });
+	sessionToToken.set(sessionId, token);
 	return token;
 }
 
@@ -203,7 +215,7 @@ export async function handleAcpMcpRequest(req: Request, pathname: string): Promi
 				args as never,
 				req.signal,
 				undefined,
-				buildToolContext(target.cwd, tools),
+				buildToolContext(target, tools, callId),
 			);
 			return jsonRpcResult(id, {
 				content: result?.content ?? [],

@@ -2275,6 +2275,76 @@ export interface AcpPermissionRequest {
 	options: AcpPermissionOption[];
 }
 
+export type AcpInteractionValue = string | number | boolean | string[];
+
+export interface AcpInteractionOption {
+	value: string;
+	label: string;
+}
+
+export type AcpInteractionField =
+	| {
+			type: "text";
+			name: string;
+			label: string;
+			description?: string;
+			required?: boolean;
+			default?: string;
+	  }
+	| {
+			type: "number" | "integer";
+			name: string;
+			label: string;
+			description?: string;
+			required?: boolean;
+			minimum?: number;
+			maximum?: number;
+			default?: number;
+	  }
+	| {
+			type: "boolean";
+			name: string;
+			label: string;
+			description?: string;
+			required?: boolean;
+			default?: boolean;
+	  }
+	| {
+			type: "select";
+			name: string;
+			label: string;
+			description?: string;
+			required?: boolean;
+			options: AcpInteractionOption[];
+			default?: string;
+	  }
+	| {
+			type: "multiselect";
+			name: string;
+			label: string;
+			description?: string;
+			required?: boolean;
+			options: AcpInteractionOption[];
+			default?: string[];
+	  };
+
+export type AcpInteractionRequest = (
+	| { kind: "select"; title: string; options: string[] }
+	| { kind: "confirm"; title: string; message: string }
+	| { kind: "input"; title: string; placeholder?: string }
+	| { kind: "editor"; title: string; prefill?: string }
+	| { kind: "form"; title: string; fields: AcpInteractionField[] }
+) & {
+	requestId: string;
+	toolCallId?: string;
+};
+
+export interface AcpInteractionReply {
+	requestId: string;
+	action: "submit" | "cancel";
+	values?: Record<string, AcpInteractionValue>;
+}
+
 export interface AcpPlanEntry {
 	content: string;
 	status: "pending" | "in_progress" | "completed";
@@ -2313,6 +2383,7 @@ export interface AcpSessionSnapshot {
 	availableCommands: AcpAvailableCommand[];
 	usage: AcpUsage | null;
 	permission: AcpPermissionRequest | null;
+	interaction: AcpInteractionRequest | null;
 }
 
 export interface AcpAuthMethodSummary {
@@ -2343,6 +2414,11 @@ export type AcpSessionEvent =
 	  }
 	| { type: "toolCall"; sessionId: string; toolCall: AcpToolCallSummary }
 	| { type: "permission"; sessionId: string; permission: AcpPermissionRequest | null }
+	| {
+			type: "interaction";
+			sessionId: string;
+			interaction: AcpInteractionRequest | null;
+	  }
 	| { type: "plan"; sessionId: string; entries: AcpPlanEntry[] }
 	| { type: "mode"; sessionId: string; mode: string }
 	| { type: "configOption"; sessionId: string; option: AcpConfigOption }

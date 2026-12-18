@@ -54,6 +54,17 @@ function intercepted(sessionId: string, message: string, level: "info" | "warnin
 
 type DialogRequest = Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }>;
 
+export type ExtUiDialogRouter = (
+	sessionId: string,
+	request: DialogRequest,
+	opts?: ExtensionUIDialogOptions,
+) => Promise<string | boolean | null> | null;
+
+let dialogRouter: ExtUiDialogRouter | null = null;
+export function setExtUiDialogRouter(router: ExtUiDialogRouter | null): void {
+	dialogRouter = router;
+}
+
 interface Pending {
 	sessionId: string;
 	request: DialogRequest;
@@ -121,6 +132,10 @@ function bridgeDialog(
 	request: DialogRequest,
 	opts?: ExtensionUIDialogOptions,
 ): Promise<string | boolean | null> {
+	const routed = dialogRouter?.(sessionId, request, opts);
+	if (routed) {
+		return routed.catch(() => (request.kind === "confirm" ? false : null));
+	}
 	return new Promise((resolve) => {
 		const { id } = request;
 		let settled = false;

@@ -204,6 +204,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `ACP_PROTOCOL_VERSION` (v96) gates those operations. The explicit `acp.client.models` Settings request,
   gated at `ACP_MODEL_CATALOG_PROTOCOL_VERSION` (v99), opens a temporary per-client ACP session and
   returns only that client's bounded model options; it never contributes to Pi's provider catalog.
+  `ACP_INTERACTION_PROTOCOL_VERSION` (v159) adds the bounded `AcpInteraction*` request/reply types, the
+  transient snapshot `interaction` field and `interaction` event, and `acp.interaction.reply` for answers
+  to agent elicitations and ThinkRail tool dialogs; these never reuse Pi extension-UI ids or subscribe an
+  ACP chat to Pi session state.
   `ACP_AUTH_PROTOCOL_VERSION` (v102) adds user-triggered ACP auth methods, agent-managed authenticate,
   and an ephemeral client-addressed terminal-auth flow. Auth descriptors sent to the browser are limited
   to id/name/description/type; auth-launch arguments and environment stay host-side. A start-cancel request

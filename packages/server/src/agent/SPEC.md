@@ -813,6 +813,8 @@ projects ACP sessions into Pi state.
     `"started"`/`"queued"` — which then answers every pending dialog of that chat; a message an input
     extension `"handled"`, or one preflight rejects (no model, no credentials), leaves the dialog open, and
     the queue's own re-queuing in `removeQueuedSession` cancels nothing),
+    `setExtUiDialogRouter` lets the host route dialogs for non-Pi session ids (ACP chats) to another UI
+    before falling back to the browser publisher; unhandled sessions keep the Pi flow.
     `notifyExtUi`, `notifyExtensionError` (pi's `ExtensionError` → one client-visible `error` notify
     carrying extension + event + cause — the cause capped at 500 chars because `error.error` is
     remote-shaped, and the extension named by its **directory** when its file is an anonymous

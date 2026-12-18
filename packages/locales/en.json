@@ -15,6 +15,8 @@
 	"acp.chat.imageAlt": "Agent chat image",
 	"acp.chat.imageLimit": "Too large. Attach a smaller image.",
 	"acp.chat.imageUnsupported": "This image type isn't supported.",
+	"acp.chat.interaction.submit": "Continue",
+	"acp.chat.interaction.title": "Agent question",
 	"acp.chat.loadFailed": "Couldn't load this ACP chat.",
 	"acp.chat.loading": "Loading agent chat…",
 	"acp.chat.mode": "Agent mode",

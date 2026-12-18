@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	ACP_MCP_ROUTE_PREFIX,
-	getOrCreateWorkspaceToken,
+	getOrCreateSessionToken,
 	handleAcpMcpRequest,
 	listBridgedToolNames,
 } from "./acpMcpBridge";
@@ -16,7 +16,7 @@ test("acpMcpBridge exposes ThinkRail IDE tools and excludes base CLI tools", asy
 	expect(names).not.toContain("write");
 	expect(names).not.toContain("edit");
 
-	const token = getOrCreateWorkspaceToken("ws-test", "/tmp/ws-test");
+	const token = getOrCreateSessionToken("acp-test", "ws-test", "/tmp/ws-test");
 	const url = `http://127.0.0.1${ACP_MCP_ROUTE_PREFIX}${token}`;
 
 	const initRes = await handleAcpMcpRequest(

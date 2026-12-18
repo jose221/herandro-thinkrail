@@ -2821,6 +2821,12 @@ const handlers: WsHandlers = {
 			params.requestId,
 			params.optionId,
 		),
+	"acp.interaction.reply": (params, ctx) =>
+		acpManager(ctx).replyInteraction(params.workspaceId, params.sessionId, {
+			requestId: params.requestId,
+			action: params.action,
+			...(params.values ? { values: params.values } : {}),
+		}),
 	"acp.session.setMode": (params, ctx) =>
 		acpManager(ctx).setMode(params.workspaceId, params.sessionId, params.modeId),
 	"acp.session.setConfigOption": (params, ctx) =>

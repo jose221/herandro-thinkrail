@@ -227,6 +227,7 @@ test("ACP model choices open a separate ACP chat without changing Pi", async ({ 
 		availableCommands: [],
 		usage: null,
 		permission: null,
+		interaction: null,
 	});
 
 	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
@@ -381,6 +382,7 @@ test("new workspace dialog allows picking an available ACP model for project fol
 		availableCommands: [],
 		usage: null,
 		permission: null,
+		interaction: null,
 	});
 
 	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
@@ -775,6 +777,7 @@ test("ACP effort progressive bar works in workspace creation, ACP chat, Settings
 		availableCommands: [],
 		usage: null,
 		permission: null,
+		interaction: null,
 	});
 
 	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {

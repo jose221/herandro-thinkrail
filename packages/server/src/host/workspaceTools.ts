@@ -34,6 +34,7 @@ import {
 	WorkspaceCreationStopped,
 	workspaceDiffStats,
 } from "../workspaces";
+import { acpSessionWorkspaceId } from "./acpSessionWorkspace";
 import { nudgeBaseRefWorkspaces } from "./fsNudge";
 
 const log = logger("host");
@@ -55,7 +56,7 @@ export const workspaceToolsHost: WorkspaceToolsHost = {
 };
 
 function callerWorkspace(sessionId: string): Workspace {
-	const workspaceId = getSessionWorkspaceId(sessionId);
+	const workspaceId = getSessionWorkspaceId(sessionId) ?? acpSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("Workspace tools are only available in a top-level chat.");
 	return getWorkspace(workspaceId);
 }

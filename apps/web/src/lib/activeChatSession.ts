@@ -6,5 +6,7 @@ export function activeChatSessionId(workspaceId: string): string | null {
 	const tab = (state.tabsByWorkspace[workspaceId] ?? []).find(
 		(candidate) => candidate.id === tabId,
 	);
-	return tab?.kind === "chat" ? tab.sessionId : null;
+	if (tab?.kind === "chat") return tab.sessionId;
+	if (tab?.kind === "acp-chat") return tab.acpSessionId;
+	return null;
 }

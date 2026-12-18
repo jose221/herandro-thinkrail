@@ -85,6 +85,7 @@ import {
 	setDisabledExtensionsResolver,
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
+	setExtUiDialogRouter,
 	setExtUiPublisher,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
@@ -277,11 +278,8 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
-import {
-	ACP_MCP_ROUTE_PREFIX,
-	getOrCreateWorkspaceToken,
-	handleAcpMcpRequest,
-} from "./acpMcpBridge";
+import { ACP_MCP_ROUTE_PREFIX, getOrCreateSessionToken, handleAcpMcpRequest } from "./acpMcpBridge";
+import { setAcpSessionWorkspaceResolver } from "./acpSessionWorkspace";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
@@ -996,13 +994,18 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 	});
 
+	setAcpSessionWorkspaceResolver((sessionId) => acpSessions?.workspaceIdOfSession(sessionId));
+	setExtUiDialogRouter(
+		(sessionId, request, opts) =>
+			acpSessions?.requestToolDialog(sessionId, request, opts?.signal) ?? null,
+	);
 	acpSessions = new AcpSessionManager({
 		getClient: (id) => getConfig().acpClients.find((client) => client.id === id),
 		getStartTimeout: () => getConfig().acpStartTimeoutMs,
 		resolveWorkspaceCwd: (workspaceId) => getWorkspace(workspaceId).worktreePath,
-		resolveMcpServers: (workspaceId, cwd) => {
+		resolveMcpServers: (workspaceId, cwd, sessionId) => {
 			const boundPort = server.port ?? port;
-			const token = getOrCreateWorkspaceToken(workspaceId, cwd);
+			const token = getOrCreateSessionToken(sessionId, workspaceId, cwd);
 			return [
 				{
 					type: "http",
@@ -1918,6 +1921,8 @@ function restoreSeamDefaults(): void {
 	setArtifactsPublisher(null);
 	setSessionPublisher(() => {});
 	setExtUiPublisher(() => {});
+	setExtUiDialogRouter(null);
+	setAcpSessionWorkspaceResolver(null);
 	setLoginPublisher(() => {});
 	setJbcentralAppliedPublisher(() => {});
 	setJbcentralChangedPublisher(() => {});

@@ -23,6 +23,7 @@ import {
 } from "../projects";
 import { getConfig, markProjectsFolderNoticeShown } from "../settings";
 import { getWorkspace, isChatsContainer } from "../workspaces";
+import { acpSessionWorkspaceId } from "./acpSessionWorkspace";
 
 const REMOTE_READ_TIMEOUT_MS = 10_000;
 const MAX_NAME_SUFFIX = 99;
@@ -37,7 +38,7 @@ export interface ProjectToolsDeps {
 }
 
 function callerCwd(sessionId: string): string {
-	const workspaceId = getSessionWorkspaceId(sessionId);
+	const workspaceId = getSessionWorkspaceId(sessionId) ?? acpSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("open_project is only available in a top-level chat.");
 	return getWorkspace(workspaceId).worktreePath;
 }

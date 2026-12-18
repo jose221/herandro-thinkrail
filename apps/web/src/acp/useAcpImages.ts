@@ -28,6 +28,7 @@ export interface AcpPromptImagesController {
 	pending: number;
 	errors: AcpPromptImageError[];
 	addFiles: (files: File[]) => void;
+	addImageContent: (name: string, content: ImageContent) => void;
 	removeImage: (id: string) => void;
 	dismissError: (id: string) => void;
 	reset: () => void;
@@ -118,6 +119,18 @@ export function useAcpImages(): AcpPromptImagesController {
 		[commit],
 	);
 
+	const addImageContent = useCallback(
+		(name: string, content: ImageContent) => {
+			const binary = atob(content.data);
+			const bytes = new Uint8Array(binary.length);
+			for (let index = 0; index < binary.length; index += 1) {
+				bytes[index] = binary.charCodeAt(index);
+			}
+			addFiles([new File([bytes], name, { type: content.mimeType })]);
+		},
+		[addFiles],
+	);
+
 	const removeImage = useCallback(
 		(id: string) => commit(imagesRef.current.filter((image) => image.id !== id)),
 		[commit],
@@ -133,5 +146,5 @@ export function useAcpImages(): AcpPromptImagesController {
 		setErrors([]);
 	}, [commit]);
 
-	return { images, pending, errors, addFiles, removeImage, dismissError, reset };
+	return { images, pending, errors, addFiles, addImageContent, removeImage, dismissError, reset };
 }

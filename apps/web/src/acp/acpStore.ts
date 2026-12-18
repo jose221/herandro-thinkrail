@@ -261,6 +261,9 @@ export const useAcpStore = create<AcpStoreState>((set, get) => ({
 				case "permission":
 					next = { ...snapshot, permission: event.permission };
 					break;
+				case "interaction":
+					next = { ...snapshot, interaction: event.interaction };
+					break;
 				case "plan":
 					next = { ...snapshot, plan: event.entries };
 					break;

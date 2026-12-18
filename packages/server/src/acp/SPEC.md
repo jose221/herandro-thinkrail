@@ -24,8 +24,8 @@ browser.
   short-lived, client-addressed, and never persisted. Pi session state,
   `pi.event`, Pi tools, and the Pi session registry are never read or mutated.
 - **Public surface (barrel):** list/create/load/prompt/cancel/delete ACP sessions, remove every ACP child and
-  stored session owned by an archived workspace, answer a pending ACP
-  permission request, explicitly check a configured executable and discover its model options, authenticate
+  stored session owned by an archived workspace, answer a pending ACP permission or interaction request,
+  answer a ThinkRail tool dialog for a live ACP session, explicitly check a configured executable and discover its model options, authenticate
   or cancel a client login, manage an ephemeral terminal-auth PTY (including explicit Claude CLI login),
   list/install/uninstall official ACP Store entries and Claude CLI companion installs, close all child
   processes, and install the ACP event publisher.
@@ -78,7 +78,15 @@ browser.
   the approval wait. ACP v2 does not expose the
   filesystem and terminal callbacks controlled by ThinkRail. Adapter-owned tools therefore operate
   outside ThinkRail's workspace containment and permission controls; the ACP Settings UI and README must
-  disclose this limitation and identify v2 as experimental. Resume a persisted transcript through v1
+  disclose this limitation and identify v2 as experimental. ThinkRail advertises only the form-based
+  `elicitation/create` capability and surfaces agent elicitations and ThinkRail MCP tool dialogs
+  (select/confirm/input/editor) as one bounded, transient interaction prompt on the session snapshot.
+  Each interaction is answered through `acp.interaction.reply` (submit/cancel); it clears on reply,
+  cancel, connection close, deletion, or timeout, is never persisted across restart, and keeps the chat in
+  `needs-input` while pending. ThinkRail MCP servers are passed to `session/new` and
+  `session/load`/`session/resume` only when the agent advertises HTTP MCP support (v1
+  `agentCapabilities.mcpCapabilities.http`, v2 `capabilities.session.mcp.http`), and MCP tool dialogs
+  route to the owning ACP session instead of Pi's extension UI. Resume a persisted transcript through v1
   `session/load` or v2 `session/resume` only when initialization advertises support; otherwise retain
   readable history and mark the live run interrupted. Never rebuild an ACP prompt from transcript text.
 - The user-owned `AppConfig.acpClients` is the only command source. Droid is configured for

@@ -26,6 +26,7 @@ function snapshot(): AcpSessionSnapshot {
 		availableCommands: [],
 		usage: null,
 		permission: null,
+		interaction: null,
 	};
 }
 
@@ -240,4 +241,20 @@ test("workspace removal clears only that workspace's ACP sessions", () => {
 	expect(useAcpStore.getState().snapshotsBySession["acp-1"]).toBeUndefined();
 	expect(useAcpStore.getState().snapshotsBySession["acp-2"]).toBeDefined();
 	expect(useAcpStore.getState().sessionsByWorkspace["ws-1"]).toBeUndefined();
+});
+
+test("applies ACP interaction events and clears them on cancel", () => {
+	const store = useAcpStore.getState();
+	store.setConnectionGeneration(4);
+	store.installSnapshot(snapshot(), 4);
+	const interaction = {
+		requestId: "ask-1",
+		kind: "confirm" as const,
+		title: "Allow deploy?",
+		message: "Deploy to production",
+	};
+	store.applyEvent({ type: "interaction", sessionId: summary.id, interaction }, 4);
+	expect(useAcpStore.getState().snapshotsBySession[summary.id]?.interaction).toEqual(interaction);
+	store.applyEvent({ type: "interaction", sessionId: summary.id, interaction: null }, 4);
+	expect(useAcpStore.getState().snapshotsBySession[summary.id]?.interaction).toBeNull();
 });
