@@ -709,10 +709,6 @@ a.tree-row:hover {
 	}
 }
 
-.editor:focus-visible {
-	outline-offset: -2px;
-}
-
 /* ── Sections: files ────────────────────────────────────────────────────── */
 
 .file-section,
@@ -952,10 +948,6 @@ p.hero-lede {
 	display: block;
 }
 
-.copy-btn.copied .i:not(.i-done) {
-	display: none;
-}
-
 /* Install launcher: command chip + Install (title bar, post row) and the one install popover. */
 
 .install-launch {
@@ -1038,11 +1030,6 @@ code.install-cmd-text {
 	padding: 0;
 }
 
-.install-launch-share:not(.copied) .i-done,
-.install-launch-share.copied .i:not(.i-done) {
-	display: none;
-}
-
 .install-launch-titlebar .install-cmd {
 	max-width: 340px;
 }
@@ -1109,11 +1096,6 @@ p.install-popover-title {
 	align-items: center;
 	gap: 6px;
 	color: var(--muted);
-}
-
-.install-popover-foot a:hover {
-	color: var(--text);
-	text-decoration: none;
 }
 
 .install-picker {
@@ -1209,8 +1191,7 @@ html.install-tabs-ready .install-os-tabs {
 	border-bottom: 1px solid var(--container-workspace-bg);
 }
 
-.install-tab:focus-visible,
-.windows-shell-tab:focus-visible {
+.install-tab:focus-visible {
 	outline: 2px solid var(--focus-ring);
 	outline-offset: -3px;
 }
@@ -1372,6 +1353,11 @@ html.install-tabs-ready .windows-shell-tabs {
 .windows-shell-tab[aria-selected="true"] {
 	background: var(--hover);
 	color: var(--text);
+}
+
+.windows-shell-tab:focus-visible {
+	outline: 2px solid var(--focus-ring);
+	outline-offset: -3px;
 }
 
 .hero-ctas {
@@ -1810,10 +1796,6 @@ h3.install-cli-heading {
 	color: var(--accent);
 }
 
-.footer-links a:hover {
-	color: color-mix(in srgb, var(--accent) 85%, white);
-}
-
 .footer-links .i {
 	width: 16px;
 	height: 16px;
@@ -2076,11 +2058,6 @@ html:not(.anim) .term-caret {
 	text-decoration: none;
 }
 
-.statusbar a:hover {
-	color: var(--text);
-	text-decoration: underline;
-}
-
 .sb-item {
 	display: inline-flex;
 	align-items: center;
@@ -2120,6 +2097,10 @@ html:not(.anim) .term-caret {
 }
 
 /* ── Mock-disabled state ────────────────────────────────────────────────── */
+.editor:focus-visible {
+	outline-offset: -2px;
+}
+
 /* Non-interactive mock elements: dimmed to --hint, pointer events blocked */
 [data-mock-hint],
 [data-mock-hint] * {
@@ -2254,6 +2235,15 @@ a.hero-download-other .i {
 
 a.tree-row.selected .i {
 	color: var(--accent);
+}
+
+.install-launch-share:not(.copied) .i-done,
+.install-launch-share.copied .i:not(.i-done) {
+	display: none;
+}
+
+.copy-btn.copied .i:not(.i-done) {
+	display: none;
 }
 
 .mock-tooltip.visible {
@@ -2694,10 +2684,6 @@ a.tree-row.selected .i {
 	text-underline-offset: 2px;
 }
 
-.blog-post-content a:hover {
-	text-decoration: none;
-}
-
 .blog-post-content ul,
 .blog-post-content ol {
 	margin-bottom: var(--space-lg);
@@ -2945,6 +2931,24 @@ p.install-fineprint a {
 	text-underline-offset: 3px;
 }
 
+.footer-links a:hover {
+	color: color-mix(in srgb, var(--accent) 85%, white);
+}
+
+.install-popover-foot a:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+
+.blog-post-content a:hover {
+	text-decoration: none;
+}
+
+.statusbar a:hover {
+	color: var(--text);
+	text-decoration: underline;
+}
+
 .blog-post-nav a:hover {
 	color: var(--blog-accent);
 }
@@ -3095,8 +3099,7 @@ a.feature-card:hover {
 	border: 0;
 }
 
-.download-survey-question:focus-visible,
-.download-survey-thanks:focus-visible {
+.download-survey-question:focus-visible {
 	outline-offset: 6px;
 	border-radius: 4px;
 }
@@ -3146,6 +3149,11 @@ a.feature-card:hover {
 .download-survey-thanks {
 	margin: 4px 0 0;
 	font-size: 14.5px;
+}
+
+.download-survey-thanks:focus-visible {
+	outline-offset: 6px;
+	border-radius: 4px;
 }
 
 .download-survey .btn:disabled,

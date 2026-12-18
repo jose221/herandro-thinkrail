@@ -62,8 +62,7 @@ export function historyHiddenCwd(protocolVersion: number | undefined): (cwd: str
 }
 
 type ChatClaim =
-	| { kind: "start"; done: Promise<ChatCreateResult> }
-	| { kind: "delete"; done: Promise<void> };
+	{ kind: "start"; done: Promise<ChatCreateResult> } | { kind: "delete"; done: Promise<void> };
 
 /** One lifecycle claim per chat: its first session (create or recovery) and its deletion never overlap. */
 const claims = new Map<string, ChatClaim>();

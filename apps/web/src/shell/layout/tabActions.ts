@@ -39,14 +39,7 @@ export interface CenterSplitGeometry {
 }
 
 export type TabActionSection =
-	| "tab"
-	| "copy"
-	| "split"
-	| "move"
-	| "newGroup"
-	| "regionGroup"
-	| "tools"
-	| "group";
+	"tab" | "copy" | "split" | "move" | "newGroup" | "regionGroup" | "tools" | "group";
 
 export type TabActionEffect =
 	| { readonly kind: "apply"; readonly result: () => LayoutOperationResult }

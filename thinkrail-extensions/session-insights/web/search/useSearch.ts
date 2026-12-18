@@ -30,14 +30,7 @@ export interface SearchGroupView {
  * is full; `done`: every session was read; `cancelled`: the user stopped the scan.
  */
 export type SearchPhase =
-	| "idle"
-	| "loading"
-	| "scanning"
-	| "more"
-	| "done"
-	| "cancelled"
-	| "error"
-	| "version";
+	"idle" | "loading" | "scanning" | "more" | "done" | "cancelled" | "error" | "version";
 
 interface Request {
 	seq: number;

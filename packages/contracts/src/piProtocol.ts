@@ -418,10 +418,7 @@ export type WireToolResultMessage = Omit<ToolResultMessage, "content"> & {
 };
 
 export type WireMessage =
-	| SystemMessage
-	| WireUserMessage
-	| AssistantMessage
-	| WireToolResultMessage;
+	SystemMessage | WireUserMessage | AssistantMessage | WireToolResultMessage;
 
 export function isRefImage(image: WireImage): image is RefImage {
 	return "ref" in image && typeof image.ref === "string";

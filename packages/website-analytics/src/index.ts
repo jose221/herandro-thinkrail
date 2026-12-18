@@ -46,20 +46,10 @@ export type WebsiteContentViewedProperties = {
 };
 
 export type WebsiteCtaLocation =
-	| "hero"
-	| "install_section"
-	| "quick_start"
-	| "final_cta"
-	| "blog_post"
-	| "header"
-	| "post_header";
+	"hero" | "install_section" | "quick_start" | "final_cta" | "blog_post" | "header" | "post_header";
 
 export type WebsiteGithubLocation =
-	| WebsiteCtaLocation
-	| "footer"
-	| "terminal"
-	| "mock_hint"
-	| "other";
+	WebsiteCtaLocation | "footer" | "terminal" | "mock_hint" | "other";
 
 export type WebsiteInstallCtaClickedProperties = {
 	content_key: string;

@@ -1,9 +1,5 @@
 export type RuntimeTarget =
-	| "darwin-arm64"
-	| "darwin-x64"
-	| "linux-arm64"
-	| "linux-x64"
-	| "win32-x64";
+	"darwin-arm64" | "darwin-x64" | "linux-arm64" | "linux-x64" | "win32-x64";
 
 export function runtimeTarget(platform: NodeJS.Platform, arch: string): RuntimeTarget {
 	const target = `${platform}-${arch}`;

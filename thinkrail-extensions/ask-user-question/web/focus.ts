@@ -1,12 +1,7 @@
 import { revealHorizontally } from "@thinkrail/ui/focus";
 
 export type QuestionFocusTarget =
-	| "none"
-	| "inside"
-	| "empty-composer"
-	| "element"
-	| "editing"
-	| "modal";
+	"none" | "inside" | "empty-composer" | "element" | "editing" | "modal";
 
 const CLAIMABLE: ReadonlySet<QuestionFocusTarget> = new Set(["none", "empty-composer", "element"]);
 

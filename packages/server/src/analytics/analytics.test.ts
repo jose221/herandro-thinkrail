@@ -49,16 +49,24 @@ interface BatchEntry {
 	event: string;
 	distinct_id: string;
 	properties: Record<string, unknown>;
+	options?: { process_person_profile?: boolean };
 }
 
 interface SentPayload {
 	url: string;
-	body: { api_key: string; batch: BatchEntry[] };
+	headers: Record<string, string>;
+	body: { created_at?: string; batch: BatchEntry[] };
 }
 
 function makeFetch(sent: SentPayload[]): typeof fetch {
 	return ((url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-		sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+		const headers = Object.fromEntries(
+			Array.from(new Headers(init?.headers ?? {}).entries()).map(([key, value]) => [
+				key.toLowerCase(),
+				value,
+			]),
+		);
+		sent.push({ url: String(url), headers, body: JSON.parse(String(init?.body)) });
 		return Promise.resolve(new Response("{}", { status: 200 }));
 	}) as typeof fetch;
 }
@@ -233,7 +241,7 @@ test("every event has exactly its closed properties plus personless transport fr
 				.filter((k) => !k.startsWith("$"))
 				.sort(),
 		).toEqual([...expected].sort());
-		expect(entry.properties.$process_person_profile).toBe(false);
+		expect(entry.options?.process_person_profile).toBe(false);
 		expect(entry.properties.$geoip_disable).toBe(true);
 	}
 });
@@ -260,8 +268,8 @@ test("survey answers go through the basic client whatever the additional grant o
 		expect(surveys[0]?.properties).toMatchObject({
 			...response,
 			app_version: "1.2.3",
-			$process_person_profile: false,
 		});
+		expect(surveys[0]?.options?.process_person_profile).toBe(false);
 	}
 });
 
@@ -385,8 +393,12 @@ test("a long-lived process drops expired enrichment and atomically terminalizes 
 
 		const messages = allEntries(sent).filter((entry) => entry.event === "message_sent");
 		expect(messages).toHaveLength(2);
-		expect(messages[0]?.properties.first_touch_source).toBe("newsletter");
-		expect(messages[1]?.properties).not.toHaveProperty("first_touch_source");
+		expect(
+			messages.filter((entry) => entry.properties.first_touch_source === "newsletter"),
+		).toHaveLength(1);
+		expect(
+			messages.filter((entry) => !Object.hasOwn(entry.properties, "first_touch_source")),
+		).toHaveLength(1);
 		const chat = allEntries(sent).find((entry) => entry.event === "chat_started");
 		expect(chat?.properties).not.toHaveProperty("first_touch_source");
 		expect(JSON.parse(readFileSync(join(dataDir, "attribution.json"), "utf8"))).toEqual({
@@ -440,7 +452,7 @@ test.each([false, true])(
 				started = true;
 				await blocked;
 			}
-			sent.push({ url: String(url), body });
+			sent.push({ url: String(url), headers: {}, body });
 			return new Response("{}", { status: 200 });
 		}) as typeof fetch;
 		boot(sent, { additionalEnabled: true, fetchImpl });
@@ -482,7 +494,7 @@ test("campaign-enriched basics use the revocable grant sink across 503 retry and
 	let attempts = 0;
 	const sent: SentPayload[] = [];
 	const fetchImpl: typeof fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-		const body = JSON.parse(String(init?.body)) as { api_key: string; batch: BatchEntry[] };
+		const body = JSON.parse(String(init?.body)) as SentPayload["body"];
 		if (
 			body.batch.some(
 				(entry) => entry.event === "chat_started" && entry.properties.first_touch_source,
@@ -496,7 +508,7 @@ test("campaign-enriched basics use the revocable grant sink across 503 retry and
 				return new Response("{}", { status: 503, headers: { "Retry-After": "0" } });
 			}
 		}
-		sent.push({ url: String(url), body });
+		sent.push({ url: String(url), headers: {}, body });
 		return new Response("{}", { status: 200 });
 	}) as typeof fetch;
 	boot(sent, { additionalEnabled: true, fetchImpl });
@@ -587,7 +599,7 @@ test("failed additional requests do not retry on the network after revoke/regran
 			setAdditionalAnalyticsEnabled(true);
 			return new Response("{}", { status: 503 });
 		}
-		sent.push({ url: String(url), body });
+		sent.push({ url: String(url), headers: {}, body });
 		return new Response("{}", { status: 200 });
 	}) as typeof fetch;
 	boot(sent, { additionalEnabled: true, fetchImpl });
@@ -712,12 +724,13 @@ test("EU destination carries the launcher-supplied key, with an injectable endpo
 	const sent: SentPayload[] = [];
 	boot(sent);
 	await shutdownAnalytics();
-	expect(sent[0]?.url).toBe("https://eu.i.posthog.com/batch/");
-	expect(sent[0]?.body.api_key).toBe(TEST_KEY);
+	expect(sent[0]?.url).toBe("https://eu.i.posthog.com/i/v1/analytics/events");
+	expect(sent[0]?.headers.authorization).toBe(`Bearer ${TEST_KEY}`);
 	const retargeted: SentPayload[] = [];
 	boot(retargeted, { env: { THINKRAIL_POSTHOG_HOST: "http://127.0.0.1:4321/" } });
 	await shutdownAnalytics();
-	expect(retargeted[0]?.url).toBe("http://127.0.0.1:4321/batch/");
+	expect(retargeted[0]?.url).toBe("http://127.0.0.1:4321/i/v1/analytics/events");
+	expect(retargeted[0]?.headers.authorization).toBe(`Bearer ${TEST_KEY}`);
 });
 
 test.each([{}, { posthogApiKey: "" }])(

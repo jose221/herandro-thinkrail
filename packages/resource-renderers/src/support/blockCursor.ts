@@ -13,8 +13,7 @@ export interface BlockCursorState {
 }
 
 export type BlockCursorOutcome =
-	| { kind: "state"; state: BlockCursorState }
-	| { kind: "comment"; lines: SourceLineRange };
+	{ kind: "state"; state: BlockCursorState } | { kind: "comment"; lines: SourceLineRange };
 
 const CURSOR_BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr";
 const START = "data-md-line-start";

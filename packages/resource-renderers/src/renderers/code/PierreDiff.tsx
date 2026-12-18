@@ -58,9 +58,7 @@ import { type DiffCursorTarget, useDiffCursor } from "./useDiffCursor";
 import { useWrapScrollAnchor } from "./wrapScrollAnchor";
 
 type DiffAnnotationMetadata =
-	| { kind: "thread"; id: string }
-	| { kind: "composer"; id: number }
-	| { kind: "hunk"; id: string };
+	{ kind: "thread"; id: string } | { kind: "composer"; id: number } | { kind: "hunk"; id: string };
 
 const NO_PLACED_THREADS: ReadonlySet<string> = new Set();
 const NO_BLOCKS: ChangeBlock[] = [];

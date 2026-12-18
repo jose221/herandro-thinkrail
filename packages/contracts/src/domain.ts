@@ -120,13 +120,7 @@ export type ProjectPathStatus = { kind: "repo" | "initable" | "missing" | "notDi
 
 /** A kind of the project's own pi resources; `extensions` and `settings` run code on the host. */
 export type ProjectResourceKind =
-	| "extensions"
-	| "settings"
-	| "skills"
-	| "prompts"
-	| "themes"
-	| "systemPrompt"
-	| "subagents";
+	"extensions" | "settings" | "skills" | "prompts" | "themes" | "systemPrompt" | "subagents";
 
 /**
  * What a project's trust grant would load, for the trust notice; alias skill names show only after trust.
@@ -218,14 +212,7 @@ export type ReviewDecision = "approved" | "changes_requested" | "review_required
 
 /** GitHub's `mergeStateStatus`, lower-cased. */
 export type ReviewMergeState =
-	| "clean"
-	| "unstable"
-	| "has_hooks"
-	| "blocked"
-	| "behind"
-	| "dirty"
-	| "draft"
-	| "unknown";
+	"clean" | "unstable" | "has_hooks" | "blocked" | "behind" | "dirty" | "draft" | "unknown";
 
 export type MergeMethod = "squash" | "merge" | "rebase";
 
@@ -396,8 +383,7 @@ export interface OpenPrResult {
 }
 
 export type ExistingWorktreeCandidate =
-	| { path: string; branch: string; status: "available" }
-	| { path: string; status: "detached" };
+	{ path: string; branch: string; status: "available" } | { path: string; status: "detached" };
 
 /** The open workspace holding an absolute path, matched on real paths; `relativePath` is POSIX and contained. */
 export interface WorkspacePathMatch {
@@ -428,14 +414,7 @@ export type WorkspaceArtifactState = "live" | "deleted";
 export type ArtifactRole = "result" | "working";
 
 export type ArtifactRoleReason =
-	| "published"
-	| "picked"
-	| "shown"
-	| "linked"
-	| "working-folder"
-	| "script"
-	| "data"
-	| "unshown";
+	"published" | "picked" | "shown" | "linked" | "working-folder" | "script" | "data" | "unshown";
 
 export interface ArtifactRound {
 	sessionId: string;
@@ -1234,8 +1213,7 @@ export interface LineSpan {
 }
 
 export type RevertTarget =
-	| { kind: "file" }
-	| { kind: "range"; original: LineSpan; modified: LineSpan };
+	{ kind: "file" } | { kind: "range"; original: LineSpan; modified: LineSpan };
 
 export interface ChangeReceipt {
 	id: string;
@@ -1541,12 +1519,7 @@ export interface ProviderStatus {
 }
 
 export type DetectedAccountSource =
-	| "claude-code"
-	| "codex"
-	| "github-copilot"
-	| "copilot-cli"
-	| "kimi-cli"
-	| "grok-build";
+	"claude-code" | "codex" | "github-copilot" | "copilot-cli" | "kimi-cli" | "grok-build";
 
 export interface DetectedAccount {
 	providerId: string;
@@ -1563,10 +1536,7 @@ export interface JbcentralInstall {
 export type JbcentralAction = "connect" | "disconnect" | "start-proxy" | "update";
 
 export type JbcentralProbeFailureReason =
-	| "launch-failed"
-	| "timed-out"
-	| "output-too-large"
-	| "nonzero-exit";
+	"launch-failed" | "timed-out" | "output-too-large" | "nonzero-exit";
 
 export type JbcentralActionFailureReason =
 	| "not-installed"
@@ -1613,8 +1583,7 @@ export interface ProviderStatusReport {
 }
 
 export type JbcentralActionResult =
-	| { outcome: "applied" }
-	| { outcome: "failed"; reason: JbcentralActionFailureReason };
+	{ outcome: "applied" } | { outcome: "failed"; reason: JbcentralActionFailureReason };
 
 export type JbcentralConnectResult = JbcentralActionResult;
 
@@ -1696,8 +1665,7 @@ export interface HostEnvironmentStatus {
 }
 
 export type HostEnvironmentUpdateResult =
-	| { ok: true; status: HostEnvironmentStatus }
-	| { ok: false; issues: HostEnvironmentIssue[] };
+	{ ok: true; status: HostEnvironmentStatus } | { ok: false; issues: HostEnvironmentIssue[] };
 
 export type ThemeId = string;
 
@@ -2394,8 +2362,7 @@ export interface AcpAuthMethodSummary {
 }
 
 export type AcpAuthTerminalEvent =
-	| { type: "data"; id: string; data: string }
-	| { type: "exit"; id: string; success: boolean };
+	{ type: "data"; id: string; data: string } | { type: "exit"; id: string; success: boolean };
 
 export type AcpAuthStatusEvent =
 	| { type: "status"; clientId: string; step: "connecting" | "waiting-browser" | "verifying" }
@@ -2757,8 +2724,7 @@ export interface WorkspaceRemovalCheck {
 export type SettledRemovalRefusal = "changed" | "running" | "unsafe";
 
 export type SettledRemovalResult =
-	| { removed: true }
-	| { removed: false; reason: SettledRemovalRefusal };
+	{ removed: true } | { removed: false; reason: SettledRemovalRefusal };
 
 /** The host's deadline for one slow git step, such as moving or deleting a worktree. */
 export const SLOW_GIT_TIMEOUT_MS = 5 * 60_000;
@@ -3267,8 +3233,7 @@ export interface SearchPreviewMessage {
 }
 
 export type SearchPreviewResult =
-	| { kind: "transcript"; title: string; messages: SearchPreviewMessage[] }
-	| { kind: "unavailable" };
+	{ kind: "transcript"; title: string; messages: SearchPreviewMessage[] } | { kind: "unavailable" };
 
 export type TemplateScope = "global" | "project";
 
@@ -3755,13 +3720,7 @@ export interface BrowserDialogPush {
 }
 
 export type AndroidKeyEvent =
-	| "home"
-	| "back"
-	| "recents"
-	| "volume_up"
-	| "volume_down"
-	| "enter"
-	| "backspace";
+	"home" | "back" | "recents" | "volume_up" | "volume_down" | "enter" | "backspace";
 
 export interface AndroidFramePush {
 	mimeType: "image/jpeg" | "image/png";

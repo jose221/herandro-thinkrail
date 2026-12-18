@@ -50,7 +50,15 @@ function parseTail(mermaid: Mermaid): Promise<void> {
 export const strictMermaidValidator: MermaidValidator = async (source) => {
 	const mermaid = await loadMermaid();
 	const current = parseTail(mermaid).then(async () => {
-		await mermaid.parse(source);
+		try {
+			await mermaid.parse(source);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const detail = /^Error at /.test(message) ? `Parse error${message.slice(5)}` : message;
+			throw new Error(/parse error/i.test(detail) ? detail : `Parse error: ${detail}`, {
+				cause: error,
+			});
+		}
 	});
 	Object.defineProperty(mermaid, parseTailKey, {
 		configurable: true,

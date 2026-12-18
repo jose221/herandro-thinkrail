@@ -6,19 +6,19 @@ import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
 
-export const POSTHOG_CLI_VERSION = "0.18.12";
+export const POSTHOG_CLI_VERSION = "0.20.3";
 
 export const POSTHOG_CLI_BINARY_SHA256: ReadonlyMap<string, string> = new Map([
-	["78c21417f3e3d30a88af9970712ab115c303caec21ee3c8ab853a4320968adfa", "aarch64-apple-darwin"],
-	["30618b24a8225b70c69348245e155c232bf2b283ade250531c6ba1e98e924cdb", "x86_64-apple-darwin"],
-	["1d0e219d2613e06ee13239ee8876b663a04b077906ea7a7478f2a65a6261839a", "aarch64-unknown-linux-gnu"],
+	["983c02b483dfb41a3d4a59dcc1dbce2583bdca8dcb94a38b22d9b833c9240f6c", "aarch64-apple-darwin"],
+	["991225d4fa7c2a78ce4f7de69dd7c52b71d8b85414fa91d0760b9366bec136eb", "x86_64-apple-darwin"],
+	["cc73e522cab506cc58bc546eb22710e6aa88578cd1985d3b7adef373431c87bc", "aarch64-unknown-linux-gnu"],
 	[
-		"5142a0f6650e064ad90da025758e5c976223b1456a2c93fe09afcfcb6d725120",
+		"4dd0922c24a15210c332f1cd971077889dd501e2dd8eccd75a687f14ec306e63",
 		"aarch64-unknown-linux-musl",
 	],
-	["c69b03b0d604662ed9939f9017d21e75652b6efe064e0118c6c4378c2f26bc06", "x86_64-unknown-linux-gnu"],
-	["8d87bf021c3c4d1afd94e80cf82d094893e6b8f3d1f57f036108e672ed8b246a", "x86_64-unknown-linux-musl"],
-	["3ba85040aaca852ab9c65f2256fc351d84925928c9a70fdb4248f0627543d774", "x86_64-pc-windows-msvc"],
+	["352852d0d31ea6584e4e62e0746b52d31dcdc48816aa3c6ff66927f3243b6275", "x86_64-unknown-linux-gnu"],
+	["ce8d1d8430037f9e22f4f820fe5f58efc136e3b5576b2a508aa79c7612f4991d", "x86_64-unknown-linux-musl"],
+	["fbef2c146e896499a91d47b767b4c312d9c81b43e8ce4e76988d97acd101011c", "x86_64-pc-windows-msvc"],
 ]);
 
 interface PosthogCliPackage {

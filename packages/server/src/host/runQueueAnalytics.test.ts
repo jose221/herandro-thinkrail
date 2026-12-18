@@ -975,7 +975,7 @@ test.each(["pre-grant", "stable", "regrant", "stop"])(
 				.map((e) => e.properties.origin);
 			if (scenario === "stable") expect(origins).toEqual(["user", "user", "internal", "internal"]);
 			else if (scenario === "stop") expect(origins).toEqual(["user", "user"]);
-			else expect(origins).toEqual(scenario === "regrant" ? ["user"] : []);
+			else expect(origins).toEqual(scenario === "regrant" ? ["user", "user"] : []);
 		} finally {
 			finish.resolve();
 			await turn.catch(() => {});

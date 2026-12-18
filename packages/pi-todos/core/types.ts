@@ -69,8 +69,7 @@ export interface TodoUpdateResult {
 export type TodoPromoteFailure = "unknown-id" | "grouped-step" | "empty-title" | "title-collision";
 
 export type TodoPromoteResult =
-	| { ok: true; group: TodoGroup }
-	| { ok: false; reason: TodoPromoteFailure };
+	{ ok: true; group: TodoGroup } | { ok: false; reason: TodoPromoteFailure };
 
 export interface TodoPatch {
 	title?: string;

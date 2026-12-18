@@ -11,16 +11,7 @@ export interface SettingsPress {
 }
 
 export type WalkKey =
-	| "up"
-	| "down"
-	| "home"
-	| "end"
-	| "left"
-	| "right"
-	| "enter"
-	| "space"
-	| "reset"
-	| "escape";
+	"up" | "down" | "home" | "end" | "left" | "right" | "enter" | "space" | "reset" | "escape";
 
 const PLAIN_KEYS: Readonly<Record<string, WalkKey>> = {
 	ArrowUp: "up",

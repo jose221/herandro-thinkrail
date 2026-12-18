@@ -1311,9 +1311,7 @@ export function McpDetailsDialog({
 }
 
 export type McpLogRead =
-	| { state: "reading" }
-	| { state: "read"; log: McpServerLog }
-	| { state: "failed"; error: string };
+	{ state: "reading" } | { state: "read"; log: McpServerLog } | { state: "failed"; error: string };
 
 export function McpLogDialog({
 	row,

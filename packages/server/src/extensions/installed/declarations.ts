@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 export type ExtensionSourceKind = "npm" | "git" | "folder";
 
 export type DeclarationsRead =
-	| { ok: true; sources: string[]; fields: Record<string, unknown> }
-	| { ok: false; error: string };
+	{ ok: true; sources: string[]; fields: Record<string, unknown> } | { ok: false; error: string };
 
 const GIT_URL = /^(?:https?|ssh|git):\/\//i;
 

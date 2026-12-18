@@ -2,9 +2,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { HistoryScope, SessionCompletion, Workspace } from "@thinkrail/contracts";
 
 export type ToolResponse =
-	| { kind: "response"; value: unknown }
-	| { kind: "deferred" }
-	| { kind: "abandoned" };
+	{ kind: "response"; value: unknown } | { kind: "deferred" } | { kind: "abandoned" };
 
 export type ArtifactCheck = { path: string } | { error: string };
 

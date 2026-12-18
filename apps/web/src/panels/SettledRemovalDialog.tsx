@@ -21,13 +21,7 @@ import { getTransport } from "../transport";
 import { removeSettledWorkspaces } from "./workspaceActions";
 
 export type RemovalFlag =
-	| "checking"
-	| "dirty"
-	| "unpushed"
-	| "unchecked"
-	| "reviewUnchecked"
-	| "reviewOpen"
-	| "submodules";
+	"checking" | "dirty" | "unpushed" | "unchecked" | "reviewUnchecked" | "reviewOpen" | "submodules";
 
 type Checks =
 	| { kind: "checking" }

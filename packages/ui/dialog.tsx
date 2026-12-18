@@ -113,16 +113,7 @@ function useDialogFocusReturn({
 }
 
 export type DialogSize =
-	| "xs"
-	| "sm"
-	| "md"
-	| "lg"
-	| "xl"
-	| "viewer"
-	| "fit"
-	| "fullscreen"
-	| "settings"
-	| "palette";
+	"xs" | "sm" | "md" | "lg" | "xl" | "viewer" | "fit" | "fullscreen" | "settings" | "palette";
 
 const FRAME = "h-[calc(100dvh-2*var(--space-24))] w-[calc(100%-2*var(--space-24))]";
 

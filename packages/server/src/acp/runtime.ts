@@ -514,8 +514,7 @@ type PendingPermissionInput = Pick<
 >;
 
 type InteractionOutcome =
-	| { action: "submit"; values?: Record<string, AcpInteractionValue> }
-	| { action: "cancel" };
+	{ action: "submit"; values?: Record<string, AcpInteractionValue> } | { action: "cancel" };
 
 interface PendingInteraction {
 	sessionId: string;
@@ -3793,14 +3792,6 @@ export class AcpSessionManager {
 					record.snapshot.plan = normalizeAcpPlanEntries([
 						{
 							content: update.plan.content,
-							status: "in_progress",
-							priority: "medium",
-						},
-					]);
-				} else {
-					record.snapshot.plan = normalizeAcpPlanEntries([
-						{
-							content: update.plan.uri,
 							status: "in_progress",
 							priority: "medium",
 						},

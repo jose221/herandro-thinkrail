@@ -115,9 +115,4 @@ export type ConformingWeb = [
 ];
 
 type BuiltInOnlyWebFields =
-	| "title"
-	| "description"
-	| "globalOverlay"
-	| "commands"
-	| "shortcuts"
-	| "panels";
+	"title" | "description" | "globalOverlay" | "commands" | "shortcuts" | "panels";

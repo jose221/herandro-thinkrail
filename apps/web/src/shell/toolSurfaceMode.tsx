@@ -22,13 +22,7 @@ import { useAppStore } from "../store";
 import type { LayoutToolId } from "./layout";
 
 export type WindowableToolId =
-	| "browser"
-	| "emulator"
-	| "memory"
-	| "requests"
-	| "artifacts"
-	| "git"
-	| "ssh";
+	"browser" | "emulator" | "memory" | "requests" | "artifacts" | "git" | "ssh";
 
 const WINDOWABLE_TOOLS = new Set<LayoutToolId>([
 	"browser",
@@ -53,8 +47,7 @@ const TOOL_TITLE_KEYS: Record<WindowableToolId, MessageKey> = {
 const DETACHED_CHANNEL = "thinkrail-detached-tools";
 
 type DetachedChannelMessage =
-	| { type: "dock"; key: string }
-	| { type: "close-detached"; key: string };
+	{ type: "dock"; key: string } | { type: "close-detached"; key: string };
 
 function readNativeDetachedBridge(): NativeDetachedWindowBridge | undefined {
 	if (typeof window === "undefined") return undefined;

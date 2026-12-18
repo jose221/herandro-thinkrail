@@ -40,8 +40,7 @@ export const SUGGESTION_KEYS = {
 } as const;
 
 export type SuggestionKeybindingId =
-	| (typeof SUGGESTION_KEYS.send)[number]
-	| (typeof SUGGESTION_KEYS.edit)[number];
+	(typeof SUGGESTION_KEYS.send)[number] | (typeof SUGGESTION_KEYS.edit)[number];
 
 export type KeybindingId =
 	| "view.toggleLeft"

@@ -35,6 +35,22 @@ export const POSTHOG_EU_HOST = "https://eu.i.posthog.com";
 
 const SHUTDOWN_TIMEOUT_MS = 2_000;
 
+type ExceptionLevel = "debug" | "error" | "fatal" | "info" | "log" | "warning";
+
+function exceptionLevel(value: unknown): ExceptionLevel | undefined {
+	if (
+		value === "fatal" ||
+		value === "error" ||
+		value === "warning" ||
+		value === "log" ||
+		value === "info" ||
+		value === "debug"
+	) {
+		return value;
+	}
+	return undefined;
+}
+
 class RawFramePostHog extends PostHog {
 	protected override createErrorPropertiesBuilder(): ErrorTracking.ErrorPropertiesBuilder {
 		return new ErrorTracking.ErrorPropertiesBuilder(
@@ -77,7 +93,7 @@ export function createPostHogSink(options: PostHogSinkOptions): AnalyticsSink {
 		disableGeoip: true,
 		disableCompression: true,
 		fetch: gatedFetch,
-		before_send: exceptionBeforeSend(options.frames),
+		beforeSend: exceptionBeforeSend(options.frames),
 		...(options.retryDelayMs === undefined ? {} : { fetchRetryDelay: options.retryDelayMs }),
 	});
 	client.on("error", (error) => debugLog(error));
@@ -88,7 +104,8 @@ export function createPostHogSink(options: PostHogSinkOptions): AnalyticsSink {
 					client.capture({
 						distinctId: clientId,
 						event: event.name,
-						properties: { ...event.params, $process_person_profile: false },
+						properties: { ...event.params },
+						options: { process_person_profile: false },
 					});
 				}
 			} catch (error) {
@@ -100,7 +117,8 @@ export function createPostHogSink(options: PostHogSinkOptions): AnalyticsSink {
 				client.capture({
 					distinctId: clientId,
 					event: "survey sent",
-					properties: { ...properties, $process_person_profile: false },
+					properties: { ...properties },
+					options: { process_person_profile: false },
 				});
 				return true;
 			} catch (error) {
@@ -110,9 +128,17 @@ export function createPostHogSink(options: PostHogSinkOptions): AnalyticsSink {
 		},
 		async sendException(clientId, error, params, immediate) {
 			try {
-				const properties = { ...params, $process_person_profile: false };
-				if (immediate) await client.captureExceptionImmediate(error, clientId, properties);
-				else client.captureException(error, clientId, properties);
+				const properties = { ...params };
+				const level = exceptionLevel(properties.$exception_level);
+				delete properties.$exception_level;
+				const exceptionOptions = {
+					distinctId: clientId,
+					properties,
+					options: { process_person_profile: false },
+					...(level !== undefined ? { level } : {}),
+				};
+				if (immediate) await client.captureExceptionImmediate(error, exceptionOptions);
+				else client.captureException(error, exceptionOptions);
 			} catch (caught) {
 				debugLog(caught);
 			}

@@ -54,10 +54,7 @@ type Row =
 const rowKey = (row: Row): string => ("index" in row ? `${row.kind}:${row.index}` : row.kind);
 
 type Mode =
-	| { kind: "browse" }
-	| { kind: "other" }
-	| { kind: "note"; label: string }
-	| { kind: "discuss" };
+	{ kind: "browse" } | { kind: "other" } | { kind: "note"; label: string } | { kind: "discuss" };
 
 const WIDE_PREVIEW_MIN_WIDTH = 100;
 const MAX_PREVIEW_LINES = 24;

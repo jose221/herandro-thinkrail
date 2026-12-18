@@ -354,9 +354,7 @@ export function detailSettingIds(item: ExtensionItem): string[] {
 export type ExtensionsTab = "installed" | "discover";
 
 export type ExtensionsView =
-	| { readonly tab: ExtensionsTab }
-	| { readonly detail: string }
-	| { readonly advanced: true };
+	{ readonly tab: ExtensionsTab } | { readonly detail: string } | { readonly advanced: true };
 
 const LIST_IDS: ReadonlySet<string> = new Set([
 	SETTING.bundledExtensions.id,

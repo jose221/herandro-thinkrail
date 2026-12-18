@@ -351,10 +351,7 @@ export function selectChatResourcesLoading(
 }
 
 export type ChatResourcesStaleness =
-	| "disconnected"
-	| "refreshFailed"
-	| "unavailable"
-	| "refreshing";
+	"disconnected" | "refreshFailed" | "unavailable" | "refreshing";
 
 export function selectChatResourcesStaleness(
 	state: ChatResourceState,

@@ -248,6 +248,14 @@ body {
 	> .slider::before {
 	background-color: var(--border-default);
 }
+[data-theme-contrast="high"]
+	.quiet-scroll-host
+	.xterm-scrollable-element
+	> .scrollbar.vertical
+	> .slider::before {
+	width: 2px;
+	background-color: var(--text-subtle);
+}
 .quiet-scroll-host
 	.xterm-scrollable-element[data-quiet-scroll-intent]
 	> .scrollbar.vertical
@@ -257,14 +265,6 @@ body {
 	> .scrollbar.vertical
 	> .slider.active::before {
 	background-color: var(--text-muted);
-}
-[data-theme-contrast="high"]
-	.quiet-scroll-host
-	.xterm-scrollable-element
-	> .scrollbar.vertical
-	> .slider::before {
-	width: 2px;
-	background-color: var(--text-subtle);
 }
 [data-theme-contrast="high"]
 	.quiet-scroll-host

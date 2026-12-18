@@ -19,8 +19,7 @@ export function assembleHighlight(open: string, lines: readonly string[], tail: 
 }
 
 type HighlightPatch =
-	| { kind: "replace"; stable: string | null }
-	| { kind: "append"; stable: string; added: string };
+	{ kind: "replace"; stable: string | null } | { kind: "append"; stable: string; added: string };
 
 export function planHighlightPatch(stable: string | null, html: string): HighlightPatch {
 	const tailAt = html.lastIndexOf(TAIL_OPEN);

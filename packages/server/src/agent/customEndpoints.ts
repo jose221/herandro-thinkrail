@@ -95,8 +95,7 @@ export function resolveProbeKey(apiKey: string | undefined): string | undefined 
 }
 
 type Fetched =
-	| { ok: true; json: unknown }
-	| { ok: false; failure: CustomEndpointProbeFailure; status?: number };
+	{ ok: true; json: unknown } | { ok: false; failure: CustomEndpointProbeFailure; status?: number };
 
 async function fetchJson(
 	url: string,

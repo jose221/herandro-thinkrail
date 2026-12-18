@@ -286,7 +286,7 @@ const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 const setup = (sessionId) => ({
   sessionId,
   configOptions,
-  availableCommands: [{ name: "review", description: "Review changes", input: { type: "text", hint: "Focus" } }]
+  availableCommands: [{ type: "command", name: "review", description: "Review changes", input: { type: "text", hint: "Focus" } }]
 });
 const update = (sessionId, value) => send({
   jsonrpc: "2.0",
@@ -375,6 +375,7 @@ process.stdin.on("data", (chunk) => {
         update(message.params.sessionId, {
           sessionUpdate: "available_commands_update",
           availableCommands: Array.from({ length: 101 }, (_, index) => ({
+            type: "command",
             name: "command-" + index,
             description: index === 0 ? "x".repeat(2_049) : "Description " + index,
             input: { type: "text", hint: "Hint " + index }

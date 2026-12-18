@@ -1,9 +1,7 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
 export type ToolResponse =
-	| { kind: "response"; value: unknown }
-	| { kind: "deferred" }
-	| { kind: "abandoned" };
+	{ kind: "response"; value: unknown } | { kind: "deferred" } | { kind: "abandoned" };
 
 export interface WorkspaceFiles {
 	check(path: string, cwd: string): Promise<void>;

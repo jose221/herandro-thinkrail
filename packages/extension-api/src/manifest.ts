@@ -18,8 +18,7 @@ export interface ExtensionManifest {
 }
 
 export type ExtensionManifestResult =
-	| { ok: true; manifest: ExtensionManifest }
-	| { ok: false; error: string };
+	{ ok: true; manifest: ExtensionManifest } | { ok: false; error: string };
 
 export interface ExtensionManifestOptions {
 	reservedNames?: Iterable<string>;

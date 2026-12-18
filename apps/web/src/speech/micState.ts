@@ -2,9 +2,7 @@ import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "@thinkrail/cont
 import type { MicAvailability } from "./capture";
 
 export type MicUnavailableReason =
-	| "insecure-origin"
-	| "unsupported-browser"
-	| "unsupported-platform";
+	"insecure-origin" | "unsupported-browser" | "unsupported-platform";
 
 export type MicBlockedReason = "denied" | "no-device";
 

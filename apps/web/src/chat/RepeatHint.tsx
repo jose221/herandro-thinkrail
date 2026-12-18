@@ -30,8 +30,7 @@ export function repeatActions(pick: RepeatPick, template = true): RepeatPick[] {
 }
 
 export type RepeatHintView =
-	| { kind: "match"; match: RepeatMatch; sent: boolean }
-	| { kind: "saved"; message: string };
+	{ kind: "match"; match: RepeatMatch; sent: boolean } | { kind: "saved"; message: string };
 
 export function RepeatHint({
 	view,

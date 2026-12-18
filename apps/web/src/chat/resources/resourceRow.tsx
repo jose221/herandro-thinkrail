@@ -32,17 +32,10 @@ export type Resource = ResourceRecord;
 export type ResourcesStaleness = "disconnected" | "refreshFailed" | "unavailable" | "refreshing";
 
 export type ResourceState =
-	| "working"
-	| "queued"
-	| "stopping"
-	| "done"
-	| "failed"
-	| "stopped"
-	| "interrupted";
+	"working" | "queued" | "stopping" | "done" | "failed" | "stopped" | "interrupted";
 
 export type ResourceTarget =
-	| { kind: "command"; id: string }
-	| { kind: "subagent"; childSessionId: string };
+	{ kind: "command"; id: string } | { kind: "subagent"; childSessionId: string };
 
 export function resourceTarget(resource: Resource): ResourceTarget {
 	return resource.kind === "command"

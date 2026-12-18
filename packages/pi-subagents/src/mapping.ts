@@ -12,9 +12,7 @@ const LISTED_MODELS_LIMIT = 20;
 
 type ModelRef = Pick<Model<string>, "provider" | "id">;
 type ModelMatch =
-	| { model: ModelRef }
-	| { reason: "missing" }
-	| { reason: "ambiguous"; candidates: ModelRef[] };
+	{ model: ModelRef } | { reason: "missing" } | { reason: "ambiguous"; candidates: ModelRef[] };
 
 const NUMBER_TOKEN = /^\d+$/;
 const MONTH = "(?:0[1-9]|1[0-2])";

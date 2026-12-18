@@ -116,9 +116,7 @@ export const FRAME_MIN_SIZE = 0.04;
 const FRAME_SIZE = 0.3;
 
 type FrameCommand =
-	| { kind: "frame"; region: Region }
-	| { kind: "comment"; region: Region }
-	| { kind: "clear" };
+	{ kind: "frame"; region: Region } | { kind: "comment"; region: Region } | { kind: "clear" };
 
 export function initialFrame(): Region {
 	const offset = (1 - FRAME_SIZE) / 2;

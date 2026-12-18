@@ -61,8 +61,7 @@ export interface InsightsRequest {
 }
 
 export type ParsedInsightsArgs =
-	| { ok: true; request: InsightsRequest }
-	| { ok: false; message: string };
+	{ ok: true; request: InsightsRequest } | { ok: false; message: string };
 
 /** The flags `/insights` takes, for argument completion. */
 export const INSIGHTS_FLAGS: readonly { flag: string; description: string }[] = [

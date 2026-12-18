@@ -18,15 +18,7 @@ const HIT_SLACK_PX = 4;
 const PROMPT_SLACK_PX = 6;
 
 export type LaneKey =
-	| "band"
-	| "user"
-	| "model"
-	| "tools"
-	| "subagents"
-	| "context"
-	| "spend"
-	| "skills"
-	| "plan";
+	"band" | "user" | "model" | "tools" | "subagents" | "context" | "spend" | "skills" | "plan";
 
 export interface Lane {
 	key: LaneKey;

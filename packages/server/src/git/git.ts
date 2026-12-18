@@ -846,8 +846,7 @@ export async function originUrls(worktreePath: string): Promise<OriginUrls> {
 }
 
 export type PushTargetStatus =
-	| { published: false }
-	| ({ published: true } & Partial<PushDivergence>);
+	{ published: false } | ({ published: true } & Partial<PushDivergence>);
 
 export async function countPushTargetDivergence(
 	worktreePath: string,

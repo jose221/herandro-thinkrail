@@ -18,6 +18,7 @@ interface BatchEntry {
 	event: string;
 	distinct_id: string;
 	properties: Record<string, unknown>;
+	options?: { process_person_profile?: boolean };
 }
 
 let dataDir: string;
@@ -73,11 +74,6 @@ function piiLadenError(): Error {
 const WIRE_KEYS = [
 	"$exception_level",
 	"$exception_list",
-	"$geoip_disable",
-	"$is_server",
-	"$lib",
-	"$lib_version",
-	"$process_person_profile",
 	"app_version",
 	"arch",
 	"build",
@@ -131,8 +127,8 @@ test("a reported error reaches PostHog as a classifier with no personal data in 
 		app_version: "1.2.3",
 		channel: "stable",
 		build: "binary",
-		$process_person_profile: false,
 	});
+	expect(entry.options?.process_person_profile).toBe(false);
 });
 
 test("a coded error reports its code but never its reason or display parameters", async () => {

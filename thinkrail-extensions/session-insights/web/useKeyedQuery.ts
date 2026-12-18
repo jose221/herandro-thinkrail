@@ -3,10 +3,7 @@ import { retryWithBackoff } from "./retry";
 import { VersionSkew } from "./session/api";
 
 export type Query<T> =
-	| { kind: "loading" }
-	| { kind: "ready"; value: T }
-	| { kind: "version" }
-	| { kind: "failed" };
+	{ kind: "loading" } | { kind: "ready"; value: T } | { kind: "version" } | { kind: "failed" };
 
 /**
  * One async load per `key` (`null`: not asked yet): a new key aborts the previous load and reads

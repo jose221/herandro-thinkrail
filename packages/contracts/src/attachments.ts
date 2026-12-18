@@ -22,8 +22,7 @@ export type ChatAttachmentErrorCode = (typeof CHAT_ATTACHMENT_ERROR_CODES)[numbe
 
 /** Where the host wrote one attachment: workspace-relative in a workspace, absolute under the data dir. */
 export type ChatAttachmentResult =
-	| { ok: true; path: string }
-	| { ok: false; error: ChatAttachmentErrorCode };
+	{ ok: true; path: string } | { ok: false; error: ChatAttachmentErrorCode };
 
 export function isChatAttachmentResult(value: unknown): value is ChatAttachmentResult {
 	if (typeof value !== "object" || value === null) return false;

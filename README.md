@@ -244,7 +244,7 @@ ThinkRail is a thin host that runs `pi` in-process and bridges it to a web UI. E
 
 ## Developing ThinkRail
 
-You need **Bun** 1.4.4 (the pinned package manager and runtime), **Node.js** ≥ 22.23.4 (the in-process `pi`
+You need **Bun** 1.4.5 (the pinned package manager and runtime), **Node.js** ≥ 22.23.4 (the in-process `pi`
 engine needs ≥ 22.19; the website build and typecheck need ≥ 22.23.4 for Astro 7.4), and an AI provider for
 agent work.
 

@@ -142,13 +142,13 @@ and `bugs` with your own.
 		"@earendil-works/pi-coding-agent": "1.10.0",
 		"@remixicon/react": "4.9.0",
 		"@thinkrail/extension-sdk": "~1.1.0",
-		"@types/bun": "1.4.4",
-		"@types/react": "19.3.0",
+		"@types/bun": "1.4.5",
+		"@types/react": "19.3.4",
 		"@types/react-dom": "19.3.0",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"typebox": "1.3.27",
-		"typescript": "7.1.0-beta"
+		"typescript": "7.1.2"
 	}
 }
 ```

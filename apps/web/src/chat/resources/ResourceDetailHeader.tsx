@@ -24,8 +24,7 @@ import {
 } from "./resourceRow";
 
 export type ResourceDetailSubject =
-	| ResourceRecord
-	| { kind: "mcp"; server: McpServerResourceSummary };
+	ResourceRecord | { kind: "mcp"; server: McpServerResourceSummary };
 
 export interface ResourceDetailHeaderProps {
 	subject: ResourceDetailSubject;

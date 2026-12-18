@@ -10,9 +10,7 @@ export type PageZoomRequestSource = NativePageZoomRequestSource;
 export type PageZoomSource = NativePageZoomSource;
 
 export type PageZoomGesture =
-	| { phase: "start" }
-	| { phase: "change"; scale: number }
-	| { phase: "end" };
+	{ phase: "start" } | { phase: "change"; scale: number } | { phase: "end" };
 
 type PageZoomShortcutEvent = Readonly<
 	Pick<KeyboardEvent, "altKey" | "ctrlKey" | "defaultPrevented" | "key" | "metaKey">

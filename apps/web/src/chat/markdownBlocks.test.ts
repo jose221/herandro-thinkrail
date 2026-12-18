@@ -117,9 +117,12 @@ describe("splitMarkdown", () => {
 		expect(raws).toEqual(["```ts\na\n```\n", "b\n***\n", "c\n## d\n", "e"]);
 	});
 
-	test("a fence that only marked closes keeps the rest in one block", () => {
+	test("an invalid closing fence stays inside the fence", () => {
 		const split = splitMarkdown(MARKDOWN_EDGE_FIXTURES.invalidClosingFence ?? "");
-		expect(split.blocks).toHaveLength(1);
+		expect(split.blocks.map((block) => block.raw)).toEqual([
+			"```ts\n```~\n````\n",
+			"````\n***\n\n## after\n\ntext",
+		]);
 	});
 
 	test("link and footnote definitions render the message whole, also nested", () => {

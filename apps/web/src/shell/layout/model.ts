@@ -52,8 +52,7 @@ export type LayoutSide = "left" | "right";
 export type LayoutAuxiliary = LayoutAuxiliaryRegion;
 export type CenterSplitDirection = "left" | "right" | "up" | "down";
 export type LayoutGroupLocation =
-	| { area: "center"; groupId: string }
-	| { area: LayoutAuxiliaryRegion; groupId: string };
+	{ area: "center"; groupId: string } | { area: LayoutAuxiliaryRegion; groupId: string };
 
 export type { LayoutAttention } from "../../lib";
 

@@ -78,8 +78,7 @@ export type JbcentralActionResult =
 	  };
 
 export type JbcentralLoginResult =
-	| { outcome: "launched" }
-	| { outcome: "failed"; reason: "not-installed" | "launch-failed" };
+	{ outcome: "launched" } | { outcome: "failed"; reason: "not-installed" | "launch-failed" };
 
 interface ProcessRequest {
 	argv: readonly string[];
@@ -163,8 +162,7 @@ const VERSION_CORE =
 	/^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?(?:\+[0-9A-Za-z][0-9A-Za-z.-]*)?$/u;
 
 export type JbcentralVersionReading =
-	| { kind: "unrelated" }
-	| { kind: "jetbrains"; version: SemanticVersion | null };
+	{ kind: "unrelated" } | { kind: "jetbrains"; version: SemanticVersion | null };
 
 export function readJbcentralVersion(output: string): JbcentralVersionReading {
 	const signed = JETBRAINS_VERSION_LINE.exec(output.trim());

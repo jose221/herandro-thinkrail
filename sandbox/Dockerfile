@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-debian
+FROM oven/bun:1.4.5-debian
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates curl git nodejs npm procps openssh-client libnss-wrapper \

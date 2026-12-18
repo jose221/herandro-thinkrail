@@ -484,7 +484,9 @@ function ToolCallRow({ toolCall }: { toolCall: AcpToolCallSummary }) {
 				className="flex min-h-activity-row w-full cursor-pointer select-none items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 			>
 				<ToolStepIcon status={toolCall.status} />
-				<span className="shrink-0 text-text-default">{toolCall.kind || "tool"}</span>
+				<span className="shrink-0 text-text-default">
+					{toolCall.kind || t("acp.chat.toolFallback")}
+				</span>
 				<span className="min-w-0 flex-1 truncate" title={toolCall.title}>
 					{toolCall.title}
 				</span>

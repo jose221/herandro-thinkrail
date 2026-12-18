@@ -24,8 +24,7 @@ export interface HistorySearchState {
 }
 
 export type HistorySelection =
-	| { kind: "prompt"; hit: PromptHit }
-	| { kind: "message"; hit: MessageHit };
+	{ kind: "prompt"; hit: PromptHit } | { kind: "message"; hit: MessageHit };
 
 export const SCOPE_ORDER = ["chat", "workspace", "project", "all"] as const;
 export type ScopeKind = (typeof SCOPE_ORDER)[number];

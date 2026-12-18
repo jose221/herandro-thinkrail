@@ -10,8 +10,7 @@ export interface ExtensionManifest {
 }
 
 export type ExtensionManifestResult =
-	| { ok: true; manifest: ExtensionManifest }
-	| { ok: false; reason: string };
+	{ ok: true; manifest: ExtensionManifest } | { ok: false; reason: string };
 
 const apiVersion = /^\d+\.\d+$/;
 const packageName = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;

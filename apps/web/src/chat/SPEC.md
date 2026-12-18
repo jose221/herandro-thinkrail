@@ -1121,17 +1121,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   scroller's own `scrollBy`/`scrollTo` for its lifetime and restores them on cleanup; this relies on
   Virtuoso moving its scroller only through those two methods (verified for react-virtuoso 4.18.7, re-verify
   on upgrade), and only displacement those calls apply synchronously is attributed.
-  `patches/react-virtuoso@4.18.19.patch` (root `patchedDependencies`, ESM build only — every consumer
-  imports it) makes Virtuoso's upward scrolling compensation consume each `lastJumpDueToItemResize` once.
-  Unpatched, that value changes only with `scrollHeight`, so a clamp jump already paired with its own shrink
-  at the bottom is added again to the next unrelated measurement: an item shrinking by 297 px just before the
-  first wheel notch up turned a 1 px correction into `scrollBy(298)`, the browser clamped it to the latest
-  edge, and the notch was lost. The 80-column default (#732) produced that geometry. Resetting the jump on
-  every height-preserving scroll state was rejected: one usually lands between a jump and its shrink, and
-  the correct `-211 + 212` pairing became `scrollBy(-211)`. Upstream: petyosi/react-virtuoso#1571 (4.18.23
-  consumes the jump once, #1572). The same patch makes the compensation amount the displacement of the
-  first item that starts inside the viewport (else the item covering its top), in Virtuoso's list
-  coordinates, instead of the change in total list height. Upstream treats every height change while
+  `patches/react-virtuoso@4.18.27.patch` (root `patchedDependencies`, ESM build only — every consumer
+  imports it) makes Virtuoso's upward scrolling compensation use the displacement of the first item that
+  starts inside the viewport (else the item covering its top), in Virtuoso's list coordinates, instead of
+  the change in total list height. 4.18.23 already consumes each `lastJumpDueToItemResize` once (upstream
+  petyosi/react-virtuoso#1571, #1572); an earlier local patch carried that fix before 4.18.27. Upstream
+  still treats every height change while
   `scrollDirection` is `up` as growth above the viewport, so each line of a streaming row, which grows at
   its bottom, answered a reader scrolling up with `scrollBy(+line)`. In long transcripts (row 0
   virtualized away) this undid 1.0–1.4k of 1.2k px of upward wheel in Chromium and WebKit, and reading

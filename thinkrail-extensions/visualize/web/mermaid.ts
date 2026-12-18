@@ -36,15 +36,47 @@ function themeVariables(): Record<string, string> {
 	};
 }
 
-function naturalSize(defaults: MermaidConfig): MermaidConfig {
+const NATURAL_SIZE_SECTIONS = [
+	"flowchart",
+	"swimlane",
+	"agentflow",
+	"sequence",
+	"gantt",
+	"journey",
+	"timeline",
+	"class",
+	"state",
+	"er",
+	"pie",
+	"quadrantChart",
+	"xyChart",
+	"requirement",
+	"architecture",
+	"mindmap",
+	"ishikawa",
+	"treemap",
+	"kanban",
+	"gitGraph",
+	"c4",
+	"c4beta",
+	"sankey",
+	"packet",
+	"block",
+	"eventmodeling",
+	"treeView",
+	"radar",
+	"usecase",
+	"venn",
+	"cynefin",
+	"railroad",
+	"json",
+	"zenuml",
+] as const;
+
+function naturalSize(): MermaidConfig {
 	return Object.fromEntries(
-		Object.entries(defaults)
-			.filter(
-				([, diagram]) =>
-					typeof diagram === "object" && diagram !== null && "useMaxWidth" in diagram,
-			)
-			.map(([kind]) => [kind, { useMaxWidth: false }]),
-	);
+		NATURAL_SIZE_SECTIONS.map((kind) => [kind, { useMaxWidth: false }]),
+	) as MermaidConfig;
 }
 
 export interface MermaidRenderResult {
@@ -57,7 +89,7 @@ export async function renderMermaid(source: string): Promise<MermaidRenderResult
 	try {
 		const mermaid = await loadMermaid();
 		mermaid.initialize({
-			...naturalSize(mermaid.mermaidAPI.defaultConfig),
+			...naturalSize(),
 			startOnLoad: false,
 			securityLevel: "strict",
 			theme: "base",

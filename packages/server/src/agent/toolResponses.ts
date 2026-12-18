@@ -143,16 +143,10 @@ export function buildToolResponseMessage(
 }
 
 export type ToolResponseWaitOutcome =
-	| { kind: "response"; value: unknown }
-	| { kind: "superseded" }
-	| { kind: "abandoned" };
+	{ kind: "response"; value: unknown } | { kind: "superseded" } | { kind: "abandoned" };
 
 type WaiterPhase =
-	| "expected"
-	| "waiting"
-	| "response-accepted-uncommitted"
-	| "superseded"
-	| "stopped";
+	"expected" | "waiting" | "response-accepted-uncommitted" | "superseded" | "stopped";
 
 interface Waiter {
 	phase: WaiterPhase;

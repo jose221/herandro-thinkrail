@@ -2,11 +2,7 @@ import { readFileSync } from "node:fs";
 import { isSpeechModel, type SpeechModel } from "@thinkrail/contracts";
 
 export type SpeechTarget =
-	| "darwin-arm64"
-	| "darwin-x64"
-	| "linux-x64"
-	| "linux-arm64"
-	| "win32-x64";
+	"darwin-arm64" | "darwin-x64" | "linux-x64" | "linux-arm64" | "win32-x64";
 
 export interface SpeechArtifact {
 	url: string;

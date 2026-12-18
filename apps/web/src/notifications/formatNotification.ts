@@ -3,8 +3,7 @@ import { t } from "@thinkrail/locales/react";
 
 /** Why a worktree's attention dot lit up, captured when the event is enqueued. */
 export type AttentionReason =
-	| { kind: "needs-input" }
-	| { kind: "completed"; completion: SessionCompletion };
+	{ kind: "needs-input" } | { kind: "completed"; completion: SessionCompletion };
 
 /** One worktree that transitioned into needs-attention. */
 export interface AttentionEvent {
@@ -16,8 +15,7 @@ export interface AttentionEvent {
 
 /** Where a click on the emitted notification should land. */
 export type NotificationTarget =
-	| { kind: "chat"; workspaceId: string; sessionId: string }
-	| { kind: "search" };
+	{ kind: "chat"; workspaceId: string; sessionId: string } | { kind: "search" };
 
 /** A ready-to-show notification derived from one flush of accumulated events. */
 export interface NotificationSpec {

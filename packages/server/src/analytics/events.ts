@@ -6,12 +6,7 @@ export type BuildKind = "source" | "binary" | "desktop";
 
 export type LoginMethod = "oauth" | "api-key" | "central";
 export type AnalyticsAuthMethod =
-	| "api_key"
-	| "subscription"
-	| "oauth"
-	| "central"
-	| "other"
-	| "unknown";
+	"api_key" | "subscription" | "oauth" | "central" | "other" | "unknown";
 
 export interface ProviderAnalyticsProperties {
 	provider: string;
@@ -56,12 +51,7 @@ export type SetupAction =
 export type AnalyticsDurationBucket = "<10s" | "10–59s" | "1–4m" | "5–14m" | "15m+" | "unknown";
 export type AnalyticsCountBucket = "0" | "1" | "2–4" | "5+" | "unknown";
 export type AnalyticsRunOutcome =
-	| "normal_stop"
-	| "error"
-	| "truncated"
-	| "aborted"
-	| "no_terminal"
-	| "other";
+	"normal_stop" | "error" | "truncated" | "aborted" | "no_terminal" | "other";
 
 export interface AnalyticsRunProperties {
 	origin: "user" | "internal" | "mixed" | "unknown";

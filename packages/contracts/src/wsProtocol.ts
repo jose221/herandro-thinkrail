@@ -282,8 +282,7 @@ export const MAX_TERMINAL_PATH_CANDIDATES = 64;
 export const MAX_TERMINAL_PATH_LENGTH = 4096;
 
 export type TerminalPathTarget =
-	| { kind: "file" | "dir"; relPath: string }
-	| { kind: null; relPath: null };
+	{ kind: "file" | "dir"; relPath: string } | { kind: null; relPath: null };
 
 export type TemplateReadLocation =
 	| { workspaceId: string; projectId?: never; baseRef?: never }
@@ -462,12 +461,7 @@ export interface ChatInspection {
 }
 
 export type ChatContinuationPhase =
-	| "requested"
-	| "summarizing"
-	| "creating"
-	| "started"
-	| "failed"
-	| "lost";
+	"requested" | "summarizing" | "creating" | "started" | "failed" | "lost";
 
 /**
  * Continue in workspace: one in-memory operation per user gesture. The source chat's agent writes the
@@ -1370,12 +1364,7 @@ export interface CustomEndpointProbeRequest {
 }
 
 export type CustomEndpointProbeFailure =
-	| "invalid-url"
-	| "unauthorized"
-	| "timeout"
-	| "unreachable"
-	| "not-openai"
-	| "no-models";
+	"invalid-url" | "unauthorized" | "timeout" | "unreachable" | "not-openai" | "no-models";
 
 export type CustomEndpointProbe =
 	| { ok: true; baseUrl: string; models: CustomEndpointModel[] }
@@ -1422,8 +1411,7 @@ export interface McpRenderedTarget {
  * `mcp.json` at user scope), or with no workspace the global file alone.
  */
 export type McpScopeTarget =
-	| { workspaceId: string; scope: McpServerScope }
-	| { workspaceId?: never; scope: "user" };
+	{ workspaceId: string; scope: McpServerScope } | { workspaceId?: never; scope: "user" };
 
 export interface WsMethodMap {
 	"project.open": { params: { path: string }; result: Project };

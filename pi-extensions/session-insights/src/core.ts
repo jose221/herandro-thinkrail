@@ -503,14 +503,7 @@ export type TimingOrigin = "recorded" | "approximated" | "notMeasured";
 export type TraceEventKind = "turn" | "llm" | "tool" | "subagent" | "mark";
 
 export type ToolFamily =
-	| "discovery"
-	| "reading"
-	| "writing"
-	| "execution"
-	| "planning"
-	| "subagent"
-	| "ask"
-	| "other";
+	"discovery" | "reading" | "writing" | "execution" | "planning" | "subagent" | "ask" | "other";
 
 export type MarkKind =
 	| "compaction"
@@ -1036,13 +1029,7 @@ export interface RepeatGroup {
  * up. A model chain: consecutive failed model calls up to the next successful one.
  */
 export type ChainOutcome =
-	| "recovered"
-	| "gaveUp"
-	| "changedApproach"
-	| "unfinished"
-	| "sameModel"
-	| "afterSwitch"
-	| "never";
+	"recovered" | "gaveUp" | "changedApproach" | "unfinished" | "sameModel" | "afterSwitch" | "never";
 
 export interface RecoveryChain {
 	index: number;
@@ -1803,13 +1790,7 @@ export interface StatsParams {
  * first six.
  */
 export type UsageSeriesKind =
-	| "model"
-	| "otherModels"
-	| "subagents"
-	| "other"
-	| "project"
-	| "otherProjects"
-	| "outside";
+	"model" | "otherModels" | "subagents" | "other" | "project" | "otherProjects" | "outside";
 
 export interface UsageSeries {
 	/** The model, the project id (`""` outside every project) or the kind. */
@@ -1996,15 +1977,7 @@ export interface StatsHotspotsParams {
  * read-mostly file read in many sessions; `review` rework; `none`.
  */
 export type HotspotAction =
-	| "spec"
-	| "test"
-	| "plan"
-	| "template"
-	| "split"
-	| "hub"
-	| "upfront"
-	| "review"
-	| "none";
+	"spec" | "test" | "plan" | "template" | "split" | "hub" | "upfront" | "review" | "none";
 
 export interface HotspotFile {
 	projectId: string | null;
@@ -2540,14 +2513,7 @@ export type CompareDirection = "lower" | "neutral";
 
 /** `none`: the session count, which has no interval. */
 export type CompareVerdict =
-	| "none"
-	| "better"
-	| "worse"
-	| "higher"
-	| "lower"
-	| "same"
-	| "noData"
-	| "tooFew";
+	"none" | "better" | "worse" | "higher" | "lower" | "same" | "noData" | "tooFew";
 
 /** The sessions behind a slice's figure (indices into `sessions`) and each one's value. */
 export interface CompareSample {
@@ -3053,11 +3019,7 @@ export type ExportCheckFinding =
  * `WRITE_FAILED`: the file system refused the write.
  */
 export type ExportErrorCode =
-	| "SESSION_NOT_FOUND"
-	| "NO_ARTIFACTS_DIR"
-	| "CUT_NOT_FOUND"
-	| "CHECK_FAILED"
-	| "WRITE_FAILED";
+	"SESSION_NOT_FOUND" | "NO_ARTIFACTS_DIR" | "CUT_NOT_FOUND" | "CHECK_FAILED" | "WRITE_FAILED";
 
 export type ExportResult =
 	| {

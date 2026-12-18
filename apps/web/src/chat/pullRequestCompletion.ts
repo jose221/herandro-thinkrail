@@ -21,9 +21,7 @@ export type PullRequestLookup =
 	| { kind: "missing"; number: number };
 
 export type PullRequestListing =
-	| { kind: "loading" }
-	| { kind: "ready" }
-	| { kind: "unavailable"; reason: PullRequestListProblem };
+	{ kind: "loading" } | { kind: "ready" } | { kind: "unavailable"; reason: PullRequestListProblem };
 
 export interface PullRequestAuthors {
 	/** Everyone with an open pull request loaded so far, most recently active first. */

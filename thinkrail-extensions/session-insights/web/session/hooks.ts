@@ -71,9 +71,7 @@ export function useRevisioned<T>(
 }
 
 type ChildState =
-	| { kind: "loading" }
-	| { kind: "ready"; events: readonly TraceEvent[] }
-	| { kind: "failed" };
+	{ kind: "loading" } | { kind: "ready"; events: readonly TraceEvent[] } | { kind: "failed" };
 
 /**
  * Subagent transcripts loaded on demand when a subagent row is expanded. A failed one loads again on

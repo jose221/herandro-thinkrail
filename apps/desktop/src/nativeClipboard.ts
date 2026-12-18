@@ -72,8 +72,7 @@ const spawnHelper: Spawn = (command) => {
 };
 
 type HelperRun =
-	| { kind: "ok"; bytes: Buffer }
-	| { kind: "missing" | "failed" | "timeout" | "too-large" };
+	{ kind: "ok"; bytes: Buffer } | { kind: "missing" | "failed" | "timeout" | "too-large" };
 
 async function runHelper(
 	spawn: Spawn,

@@ -1,0 +1,41 @@
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -2260,15 +2260,28 @@
+   let e = !1, n;
+   return (() => (e || (e = !0, n = t()), n));
+ }
++function visibleItemShift(previous, current, viewTop, viewBottom) {
++  const first = previous.findIndex((item) => item.offset >= viewTop);
++  const anchor = first >= 0 && previous[first].offset < viewBottom ? first : (first < 0 ? previous.length : first) - 1;
++  for (let index = Math.max(0, anchor); index < previous.length; index++) {
++    const before = previous[index];
++    if (index > anchor && before.offset >= viewBottom) break;
++    const after = current.find((item) => item.index === before.index);
++    if (after) return after.offset - before.offset;
++  }
++  return null;
++}
+ const Sr = xo(() => /iP(ad|od|hone)/i.test(navigator.userAgent) && /WebKit/i.test(navigator.userAgent)), xr = q(
+   ([
+-    { deviation: t, deviationCommitted: e, scrollBy: n, scrollerWindow: o, scrollingInProgress: r, scrollTop: s },
++    { deviation: t, deviationCommitted: e, fixedHeaderHeight: fixedHeaderHeightState, headerHeight: headerHeightState, scrollBy: n, scrollerWindow: o, scrollingInProgress: r, scrollTop: s, statefulScrollTop: scrollTopState, viewportHeight: viewportHeightStream },
+     { isAtBottom: i, isScrolling: u, lastJumpDueToItemResize: a, scrollDirection: f },
+     { listState: d },
+     { beforeUnshiftWith: h, gap: S, shiftWithOffset: v, sizes: T },
+     { log: b },
+     { recalcInProgress: w }
+   ]) => {
++    const viewportHeightState = mt(viewportHeightStream, 0);
++    const viewTop = () => Y(scrollTopState) - Y(t) - Y(headerHeightState) - Y(fixedHeaderHeightState);
+     const m = yt(
+       x(
+         d,
+@@ -2277,7 +2290,7 @@
+           ([, I, B, W, l], [{ bottom: p, items: R, offsetBottom: L, totalCount: z }, O]) => {
+             const G = p + L;
+             let $ = 0, M = l;
+-            return B === z && I.length > 0 && R.length > 0 && (R[0].originalIndex === 0 && I[0].originalIndex === 0 || ($ = G - W, $ !== 0 && O !== M && ($ += O.jump, M = O))), [$, R, z, G, M];
++            return B === z && I.length > 0 && R.length > 0 && (R[0].originalIndex === 0 && I[0].originalIndex === 0 || ($ = G - W, $ !== 0 && ($ = visibleItemShift(I, R, viewTop(), viewTop() + Y(viewportHeightState)) ?? $, O !== M && ($ += O.jump, M = O)))), [$, R, z, G, M];
+           },
+           [0, [], 0, 0, void 0]
+         ),

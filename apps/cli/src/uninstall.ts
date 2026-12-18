@@ -265,12 +265,7 @@ try {
 type Outcome = "removed" | "kept" | "absent" | "failed";
 
 type StepKind =
-	| "executable"
-	| "leftover"
-	| "PATH entry"
-	| "install info"
-	| "staging cache"
-	| "app state";
+	"executable" | "leftover" | "PATH entry" | "install info" | "staging cache" | "app state";
 
 interface Step {
 	kind: StepKind;

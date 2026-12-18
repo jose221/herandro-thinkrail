@@ -18,8 +18,7 @@ import { currentToolRegistry, type ToolRegistry } from "./toolRegistry";
 import type { ChatTurn, ToolResultState } from "./types";
 
 export type ItemChangeSet =
-	| { kind: "commit"; sha: string; files: GitFileChange[] }
-	| { kind: "paths"; paths: string[] };
+	{ kind: "commit"; sha: string; files: GitFileChange[] } | { kind: "paths"; paths: string[] };
 
 export function itemChangeSet(item: TodoItem): ItemChangeSet | null {
 	const artifacts = item.artifacts ?? [];
