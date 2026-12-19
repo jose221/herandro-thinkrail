@@ -83,8 +83,15 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
   action owns the repository. Merge opens `MergeBranchDialog` — a description, two selects (source,
   defaulting to the current branch, and destination, empty until picked) and a swap button — and states the
   resolved `source → destination` merge before submitting; a destination other than the current branch
-  switches the workspace to it first, which the dialog says. The branch tree and the worktree detail keep
-  merging straight into the current branch.
+  The branch tree and the worktree detail keep merging straight into the current branch. From protocol
+  v160 the branch tree also renames local branches and the worktree view creates worktrees (via the
+  existing `workspace.create` path with name and base branch), renames branches/workspaces, and removes
+  non-current non-default worktrees after confirmation; the host archives the linked workspace or deletes
+  an unregistered worktree. The Changes tab keeps its staged/unstaged sections and adds optional virtual
+  **changelists** (localStorage per workspace): a top-level New changelist action, right-click
+  `Move to another changelist` / default / new changelist for every file row, and collapsible folder
+  groups with rename/delete. Deleting a changelist only returns its files to the default group; no Git
+  index, branch or worktree changes unless the user stages, discards or commits.
 
 All four wait for a compatible host before making requests and show no controls on an older client.
 

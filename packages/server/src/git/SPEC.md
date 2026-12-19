@@ -425,6 +425,13 @@ destination is not the checked-out branch the workspace switches to it first (th
 `gitControlSwitchBranch`, so a branch checked out in another worktree is still refused) and the merge lands
 there, so "merge this branch into that one" is one request instead of a switch the panel has to sequence.
 Source and destination must be distinct safe refs — the same ref for both is refused before git runs.
+**Branch rename and worktree removal are separate control mutations.** `gitControlRenameBranch` accepts only
+safe local refs, verifies the old branch exists, runs `git branch -m`, then asks `workspaces`'
+`renameBranchReferences` to re-point stored branches, bases and diff bases and republish affected records.
+`gitControlRemoveWorktree` resolves its target from `git worktree list --porcelain`, refuses the current
+worktree and the main project folder, and deletes the registered worktree under the slow-git timeout; the
+host archives the matching workspace record (and, for managed workspaces, lets the normal reclaim teardown
+delete the checkout) before calling it for unregistered or external worktrees.
 
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,
@@ -433,7 +440,7 @@ Source and destination must be distinct safe refs — the same ref for both is r
   `gitControlUnstage`, `gitControlCommit`, `gitControlFetch`, `gitControlPull`, `gitControlPush`,
   `gitControlCreateBranch`, `gitControlSwitchBranch`, `gitControlShowCommit`, `gitControlResetSoft`,
   `gitControlRevert`, `gitControlCherryPick`, `gitControlMerge`, `gitControlDiscard`,
-  `gitControlDeleteBranch`, `gitControlAbort`, `gitControlStashList`, `gitControlStashPush`,
+  `gitControlDeleteBranch`, `gitControlRenameBranch`, `gitControlRemoveWorktree`, `gitControlAbort`, `gitControlStashList`, `gitControlStashPush`,
   `gitControlStashPop`, `gitControlStashDrop`, `gitBlameFile`, `gitFileHistory`,
   `gitUncommittedPaths`, `gitDiffFile`, `readWorktreeEntryBytes`,
   `readBlobAt`, `readBlobBytesAt`, `readBlobBytesAtAsync`, `readBlobStreamAtAsync`, `readBlobSizeAtAsync`,

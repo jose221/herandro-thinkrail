@@ -759,6 +759,35 @@ export function setWorkspaceSubagentMaxConcurrent(id: string, value: number | nu
 	return ws;
 }
 
+/** Re-point workspace metadata after a branch ref is renamed in the repository. */
+export function renameBranchReferences(projectId: string, oldName: string, newName: string): void {
+	if (oldName === newName) return;
+	const all = loadWorkspaces();
+	const changed: Workspace[] = [];
+	for (const workspace of all) {
+		if (workspace.projectId !== projectId) continue;
+		let touched = false;
+		if (workspace.branch === oldName) {
+			workspace.branch = newName;
+			delete workspace.review;
+			touched = true;
+		}
+		if (workspace.baseBranch === oldName) {
+			workspace.baseBranch = newName;
+			touched = true;
+		}
+		if (workspace.diffBase === oldName) {
+			workspace.diffBase = newName;
+			touched = true;
+		}
+		if (touched) changed.push(workspace);
+	}
+	repointCreationBases(projectId, oldName, newName);
+	if (changed.length === 0) return;
+	saveWorkspaces(all);
+	for (const workspace of changed) emit({ kind: "updated", workspace });
+}
+
 export function setWorkspaceDiffBase(id: string, ref: string | null): Workspace {
 	const all = loadWorkspaces();
 	const ws = all.find((w) => w.id === id);

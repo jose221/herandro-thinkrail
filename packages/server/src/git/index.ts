@@ -12,6 +12,8 @@ export {
 	gitControlMerge,
 	gitControlPull,
 	gitControlPush,
+	gitControlRemoveWorktree,
+	gitControlRenameBranch,
 	gitControlResetSoft,
 	gitControlRevert,
 	gitControlShowCommit,

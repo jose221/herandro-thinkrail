@@ -484,6 +484,10 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   Default it won. The terminal's link lookup (`terminal.resolvePaths`, composed by `host`) runs every path a
   printed candidate could mean through it and keeps only answers owned by the terminal's own workspace, so a
   deep link and a terminal link can never disagree about which workspace a path belongs to.
+- **Branch rename references:** `renameBranchReferences(projectId, oldName, newName)` is the metadata half
+  of a Git branch rename from the Git panel. It re-points the project's workspace `branch`, `baseBranch` and
+  `diffBase` fields (dropping affected review snapshots), re-points pending creation bases, saves once and
+  emits `updated` for every changed row. It never moves refs or worktree folders itself.
 - **Lifecycle events:** every membership mutation — `createWorkspace` (`created`), `renameWorkspace`
   (`updated`, the agent's `set_title` included since it goes through it), `forgetWorkspace`
   (`removed`) — emits a `WorkspaceLifecycleEvent` through an **injected publisher** (`setWorkspacePublisher`,
@@ -506,7 +510,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `matchWorkspacePaths`, `WorkspacePathOwner`, `forgetWorkspace`,
   `reclaimWorktree`, `removeWorkspace`, `checkWorkspaceRemoval`, `stageWorktreeRemoval`,
   `assertWorkspaceAcceptsInput`,
-  `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
+  `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `renameBranchReferences`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,
   `WorkspaceLifecycleEvent`, `setWorkspaceDiffBase`, `setWorkspaceSkillOverride`,
   `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`,

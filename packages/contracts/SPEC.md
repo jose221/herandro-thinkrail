@@ -208,6 +208,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   transient snapshot `interaction` field and `interaction` event, and `acp.interaction.reply` for answers
   to agent elicitations and ThinkRail tool dialogs; these never reuse Pi extension-UI ids or subscribe an
   ACP chat to Pi session state.
+  `GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION` (v160) adds `git.control.renameBranch`
+  (`{ workspaceId, name, newName }` → `{ output }`) and `git.control.removeWorktree`
+  (`{ workspaceId, path }` → `Ack`), keeping these mutations optional for older hosts.
   `ACP_AUTH_PROTOCOL_VERSION` (v102) adds user-triggered ACP auth methods, agent-managed authenticate,
   and an ephemeral client-addressed terminal-auth flow. Auth descriptors sent to the browser are limited
   to id/name/description/type; auth-launch arguments and environment stay host-side. A start-cancel request

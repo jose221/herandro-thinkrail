@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import {
+	type Ack,
 	GIT_CONTROL_LIMITS,
 	type GitControlBranches,
 	type GitControlCommitFile,
@@ -13,8 +14,8 @@ import {
 	type GitControlStatus,
 	type GitControlWorktree,
 } from "@thinkrail/contracts";
-import { canonicalPath, gitAsync, isSafeRef } from "../git";
-import { getWorkspace, listWorkspaceRecords } from "../workspaces";
+import { canonicalPath, gitAsync, isSafeRef, SLOW_GIT_TIMEOUT_MS } from "../git";
+import { getWorkspace, listWorkspaceRecords, renameBranchReferences } from "../workspaces";
 
 function worktree(workspaceId: string): string {
 	return getWorkspace(workspaceId).worktreePath;
@@ -555,6 +556,54 @@ export function gitControlDeleteBranch(
 ): Promise<{ output: string }> {
 	if (!isSafeRef(name)) throw new Error("Invalid branch name");
 	return localOutput(workspaceId, ["branch", force ? "-D" : "-d", name]);
+}
+
+export async function gitControlRenameBranch(
+	workspaceId: string,
+	name: string,
+	newName: string,
+): Promise<{ output: string }> {
+	if (!isSafeRef(name)) throw new Error("Invalid branch name");
+	const next = typeof newName === "string" ? newName.trim() : "";
+	if (!isSafeRef(next)) throw new Error("Invalid branch name");
+	if (next === name) throw new Error("Choose a different branch name");
+	const ws = getWorkspace(workspaceId);
+	const exists = await gitAsync(ws.worktreePath, [
+		"show-ref",
+		"--verify",
+		"--quiet",
+		`refs/heads/${name}`,
+	]);
+	if (!exists.ok) throw new Error(`Local branch '${name}' does not exist`);
+	const result = await localOutput(workspaceId, ["branch", "-m", name, next]);
+	renameBranchReferences(ws.projectId, name, next);
+	return result;
+}
+
+export async function gitControlRemoveWorktree(
+	workspaceId: string,
+	requestedPath: string,
+): Promise<Ack> {
+	if (typeof requestedPath !== "string" || !requestedPath.trim() || requestedPath.includes("\0")) {
+		throw new Error("Invalid worktree path");
+	}
+	const cwd = worktree(workspaceId);
+	const listed = await gitAsync(cwd, ["worktree", "list", "--porcelain"]);
+	if (!listed.ok) failure(listed);
+	const entries = parseWorktreeList(listed.out, cwd, []);
+	const target = canonicalPath(requestedPath);
+	const entry = entries.find((candidate) => canonicalPath(candidate.path) === target);
+	if (!entry) throw new Error("The selected path is not a registered worktree of this project");
+	if (entry.isCurrent) throw new Error("The current worktree cannot be removed");
+	const main = entries[0];
+	if (main && canonicalPath(main.path) === target) {
+		throw new Error("The project folder cannot be removed");
+	}
+	const removed = await gitAsync(cwd, ["worktree", "remove", "--force", entry.path], {
+		timeoutMs: SLOW_GIT_TIMEOUT_MS,
+	});
+	if (!removed.ok) failure(removed);
+	return { ok: true };
 }
 
 export function gitControlResetSoft(workspaceId: string): Promise<{ output: string }> {

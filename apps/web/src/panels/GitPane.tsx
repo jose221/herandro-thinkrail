@@ -5,9 +5,11 @@ import {
 	RiCheckLine,
 	RiDeleteBin6Line,
 	RiFileCopyLine,
+	RiFolderAddLine,
 	RiGitBranchLine,
 	RiGitMergeLine,
 	RiLayoutLeftLine,
+	RiPencilLine,
 	RiRefreshLine,
 	RiSettings3Line,
 	RiSparklingLine,
@@ -17,6 +19,7 @@ import {
 } from "@remixicon/react";
 import {
 	GIT_CONTROL_LIMITS,
+	GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION,
 	type GitCommitChecks,
 	type GitControlBranches,
 	type GitControlCommitFile,
@@ -54,10 +57,25 @@ import {
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { GitActionsMenu } from "./GitActionsMenu";
+import { GitChangeChangelistMenu } from "./GitChangeChangelistMenu";
+import { GitChangelistFolder } from "./GitChangelistFolder";
+import { GitNameDialog } from "./GitNameDialog";
 import { PatchView, parsePatch } from "./GitPatch";
 import { startGitAutoRefresh } from "./gitAutoRefresh";
+import {
+	changelistMembership,
+	createGitChangelist,
+	deleteGitChangelist,
+	type GitChangelist,
+	groupGitChangeFiles,
+	movePathsToGitChangelist,
+	readGitChangelists,
+	renameGitChangelist,
+	writeGitChangelists,
+} from "./gitChangelists";
 import { chunkPaths, toggleFileSelection } from "./gitFileSelection";
 import { MergeBranchDialog } from "./MergeBranchDialog";
+import { NewWorktreeDialog } from "./NewWorktreeDialog";
 import { openDiffInTab } from "./openTabs";
 
 const COMMIT_PROMPT_STORAGE_KEY = "thinkrail:git:commit-prompt";
@@ -213,6 +231,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const workspaceProjectId = useAppStore(
 		(state) => selectWorkspaceById(state, workspaceId)?.projectId,
 	);
+	const projectWorkspaces = useAppStore((state) =>
+		workspaceProjectId ? state.workspaces[workspaceProjectId] : undefined,
+	);
 	const [commitSettingsOpen, setCommitSettingsOpen] = useState(false);
 	const [commitDialogEl, setCommitDialogEl] = useState<HTMLDivElement | null>(null);
 	const {
@@ -221,6 +242,8 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		refresh: refreshCatalogModels,
 	} = useModelCatalog(commitSettingsOpen);
 	const supported = protocolVersion !== null && protocolVersion >= WORKSPACE_TOOLS_PROTOCOL_VERSION;
+	const canManageWorktrees =
+		protocolVersion !== null && protocolVersion >= GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION;
 	const [status, setStatus] = useState<GitControlStatus | null>(null);
 	const [branches, setBranches] = useState<GitControlBranches | null>(null);
 	const [log, setLog] = useState<GitControlLogEntry[]>([]);
@@ -293,6 +316,18 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [treeOpen, setTreeOpen] = useState(false);
 	const [branchFilter, setBranchFilter] = useState("");
 	const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
+	const [newWorktreeOpen, setNewWorktreeOpen] = useState(false);
+	const [nameDialog, setNameDialog] = useState<
+		| { kind: "rename-branch"; branch: string }
+		| { kind: "rename-workspace"; workspaceId: string; name: string }
+		| { kind: "create-changelist"; path?: string }
+		| { kind: "rename-changelist"; id: string; name: string }
+		| null
+	>(null);
+	const [changelists, setChangelists] = useState<GitChangelist[]>(() =>
+		readGitChangelists(workspaceId),
+	);
+	const [collapsedChangelists, setCollapsedChangelists] = useState<string[]>([]);
 	const [selectedStashRef, setSelectedStashRef] = useState<string | null>(null);
 	const [checkedStaged, setCheckedStaged] = useState<string[]>([]);
 	const [checkedUnstaged, setCheckedUnstaged] = useState<string[]>([]);
@@ -431,6 +466,11 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		},
 		[],
 	);
+
+	useEffect(() => {
+		setChangelists(readGitChangelists(workspaceId));
+		setCollapsedChangelists([]);
+	}, [workspaceId]);
 
 	const selectedSha = selectedCommit?.sha ?? null;
 	useEffect(() => {
@@ -810,6 +850,65 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		});
 	};
 
+	const openRenameBranch = (branch: string) => setNameDialog({ kind: "rename-branch", branch });
+
+	const openRenameWorkspace = (targetWorkspaceId: string, name: string) =>
+		setNameDialog({ kind: "rename-workspace", workspaceId: targetWorkspaceId, name });
+
+	const removeWorktree = (worktree: NonNullable<GitControlBranches["worktrees"]>[number]) => {
+		const label = worktree.branch || worktree.head.slice(0, 7);
+		setConfirmAction({
+			title: t("git.removeWorktreeTitle"),
+			description: t("git.removeWorktreeConfirm", { branch: label, path: worktree.path }),
+			confirmLabel: t("git.removeWorktree"),
+			onConfirm: async () => {
+				await run("remove-worktree", async () => {
+					await getTransport().request("git.control.removeWorktree", {
+						workspaceId,
+						path: worktree.path,
+					});
+					setSelectedWorktreePath((current) => (current === worktree.path ? null : current));
+					toast.success(t("git.worktreeRemoved"));
+					await load();
+				});
+			},
+		});
+	};
+
+	const updateChangelists = (updater: (current: GitChangelist[]) => GitChangelist[]) => {
+		setChangelists((current) => {
+			const next = updater(current);
+			writeGitChangelists(workspaceId, next);
+			return next;
+		});
+	};
+
+	const openCreateChangelist = (path?: string) =>
+		setNameDialog({ kind: "create-changelist", ...(path ? { path } : {}) });
+
+	const openRenameChangelist = (list: GitChangelist) =>
+		setNameDialog({ kind: "rename-changelist", id: list.id, name: list.name });
+
+	const openDeleteChangelist = (list: GitChangelist) => {
+		setConfirmAction({
+			title: t("git.changelists.deleteTitle"),
+			description: t("git.changelists.deleteConfirm", { name: list.name }),
+			confirmLabel: t("git.changelists.delete"),
+			onConfirm: async () => {
+				updateChangelists((current) => deleteGitChangelist(current, list.id));
+				setCollapsedChangelists((current) => current.filter((id) => id !== list.id));
+				toast.success(t("git.changelists.deleted"));
+			},
+		});
+	};
+
+	const moveFileToChangelist = (path: string, listId: string | null) => {
+		updateChangelists((current) => movePathsToGitChangelist(current, [path], listId));
+		if (listId) {
+			setCollapsedChangelists((current) => current.filter((id) => id !== listId));
+		}
+	};
+
 	const openPullRequest = () =>
 		run("pr", async () => {
 			const res = await getTransport().request("pr.open", { workspaceId });
@@ -880,6 +979,165 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		const list = branches?.remote ?? [];
 		return q ? list.filter((b) => b.toLowerCase().includes(q)) : list;
 	}, [branchFilter, branches?.remote]);
+
+	const workspaceById = useMemo(
+		() => new Map((projectWorkspaces ?? []).map((ws) => [ws.id, ws] as const)),
+		[projectWorkspaces],
+	);
+	const selectedWorktreeWorkspace = selectedWorktree?.workspaceId
+		? workspaceById.get(selectedWorktree.workspaceId)
+		: undefined;
+	const changedPaths = useMemo(
+		() => new Set((status?.files ?? []).map((file) => file.path)),
+		[status?.files],
+	);
+	const emptyChangelists = useMemo(
+		() => changelists.filter((list) => !list.paths.some((path) => changedPaths.has(path))),
+		[changelists, changedPaths],
+	);
+	const changelistByPath = useMemo(() => changelistMembership(changelists), [changelists]);
+	const toggleChangelist = (id: string) =>
+		setCollapsedChangelists((current) =>
+			current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+		);
+
+	const renderChangeRow = (
+		file: GitControlFile,
+		index: number,
+		isStaged: boolean,
+		indented: boolean,
+	) => {
+		const listId = changelistByPath.get(file.path) ?? null;
+		const selected = isStaged
+			? selectedFile?.path === file.path && selectedFile.staged
+			: selectedFile?.path === file.path && !selectedFile.staged;
+		const checked = isStaged
+			? selectedStagedSet.has(file.path)
+			: selectedUnstagedSet.has(file.path);
+		const source = isStaged ? staged : unstaged;
+		const selectedPaths = isStaged ? selectedStagedPaths : selectedUnstagedPaths;
+		const anchorRef = isStaged ? lastStagedAnchorRef : lastUnstagedAnchorRef;
+		const setChecked = isStaged ? setCheckedStaged : setCheckedUnstaged;
+		const key = `${isStaged ? "staged" : "unstaged"}:${file.path}`;
+		return (
+			<GitChangeChangelistMenu
+				key={key}
+				path={file.path}
+				lists={changelists}
+				currentListId={listId}
+				onMove={moveFileToChangelist}
+				onCreate={openCreateChangelist}
+			>
+				<div
+					className={cn(
+						"flex min-w-0 items-center gap-4 py-4 pr-8",
+						indented ? "pl-24" : "pl-8",
+						selected ? "bg-primary-subtle" : "hover:bg-control-bg-hovered",
+					)}
+				>
+					<input
+						type="checkbox"
+						data-testid={isStaged ? "git-staged-select" : "git-unstaged-select"}
+						aria-label={t("git.selectFileCheckbox", { path: file.path })}
+						className="shrink-0 cursor-pointer"
+						checked={checked}
+						onClick={(event) => {
+							pendingShiftRef.current = event.shiftKey;
+						}}
+						onChange={() => {
+							const shiftKey = pendingShiftRef.current;
+							pendingShiftRef.current = false;
+							const res = toggleFileSelection(
+								source,
+								selectedPaths,
+								index,
+								anchorRef.current,
+								shiftKey,
+							);
+							anchorRef.current = res.anchor;
+							setChecked(res.next);
+						}}
+					/>
+					<button
+						type="button"
+						className="flex min-w-0 flex-1 items-center gap-6 text-left"
+						onClick={() => void openDiff(file, isStaged, "preview")}
+						onDoubleClick={() => void openDiff(file, isStaged, "keep")}
+						title={file.path}
+					>
+						<span className={cn("w-12 shrink-0 tr-code-text", STATUS_CLASS[file.status])}>
+							{STATUS_LABEL[file.status]}
+						</span>
+						<FileTypeIcon path={file.path} className="size-14 shrink-0" />
+						<span className="truncate text-text-default tr-text-metadata">{file.path}</span>
+					</button>
+					{isStaged ? (
+						<IconButton
+							icon={RiSubtractLine}
+							label={t("git.unstage")}
+							variant="ghost"
+							size="s"
+							disabled={busy !== null}
+							onClick={() => void unstage([file.path])}
+						/>
+					) : (
+						<>
+							<IconButton
+								icon={RiDeleteBin6Line}
+								label={t("git.discard")}
+								variant="ghost"
+								tone="danger"
+								size="s"
+								disabled={busy !== null}
+								onClick={() => discardFiles([file.path])}
+							/>
+							<IconButton
+								icon={RiAddLine}
+								label={t("git.stage")}
+								variant="ghost"
+								size="s"
+								disabled={busy !== null}
+								onClick={() => void stage([file.path])}
+							/>
+						</>
+					)}
+				</div>
+			</GitChangeChangelistMenu>
+		);
+	};
+
+	const renderChangeGroups = (files: GitControlFile[], isStaged: boolean) => {
+		const groups = groupGitChangeFiles(files, changelists);
+		return (
+			<>
+				{groups.unassigned.map(({ file, index }) => renderChangeRow(file, index, isStaged, false))}
+				{groups.lists.map(({ list, items }) => {
+					const collapsed = collapsedChangelists.includes(list.id);
+					const key = `${isStaged ? "staged" : "unstaged"}:${list.id}`;
+					return (
+						<div
+							key={key}
+							data-testid="git-changelist-group"
+							data-changelist={list.id}
+							className="border-border-default border-t"
+						>
+							<GitChangelistFolder
+								list={list}
+								count={items.length}
+								collapsed={collapsed}
+								onToggle={() => toggleChangelist(list.id)}
+								onRename={() => openRenameChangelist(list)}
+								onDelete={() => openDeleteChangelist(list)}
+							/>
+							{!collapsed
+								? items.map(({ file, index }) => renderChangeRow(file, index, isStaged, true))
+								: null}
+						</div>
+					);
+				})}
+			</>
+		);
+	};
 
 	return (
 		<div
@@ -1084,8 +1342,8 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															</span>
 														) : null}
 													</button>
-													{!isCurrent ? (
-														<div className="flex shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100">
+													<div className="flex shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100">
+														{!isCurrent ? (
 															<IconButton
 																icon={RiGitMergeLine}
 																label={t("git.mergeIntoCurrent")}
@@ -1094,18 +1352,30 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																disabled={busy !== null}
 																onClick={() => void merge(name)}
 															/>
-															{!wt ? (
-																<IconButton
-																	icon={RiDeleteBin6Line}
-																	label={t("git.deleteBranch")}
-																	variant="ghost"
-																	size="s"
-																	disabled={busy !== null}
-																	onClick={() => deleteBranch(name)}
-																/>
-															) : null}
-														</div>
-													) : null}
+														) : null}
+														{canManageWorktrees ? (
+															<IconButton
+																icon={RiPencilLine}
+																label={t("git.renameBranch")}
+																variant="ghost"
+																size="s"
+																disabled={busy !== null}
+																data-testid="git-branch-rename"
+																onClick={() => openRenameBranch(name)}
+															/>
+														) : null}
+														{!isCurrent && !wt ? (
+															<IconButton
+																icon={RiDeleteBin6Line}
+																label={t("git.deleteBranch")}
+																variant="ghost"
+																size="s"
+																disabled={busy !== null}
+																data-testid="git-branch-delete"
+																onClick={() => deleteBranch(name)}
+															/>
+														) : null}
+													</div>
 												</div>
 											);
 										})}
@@ -1297,7 +1567,42 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								</>
 							) : view === "changes" ? (
 								<>
+									<div className="flex shrink-0 items-center justify-between gap-4 border-border-default border-b px-8 py-4">
+										<span className="tr-text-eyebrow text-text-muted">{t("git.changelists")}</span>
+										<Button
+											variant="ghost"
+											size="s"
+											iconLeft={RiFolderAddLine}
+											data-testid="git-new-changelist"
+											onClick={() => openCreateChangelist()}
+										>
+											{t("git.changelists.new")}
+										</Button>
+									</div>
 									<div className="min-h-0 flex-1 overflow-auto">
+										{emptyChangelists.length > 0 ? (
+											<section
+												className="flex min-w-0 flex-col border-border-default border-b"
+												data-testid="git-empty-changelists"
+											>
+												{emptyChangelists.map((list) => (
+													<div
+														key={list.id}
+														data-testid="git-changelist-group"
+														data-changelist={list.id}
+													>
+														<GitChangelistFolder
+															list={list}
+															count={0}
+															collapsed={false}
+															onToggle={() => {}}
+															onRename={() => openRenameChangelist(list)}
+															onDelete={() => openDeleteChangelist(list)}
+														/>
+													</div>
+												))}
+											</section>
+										) : null}
 										{status.files.length === 0 ? (
 											<p className="p-8 text-text-muted tr-text-metadata">{t("git.noChanges")}</p>
 										) : (
@@ -1361,69 +1666,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															{t("git.noneStaged")}
 														</p>
 													) : (
-														staged.map((file, index) => (
-															<div
-																key={`staged:${file.path}`}
-																className={cn(
-																	"flex min-w-0 items-center gap-4 px-8 py-4",
-																	selectedFile?.path === file.path && selectedFile.staged
-																		? "bg-primary-subtle"
-																		: "hover:bg-control-bg-hovered",
-																)}
-															>
-																<input
-																	type="checkbox"
-																	data-testid="git-staged-select"
-																	aria-label={t("git.selectFileCheckbox", { path: file.path })}
-																	className="shrink-0 cursor-pointer"
-																	checked={selectedStagedSet.has(file.path)}
-																	onClick={(event) => {
-																		pendingShiftRef.current = event.shiftKey;
-																	}}
-																	onChange={() => {
-																		const shiftKey = pendingShiftRef.current;
-																		pendingShiftRef.current = false;
-																		const res = toggleFileSelection(
-																			staged,
-																			selectedStagedPaths,
-																			index,
-																			lastStagedAnchorRef.current,
-																			shiftKey,
-																		);
-																		lastStagedAnchorRef.current = res.anchor;
-																		setCheckedStaged(res.next);
-																	}}
-																/>
-																<button
-																	type="button"
-																	className="flex min-w-0 flex-1 items-center gap-6 text-left"
-																	onClick={() => void openDiff(file, true, "preview")}
-																	onDoubleClick={() => void openDiff(file, true, "keep")}
-																	title={file.path}
-																>
-																	<span
-																		className={cn(
-																			"w-12 shrink-0 tr-code-text",
-																			STATUS_CLASS[file.status],
-																		)}
-																	>
-																		{STATUS_LABEL[file.status]}
-																	</span>
-																	<FileTypeIcon path={file.path} className="size-14 shrink-0" />
-																	<span className="truncate text-text-default tr-text-metadata">
-																		{file.path}
-																	</span>
-																</button>
-																<IconButton
-																	icon={RiSubtractLine}
-																	label={t("git.unstage")}
-																	variant="ghost"
-																	size="s"
-																	disabled={busy !== null}
-																	onClick={() => void unstage([file.path])}
-																/>
-															</div>
-														))
+														renderChangeGroups(staged, true)
 													)}
 												</section>
 
@@ -1515,78 +1758,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															{t("git.noneUnstaged")}
 														</p>
 													) : (
-														unstaged.map((file, index) => (
-															<div
-																key={`unstaged:${file.path}`}
-																className={cn(
-																	"flex min-w-0 items-center gap-4 px-8 py-4",
-																	selectedFile?.path === file.path && !selectedFile.staged
-																		? "bg-primary-subtle"
-																		: "hover:bg-control-bg-hovered",
-																)}
-															>
-																<input
-																	type="checkbox"
-																	data-testid="git-unstaged-select"
-																	aria-label={t("git.selectFileCheckbox", { path: file.path })}
-																	className="shrink-0 cursor-pointer"
-																	checked={selectedUnstagedSet.has(file.path)}
-																	onClick={(event) => {
-																		pendingShiftRef.current = event.shiftKey;
-																	}}
-																	onChange={() => {
-																		const shiftKey = pendingShiftRef.current;
-																		pendingShiftRef.current = false;
-																		const res = toggleFileSelection(
-																			unstaged,
-																			selectedUnstagedPaths,
-																			index,
-																			lastUnstagedAnchorRef.current,
-																			shiftKey,
-																		);
-																		lastUnstagedAnchorRef.current = res.anchor;
-																		setCheckedUnstaged(res.next);
-																	}}
-																/>
-																<button
-																	type="button"
-																	className="flex min-w-0 flex-1 items-center gap-6 text-left"
-																	onClick={() => void openDiff(file, false, "preview")}
-																	onDoubleClick={() => void openDiff(file, false, "keep")}
-																	title={file.path}
-																>
-																	<span
-																		className={cn(
-																			"w-12 shrink-0 tr-code-text",
-																			STATUS_CLASS[file.status],
-																		)}
-																	>
-																		{STATUS_LABEL[file.status]}
-																	</span>
-																	<FileTypeIcon path={file.path} className="size-14 shrink-0" />
-																	<span className="truncate text-text-default tr-text-metadata">
-																		{file.path}
-																	</span>
-																</button>
-																<IconButton
-																	icon={RiDeleteBin6Line}
-																	label={t("git.discard")}
-																	variant="ghost"
-																	tone="danger"
-																	size="s"
-																	disabled={busy !== null}
-																	onClick={() => discardFiles([file.path])}
-																/>
-																<IconButton
-																	icon={RiAddLine}
-																	label={t("git.stage")}
-																	variant="ghost"
-																	size="s"
-																	disabled={busy !== null}
-																	onClick={() => void stage([file.path])}
-																/>
-															</div>
-														))
+														renderChangeGroups(unstaged, false)
 													)}
 												</section>
 											</>
@@ -1680,53 +1852,70 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									</div>
 								</>
 							) : view === "worktrees" ? (
-								<div className="min-h-0 flex-1 overflow-auto">
-									{worktrees.length === 0 ? (
-										<p className="p-8 text-text-muted tr-text-metadata">{t("git.noWorktrees")}</p>
-									) : (
-										worktrees.map((wt) => (
-											<button
-												key={wt.path}
-												type="button"
-												onClick={() => setSelectedWorktreePath(wt.path)}
-												className={cn(
-													"flex w-full min-w-0 flex-col gap-4 border-border-default border-b px-8 py-6 text-left last:border-b-0",
-													selectedWorktree?.path === wt.path
-														? "bg-primary-subtle"
-														: "hover:bg-control-bg-hovered",
-												)}
+								<div className="flex min-h-0 flex-1 flex-col">
+									<div className="flex shrink-0 items-center justify-between gap-4 border-border-default border-b px-8 py-4">
+										<span className="tr-text-eyebrow text-text-muted">{t("git.worktrees")}</span>
+										{canManageWorktrees && workspaceProjectId ? (
+											<Button
+												variant="ghost"
+												size="s"
+												iconLeft={RiAddLine}
+												data-testid="git-new-worktree"
+												onClick={() => setNewWorktreeOpen(true)}
 											>
-												<div className="flex w-full min-w-0 items-center gap-4">
-													<RiGitBranchLine
-														className={cn(
-															"size-14 shrink-0",
-															wt.isCurrent ? "text-primary" : "text-text-muted",
-														)}
-														aria-hidden="true"
-													/>
-													<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
-														{wt.branch || wt.head.slice(0, 7)}
-													</span>
-													{wt.isCurrent ? (
-														<span className="shrink-0 rounded-sm bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
-															{t("git.currentWorktree")}
+												{t("git.newWorktree")}
+											</Button>
+										) : null}
+									</div>
+									<div className="min-h-0 flex-1 overflow-auto">
+										{worktrees.length === 0 ? (
+											<p className="p-8 text-text-muted tr-text-metadata">{t("git.noWorktrees")}</p>
+										) : (
+											worktrees.map((wt) => (
+												<button
+													key={wt.path}
+													type="button"
+													data-testid="git-worktree-row"
+													onClick={() => setSelectedWorktreePath(wt.path)}
+													className={cn(
+														"flex w-full min-w-0 flex-col gap-4 border-border-default border-b px-8 py-6 text-left last:border-b-0",
+														selectedWorktree?.path === wt.path
+															? "bg-primary-subtle"
+															: "hover:bg-control-bg-hovered",
+													)}
+												>
+													<div className="flex w-full min-w-0 items-center gap-4">
+														<RiGitBranchLine
+															className={cn(
+																"size-14 shrink-0",
+																wt.isCurrent ? "text-primary" : "text-text-muted",
+															)}
+															aria-hidden="true"
+														/>
+														<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
+															{wt.branch || wt.head.slice(0, 7)}
+														</span>
+														{wt.isCurrent ? (
+															<span className="shrink-0 rounded-sm bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
+																{t("git.currentWorktree")}
+															</span>
+														) : null}
+													</div>
+													{wt.workspaceName ? (
+														<span className="w-full truncate text-text-default tr-text-metadata">
+															{wt.workspaceName}
 														</span>
 													) : null}
-												</div>
-												{wt.workspaceName ? (
-													<span className="w-full truncate text-text-default tr-text-metadata">
-														{wt.workspaceName}
+													<span
+														className="w-full truncate tr-code-text text-text-subtle"
+														title={wt.path}
+													>
+														{wt.path}
 													</span>
-												) : null}
-												<span
-													className="w-full truncate tr-code-text text-text-subtle"
-													title={wt.path}
-												>
-													{wt.path}
-												</span>
-											</button>
-										))
-									)}
+												</button>
+											))
+										)}
+									</div>
 								</div>
 							) : view === "stash" ? (
 								<div className="flex min-h-0 flex-1 flex-col">
@@ -1983,35 +2172,83 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 												</span>
 											</div>
 										</div>
-										{!selectedWorktree.isCurrent ? (
-											<div className="flex flex-wrap items-center gap-4">
-												{selectedWorktree.workspaceId ? (
-													<Button
-														variant="primary"
-														size="s"
-														onClick={() => {
-															if (selectedWorktree.workspaceId) {
-																switchToWorkspace(selectedWorktree.workspaceId);
-															}
-														}}
-													>
-														{t("git.openWorkspace")}
-													</Button>
-												) : null}
-												{selectedWorktree.branch ? (
-													<Button
-														variant="outline"
-														size="s"
-														iconLeft={RiGitMergeLine}
-														loading={busy === "merge"}
-														disabled={busy !== null}
-														onClick={() => void merge(selectedWorktree.branch)}
-													>
-														{t("git.mergeIntoCurrent")}
-													</Button>
-												) : null}
-											</div>
-										) : null}
+										<div className="flex flex-wrap items-center gap-4">
+											{!selectedWorktree.isCurrent && selectedWorktree.workspaceId ? (
+												<Button
+													variant="primary"
+													size="s"
+													data-testid="git-worktree-open"
+													onClick={() => {
+														if (selectedWorktree.workspaceId) {
+															switchToWorkspace(selectedWorktree.workspaceId);
+														}
+													}}
+												>
+													{t("git.openWorkspace")}
+												</Button>
+											) : null}
+											{!selectedWorktree.isCurrent && selectedWorktree.branch ? (
+												<Button
+													variant="outline"
+													size="s"
+													iconLeft={RiGitMergeLine}
+													loading={busy === "merge"}
+													disabled={busy !== null}
+													onClick={() => void merge(selectedWorktree.branch)}
+												>
+													{t("git.mergeIntoCurrent")}
+												</Button>
+											) : null}
+											{canManageWorktrees && selectedWorktree.branch ? (
+												<Button
+													variant="outline"
+													size="s"
+													iconLeft={RiPencilLine}
+													disabled={busy !== null}
+													data-testid="git-worktree-rename-branch"
+													onClick={() => openRenameBranch(selectedWorktree.branch)}
+												>
+													{t("git.renameBranch")}
+												</Button>
+											) : null}
+											{canManageWorktrees &&
+											selectedWorktree.workspaceId &&
+											selectedWorktreeWorkspace &&
+											selectedWorktreeWorkspace.kind !== "default" &&
+											selectedWorktreeWorkspace.kind !== "external" ? (
+												<Button
+													variant="outline"
+													size="s"
+													iconLeft={RiPencilLine}
+													disabled={busy !== null}
+													data-testid="git-worktree-rename-workspace"
+													onClick={() =>
+														selectedWorktree.workspaceId &&
+														openRenameWorkspace(
+															selectedWorktree.workspaceId,
+															selectedWorktree.workspaceName ?? "",
+														)
+													}
+												>
+													{t("git.renameWorktree")}
+												</Button>
+											) : null}
+											{canManageWorktrees &&
+											!selectedWorktree.isCurrent &&
+											selectedWorktreeWorkspace?.kind !== "default" ? (
+												<Button
+													variant="outline"
+													size="s"
+													tone="danger"
+													iconLeft={RiDeleteBin6Line}
+													disabled={busy !== null}
+													data-testid="git-worktree-remove"
+													onClick={() => removeWorktree(selectedWorktree)}
+												>
+													{t("git.removeWorktree")}
+												</Button>
+											) : null}
+										</div>
 									</div>
 								) : (
 									<div className="flex h-full flex-col items-center justify-center gap-4 p-12 text-center text-text-subtle">
@@ -2222,6 +2459,106 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 				currentBranch={branches?.current ?? ""}
 				busy={busy !== null}
 				onMerge={(source, destination) => void merge(source, destination)}
+			/>
+			<NewWorktreeDialog
+				open={newWorktreeOpen}
+				onOpenChange={setNewWorktreeOpen}
+				projectId={workspaceProjectId ?? null}
+				branches={branches}
+				onCreated={async (created) => {
+					setSelectedWorktreePath(created.worktreePath);
+					setView("worktrees");
+					toast.success(t("git.worktreeCreated", { branch: created.branch }));
+					await load();
+				}}
+			/>
+			<GitNameDialog
+				open={nameDialog !== null}
+				title={
+					nameDialog?.kind === "rename-branch"
+						? t("git.renameBranchTitle", { branch: nameDialog.branch })
+						: nameDialog?.kind === "rename-workspace"
+							? t("git.renameWorkspaceTitle", { name: nameDialog.name })
+							: nameDialog?.kind === "rename-changelist"
+								? t("git.changelists.nameTitleRename")
+								: t("git.changelists.nameTitleCreate")
+				}
+				description={
+					nameDialog?.kind === "rename-branch"
+						? t("git.renameBranchDescription")
+						: nameDialog?.kind === "rename-workspace"
+							? t("git.renameWorkspaceDescription")
+							: undefined
+				}
+				label={
+					nameDialog?.kind === "rename-branch"
+						? t("git.renameBranchPlaceholder")
+						: nameDialog?.kind === "rename-workspace"
+							? t("git.worktreeNameLabel")
+							: t("git.changelists.nameLabel")
+				}
+				initialValue={
+					nameDialog?.kind === "rename-branch"
+						? nameDialog.branch
+						: nameDialog?.kind === "rename-workspace"
+							? nameDialog.name
+							: nameDialog?.kind === "rename-changelist"
+								? nameDialog.name
+								: ""
+				}
+				placeholder={
+					nameDialog?.kind === "rename-branch"
+						? t("git.renameBranchPlaceholder")
+						: nameDialog?.kind === "rename-workspace"
+							? t("git.worktreeNamePlaceholder")
+							: t("git.changelists.namePlaceholder")
+				}
+				onOpenChange={(open) => {
+					if (!open) setNameDialog(null);
+				}}
+				onSubmit={async (value) => {
+					const dialog = nameDialog;
+					if (!dialog) return;
+					if (dialog.kind === "rename-branch") {
+						await getTransport().request("git.control.renameBranch", {
+							workspaceId,
+							name: dialog.branch,
+							newName: value,
+						});
+						setNameDialog(null);
+						toast.success(t("git.branchRenamed", { branch: value }));
+						await load();
+						return;
+					}
+					if (dialog.kind === "rename-workspace") {
+						await getTransport().request("workspace.rename", {
+							id: dialog.workspaceId,
+							name: value,
+						});
+						setNameDialog(null);
+						toast.success(t("git.worktreeRenamed"));
+						await load();
+						return;
+					}
+					if (dialog.kind === "create-changelist") {
+						const created = createGitChangelist(
+							changelists,
+							value,
+							dialog.path ? [dialog.path] : [],
+						);
+						if (!created) throw new Error(t("git.changelists.nameExists"));
+						writeGitChangelists(workspaceId, created.lists);
+						setChangelists(created.lists);
+						setNameDialog(null);
+						toast.success(t("git.changelists.created", { name: created.list.name }));
+						return;
+					}
+					const renamed = renameGitChangelist(changelists, dialog.id, value);
+					if (!renamed) throw new Error(t("git.changelists.nameExists"));
+					writeGitChangelists(workspaceId, renamed);
+					setChangelists(renamed);
+					setNameDialog(null);
+				}}
 			/>
 			<ConfirmDialog
 				open={confirmAction !== null}

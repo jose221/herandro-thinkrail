@@ -65,6 +65,7 @@ export {
 	recordWorkspaceActivity,
 	recordWorkspaceHead,
 	removeWorkspace,
+	renameBranchReferences,
 	renameWorkspace,
 	seedWorkspaceHead,
 	settleWorkspace,

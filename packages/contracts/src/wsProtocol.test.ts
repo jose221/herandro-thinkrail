@@ -65,6 +65,7 @@ import {
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
 	GIT_CHECKS_PROTOCOL_VERSION,
+	GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
@@ -254,6 +255,13 @@ test("ACP user interactions are versioned at protocol v159", () => {
 	expect(ACP_INTERACTION_PROTOCOL_VERSION).toBe(159);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ACP_INTERACTION_PROTOCOL_VERSION);
 	expect(WS_METHODS.acpInteractionReply).toBe("acp.interaction.reply");
+});
+
+test("Git worktree and branch actions are versioned at protocol v160", () => {
+	expect(GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION).toBe(160);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION);
+	expect(WS_METHODS.gitControlRenameBranch).toBe("git.control.renameBranch");
+	expect(WS_METHODS.gitControlRemoveWorktree).toBe("git.control.removeWorktree");
 });
 
 test("ACP store and detection methods are versioned at protocol v156", () => {
@@ -1120,7 +1128,7 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(SANDBOX_PROTOCOL_VERSION).toBe(153);
 	expect(SANDBOX_TERMINAL_PROTOCOL_VERSION).toBe(154);
 	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
-	expect(PROTOCOL_VERSION).toBe(159);
+	expect(PROTOCOL_VERSION).toBe(160);
 	expect(SSH_PROTOCOL_VERSION).toBe(155);
 	expect(WS_METHODS.sshExec).toBe("ssh.exec");
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");

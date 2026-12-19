@@ -41,6 +41,7 @@ import type {
 import {
 	ACP_START_TIMEOUT_PROTOCOL_VERSION,
 	BRANCH_STATUS_PROTOCOL_VERSION,
+	GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION,
 	INITIAL_TERMINAL_TAB_KEY,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_OPEN_PROTOCOL_VERSION,
@@ -1346,6 +1347,23 @@ test("workspace tools are unavailable to pre-v107 clients", async () => {
 			{ ...CTX, protocolVersion: WORKSPACE_TOOLS_PROTOCOL_VERSION - 1 },
 		),
 	).rejects.toThrow("Workspace tools require a newer host protocol.");
+});
+
+test("Git worktree actions are unavailable to pre-v160 clients", async () => {
+	await expect(
+		handleRequest(
+			"git.control.renameBranch",
+			{ workspaceId: "workspace", name: "main", newName: "trunk" },
+			{ ...CTX, protocolVersion: GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION - 1 },
+		),
+	).rejects.toThrow("Git worktree actions require a newer host protocol.");
+	await expect(
+		handleRequest(
+			"git.control.removeWorktree",
+			{ workspaceId: "workspace", path: "/tmp/worktree" },
+			{ ...CTX, protocolVersion: GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION - 1 },
+		),
+	).rejects.toThrow("Git worktree actions require a newer host protocol.");
 });
 
 test("host.update invokes only the context-injected parameterless operation", async () => {

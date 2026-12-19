@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -13,6 +13,8 @@ import {
 	gitControlLog,
 	gitControlMerge,
 	gitControlPull,
+	gitControlRemoveWorktree,
+	gitControlRenameBranch,
 	gitControlResetSoft,
 	gitControlRevert,
 	gitControlShowCommit,
@@ -209,6 +211,93 @@ posix("worktrees, merge, revert, discard, stash and resetSoft work", async () =>
 	expect(typeof gitControlAbort).toBe("function");
 	expect(typeof gitControlStashDrop).toBe("function");
 });
+
+posix("renames a branch and re-points workspace records and references", async () => {
+	const wt2 = join(dataDir, "wt-rename");
+	git(repo, "worktree", "add", "-b", "feature/old", wt2);
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{
+				id: "w1",
+				projectId: "p1",
+				name: "main",
+				branch: "main",
+				worktreePath: repo,
+				baseBranch: "feature/old",
+				createdAt: 1,
+			},
+			{
+				id: "w2",
+				projectId: "p1",
+				name: "feature",
+				branch: "feature/old",
+				worktreePath: wt2,
+				baseBranch: "main",
+				diffBase: "feature/old",
+				createdAt: 2,
+			},
+		]),
+	);
+	await gitControlRenameBranch("w2", "feature/old", "feature/new");
+	const branches = await gitControlBranches("w1");
+	expect(branches.local).toContain("feature/new");
+	expect(branches.local).not.toContain("feature/old");
+	expect(branches.worktrees?.find((wt) => wt.workspaceId === "w2")?.branch).toBe("feature/new");
+	const saved = JSON.parse(readFileSync(join(dataDir, "workspaces.json"), "utf8")) as Array<{
+		id: string;
+		branch: string;
+		baseBranch: string;
+		diffBase?: string;
+	}>;
+	expect(saved.find((w) => w.id === "w1")?.baseBranch).toBe("feature/new");
+	expect(saved.find((w) => w.id === "w2")).toMatchObject({
+		branch: "feature/new",
+		diffBase: "feature/new",
+	});
+	await expect(gitControlRenameBranch("w2", "feature/new", "feature/new")).rejects.toThrow(
+		"Choose a different branch name",
+	);
+});
+
+posix(
+	"removes an unregistered worktree without touching the current or project folder",
+	async () => {
+		const wt2 = join(dataDir, "wt-remove");
+		git(repo, "worktree", "add", "-b", "feature/remove", wt2);
+		writeFileSync(
+			join(dataDir, "workspaces.json"),
+			JSON.stringify([
+				{
+					id: "w1",
+					projectId: "p1",
+					name: "w1",
+					branch: "main",
+					worktreePath: repo,
+					baseBranch: "main",
+					createdAt: 1,
+				},
+				{
+					id: "w2",
+					projectId: "p1",
+					name: "w2",
+					branch: "feature/remove",
+					worktreePath: wt2,
+					baseBranch: "main",
+					createdAt: 2,
+				},
+			]),
+		);
+		await expect(gitControlRemoveWorktree("w1", repo)).rejects.toThrow(
+			"The current worktree cannot be removed",
+		);
+		await expect(gitControlRemoveWorktree("w2", repo)).rejects.toThrow(
+			"The project folder cannot be removed",
+		);
+		await expect(gitControlRemoveWorktree("w1", wt2)).resolves.toEqual({ ok: true });
+		expect((await gitControlBranches("w1")).worktrees?.some((wt) => wt.path === wt2)).toBe(false);
+	},
+);
 
 posix("merge can target a destination branch other than the current one", async () => {
 	git(repo, "switch", "-c", "feature/x");

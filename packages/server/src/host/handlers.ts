@@ -28,6 +28,7 @@ import {
 	BROWSER_DEVTOOLS_PROTOCOL_VERSION,
 	DEFAULT_ACP_CLIENTS,
 	FILE_EXECUTABLES_PROTOCOL_VERSION,
+	GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION,
 	HTTP_REQUEST_LIMITS,
 	isControlMessage,
 	isModelExtraParamValues,
@@ -285,6 +286,7 @@ import {
 	writeWorktreeFile,
 } from "../fs";
 import {
+	canonicalPath,
 	commitsAheadOf,
 	countPushDivergence,
 	countPushTargetDivergence,
@@ -302,6 +304,8 @@ import {
 	gitControlMerge,
 	gitControlPull,
 	gitControlPush,
+	gitControlRemoveWorktree,
+	gitControlRenameBranch,
 	gitControlResetSoft,
 	gitControlRevert,
 	gitControlShowCommit,
@@ -649,9 +653,9 @@ async function archiveTeardown(
 	}
 }
 
-function archiveWorkspace(id: string, reclaim = true, acp?: AcpSessionManager): void {
+function archiveWorkspace(id: string, reclaim = true, acp?: AcpSessionManager): Promise<void> {
 	const ws = forgetWorkspace(id);
-	if (!ws) return;
+	if (!ws) return Promise.resolve();
 	evictSpecIndex(ws.id);
 	evictSpecRoot(ws.worktreePath);
 	removeWorkspaceReviews(ws.id);
@@ -661,7 +665,7 @@ function archiveWorkspace(id: string, reclaim = true, acp?: AcpSessionManager): 
 	removeWorkspaceArtifacts(ws.id);
 	stopWatch(ws.id);
 	closeWorkspaceTerminals(ws.id);
-	void archiveTeardown(ws, reclaim, acp);
+	return archiveTeardown(ws, reclaim, acp);
 }
 
 function removeSettledWorkspace(
@@ -717,7 +721,7 @@ function removeSettledWorkspace(
 			}
 			return { removed: false, reason: "unsafe" };
 		}
-		archiveWorkspace(id, false);
+		void archiveWorkspace(id, false);
 		return { removed: true };
 	});
 }
@@ -1358,7 +1362,7 @@ const handlers: WsHandlers = {
 		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
 	}),
 	"workspace.remove": (params, ctx) => {
-		archiveWorkspace(params.id, true, ctx.acp);
+		void archiveWorkspace(params.id, true, ctx.acp);
 		return { ok: true } as const;
 	},
 	"workspace.removalCheck": (params) => checkSettledRemoval(params.ids),
@@ -2577,6 +2581,31 @@ const handlers: WsHandlers = {
 	"git.control.discard": (params) => gitControlDiscard(params.workspaceId, params.paths),
 	"git.control.deleteBranch": (params) =>
 		gitControlDeleteBranch(params.workspaceId, params.name, params.force),
+	"git.control.renameBranch": (params) =>
+		gitControlRenameBranch(params.workspaceId, params.name, params.newName),
+	"git.control.removeWorktree": async (params, ctx) => {
+		if (typeof params.path !== "string" || !params.path.trim()) {
+			throw new Error("Invalid worktree path");
+		}
+		const current = getWorkspace(params.workspaceId);
+		const target = canonicalPath(params.path);
+		const record = listWorkspaceRecords(current.projectId).find(
+			(candidate) => canonicalPath(candidate.worktreePath) === target,
+		);
+		if (record) {
+			if (canonicalPath(current.worktreePath) === target) {
+				throw new Error("The current worktree cannot be removed");
+			}
+			if (record.kind === "default") throw new Error("The project folder cannot be removed");
+			await archiveWorkspace(record.id, record.kind !== "external", ctx.acp);
+			if (record.kind === "external") {
+				await gitControlRemoveWorktree(params.workspaceId, params.path);
+			}
+			return { ok: true } as const;
+		}
+		await gitControlRemoveWorktree(params.workspaceId, params.path);
+		return { ok: true } as const;
+	},
 	"git.control.resetSoft": (params) => gitControlResetSoft(params.workspaceId),
 	"git.control.stashList": (params) => gitControlStashList(params.workspaceId),
 	"git.control.stashPush": (params) => gitControlStashPush(params.workspaceId, params.message),
@@ -3395,6 +3424,13 @@ export async function handleRequest(
 		ctx.protocolVersion < WORKSPACE_TOOLS_PROTOCOL_VERSION
 	) {
 		throw new Error("Workspace tools require a newer host protocol.");
+	}
+	if (
+		(method === "git.control.renameBranch" || method === "git.control.removeWorktree") &&
+		ctx.protocolVersion !== undefined &&
+		ctx.protocolVersion < GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION
+	) {
+		throw new Error("Git worktree actions require a newer host protocol.");
 	}
 	if (
 		(method === "browser.engine.status" ||

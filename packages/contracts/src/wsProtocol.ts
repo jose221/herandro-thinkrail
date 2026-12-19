@@ -289,7 +289,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 159;
+export const PROTOCOL_VERSION = 160;
+export const GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION = 160;
 export const ACP_INTERACTION_PROTOCOL_VERSION = 159;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 158;
 export const FILE_EXECUTABLES_PROTOCOL_VERSION = 157;
@@ -983,6 +984,8 @@ export const WS_METHODS = {
 	gitControlCherryPick: "git.control.cherryPick",
 	gitControlDiscard: "git.control.discard",
 	gitControlDeleteBranch: "git.control.deleteBranch",
+	gitControlRenameBranch: "git.control.renameBranch",
+	gitControlRemoveWorktree: "git.control.removeWorktree",
 	gitControlResetSoft: "git.control.resetSoft",
 	gitControlStashList: "git.control.stashList",
 	gitControlStashPush: "git.control.stashPush",
@@ -2679,6 +2682,14 @@ export interface WsMethodMap {
 	"git.control.deleteBranch": {
 		params: { workspaceId: string; name: string; force?: boolean };
 		result: { output: string };
+	};
+	"git.control.renameBranch": {
+		params: { workspaceId: string; name: string; newName: string };
+		result: { output: string };
+	};
+	"git.control.removeWorktree": {
+		params: { workspaceId: string; path: string };
+		result: Ack;
 	};
 	"git.control.resetSoft": {
 		params: { workspaceId: string };

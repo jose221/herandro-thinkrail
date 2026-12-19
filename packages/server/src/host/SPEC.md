@@ -439,6 +439,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `browser.changed`. Requests, page reads, history and diffs are explicitly bounded. The system module
   refuses to terminate the host or an unattributed system process. The v107 gate rejects older clients
   before parameter validation.
+  At protocol v160, `git.control.renameBranch` and `git.control.removeWorktree` extend the Git panel.
+  Rename delegates to `git` with workspace metadata re-pointing; worktree removal archives the matching
+  workspace record (refusing the Default/project folder and current worktree) and removes unregistered or
+  external worktrees through the registered-worktree check. Older clients are rejected before validation.
   At protocol v155, `ssh.*` (`ssh.host.list`, `ssh.host.save`, `ssh.host.delete`, `ssh.host.test`,
   `ssh.exec`, `ssh.tunnel.status`, `ssh.tunnel.start`, `ssh.tunnel.stop`, `ssh.audit`,
   `ssh.audit.clear`) delegate to `ssh`, which isolates credentials in the OS keychain and stops all
