@@ -70,7 +70,7 @@ export function RunDebugBar({ workspaceId }: { workspaceId: string }) {
 	return (
 		<div
 			data-testid="topbar-run-debug"
-			className="flex shrink-0 items-center gap-2 rounded-sm border border-border-default bg-control-bg px-4 py-2"
+			className="flex shrink-0 items-center gap-2 rounded-sm bg-control-bg px-4 py-2"
 		>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
@@ -79,7 +79,7 @@ export function RunDebugBar({ workspaceId }: { workspaceId: string }) {
 						data-testid="run-debug-config-trigger"
 						aria-label={t("debug.selectConfig")}
 						title={selectedTooltip}
-						className="flex h-24 max-w-[16rem] items-center gap-4 rounded-sm px-6 tr-text-metadata text-text-default hover:bg-control-bg-hovered focus-visible:focus-ring"
+						className="flex h-24 max-w-[16rem] items-center gap-4 rounded-sm px-6 tr-text-action text-text-default hover:bg-control-bg-hovered focus-visible:focus-ring data-[state=open]:bg-control-bg-selected"
 					>
 						<span className="min-w-0 truncate">{selectedLabel}</span>
 						<RiArrowDownSLine className="size-12 shrink-0 text-text-muted" />

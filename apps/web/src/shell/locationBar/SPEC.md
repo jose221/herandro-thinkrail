@@ -79,12 +79,11 @@ actions through the panels-owned ship runner; it owns no host state.
   the hover fill already marks a pill as a control)
   or status chips (`chipClass`: 20px, rounded-full, `tr-text-emphasis`, feedback-tinted `-subtle` fill with
   the solid feedback text; interactive chips hover to the `-muted` step), or a segment's **split button**
-  (20px, rounded-sm, bordered: the next action in `primary-subtle` — `feedback-warning-subtle` for Sync —
-  plus a ▾ menu of the segment's other actions; ▾ alone when there is no next action). Every pill value is one style and one
-  resting colour, `tr-title-section` in `text-muted` — the colour of workspace names in the Projects tree —
-  brightening to `text-default` only on hover or while open: mixed resting greys read as accidental, so the
-  only resting tonal step in the strip is meta (`text-subtle`: separators, caption glyphs, `from <base>`)
-  versus value. The project initial is a neutral tile (`control-bg-selected` / `text-muted`) so the
+  (20px, rounded-sm, borderless tinted fill: the next action in `primary-subtle` — `feedback-warning-subtle`
+  for Sync — plus a ▾ menu of the segment's other actions; ▾ alone when there is no next action). Every
+  pill value is one style and one resting colour, `tr-title-section` in `text-default`, with hover/open
+  using the shared control fills so the path reads at a glance without resting outlines: the only resting
+  tonal step in the strip is meta (`text-subtle`: separators, caption glyphs, `from <base>`) versus value. The project initial is a neutral tile (`control-bg-selected` / `text-muted`) so the
   least important glyph is not the only coloured one. Monospace stays inside the branch card, where the
   ref is the content, not in the strip.
 - Gaps and separators stay part of the header drag region; every pill, chip, link, caption glyph, and the

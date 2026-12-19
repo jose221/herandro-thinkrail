@@ -53,6 +53,8 @@ name only canonical steps, and a CSS `padding-left: max(…)` would need a gate 
 `select-none`; its whole trailing action cluster (`topbar-actions`) is `window-no-drag`, so any button
 placed inside it — the Update affordance, quota Retry, Settings — is excluded from dragging by
 construction; `Shell.tsx` itself places no other button in the header (`topbarChrome.test.ts` gates this).
+Runtime, executables and sandbox clusters use borderless `control-bg` pill surfaces with `tr-text-action`
+labels, and the connection state keeps the same medium-weight action text without a resting outline.
 The location strip ([[submodule-web-shell-location-bar]]) is the one deliberate exception: its pills,
 chips, Remote / Pull request split buttons and status caption glyphs (their tooltips must work) each carry
 `window-no-drag`, while the gaps and the path's `›` separators stay draggable, so a user can still grab the

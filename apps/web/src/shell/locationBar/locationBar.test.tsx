@@ -178,7 +178,7 @@ test("every strip value shares one text style and no caption switches typeface",
 	}
 	expect(html).not.toContain("tr-code-text");
 	const pill = pillClass.split(/\s+/);
-	expect(pill.filter((c) => /^text-text-/.test(c))).toEqual(["text-text-muted"]);
+	expect(pill.filter((c) => /^text-text-/.test(c))).toEqual(["text-text-default"]);
 });
 
 test("every interactive control in the drag strip opts out of dragging", () => {

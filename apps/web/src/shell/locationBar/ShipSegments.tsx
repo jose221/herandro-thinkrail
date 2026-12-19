@@ -118,10 +118,7 @@ function ArmButton({
 						data-testid={`${testid}-menu`}
 						aria-label={t("shell.location.ship.moreActions")}
 						disabled={disabled}
-						className={cn(
-							splitPartClass(tone),
-							primary ? "border-l border-current/20 px-2" : "px-4",
-						)}
+						className={cn(splitPartClass(tone), primary ? "px-2" : "px-4")}
 					>
 						<ChevronDown />
 					</DropdownMenuTrigger>
@@ -168,13 +165,13 @@ function RemoteValueView({ value }: { value: RemoteValue }) {
 	switch (value.kind) {
 		case "noOrigin":
 			return (
-				<span className={cn(valueText, "text-text-subtle")}>
+				<span className={cn(valueText, "text-text-muted")}>
 					{t("shell.location.remote.noRemote")}
 				</span>
 			);
 		case "unreachable":
 			return (
-				<span className={cn(valueText, "text-text-subtle")}>
+				<span className={cn(valueText, "text-text-muted")}>
 					{t("shell.location.remote.unreachable")}
 				</span>
 			);
@@ -286,7 +283,7 @@ function ShipSegments({
 					<span
 						data-testid="scope-review-value"
 						data-kind={model.review.value}
-						className={cn(valueText, "text-text-subtle")}
+						className={cn(valueText, "text-text-muted")}
 					>
 						{model.review.value === "base"
 							? "—"

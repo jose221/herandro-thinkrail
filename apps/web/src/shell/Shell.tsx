@@ -338,7 +338,7 @@ function ShellLayout() {
 						data-status={status}
 						role="status"
 						aria-label={t(STATUS_LABEL[status])}
-						className="inline-flex items-center gap-8 tr-text-ui text-text-muted"
+						className="inline-flex items-center gap-8 tr-text-action text-text-muted"
 					>
 						<StatusDot
 							aria-hidden="true"

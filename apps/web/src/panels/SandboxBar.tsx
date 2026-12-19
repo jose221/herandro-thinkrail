@@ -115,7 +115,7 @@ export function SandboxBar({ workspaceId }: { workspaceId: string }) {
 	return (
 		<div
 			data-testid="topbar-sandbox"
-			className="flex shrink-0 items-center rounded-sm border border-border-default bg-control-bg px-2"
+			className="flex shrink-0 items-center rounded-sm bg-control-bg px-2 py-2"
 		>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
@@ -124,7 +124,7 @@ export function SandboxBar({ workspaceId }: { workspaceId: string }) {
 						data-testid="topbar-sandbox-trigger"
 						aria-label={t("shell.sandbox.label")}
 						title={t("shell.sandbox.label")}
-						className="flex h-24 max-w-[14rem] items-center gap-4 rounded-sm px-6 tr-text-metadata text-text-default hover:bg-control-bg-hovered focus-visible:focus-ring"
+						className="flex h-24 max-w-[14rem] items-center gap-4 rounded-sm px-6 tr-text-action text-text-default hover:bg-control-bg-hovered focus-visible:focus-ring data-[state=open]:bg-control-bg-selected"
 					>
 						<RiShieldCheckLine
 							className={running ? "size-14 text-feedback-success" : "size-14 text-text-muted"}
