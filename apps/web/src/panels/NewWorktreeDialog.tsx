@@ -1,4 +1,4 @@
-import type { GitControlBranches, Workspace } from "@thinkrail/contracts";
+import type { BranchList, GitControlBranches, Workspace } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import {
@@ -9,20 +9,26 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, getTransport } from "../transport";
+import { BranchPicker } from "./BranchPicker";
+
+const FIELD_PILL =
+	"flex h-32 w-full min-w-0 items-center gap-8 rounded-sm bg-control-bg px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
 
 export function NewWorktreeDialog({
 	open,
 	onOpenChange,
 	projectId,
 	branches,
+	onRefreshBranches,
 	onCreated,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	projectId: string | null;
 	branches: GitControlBranches | null;
+	onRefreshBranches: () => void;
 	onCreated: (workspace: Workspace) => Promise<void> | void;
 }) {
 	const t = useT();
@@ -31,17 +37,28 @@ export function NewWorktreeDialog({
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const nameRef = useRef<HTMLInputElement | null>(null);
+	const initializedRef = useRef(false);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open) {
+			initializedRef.current = false;
+			return;
+		}
+		if (initializedRef.current) return;
+		initializedRef.current = true;
 		setName("");
 		setBaseRef(branches?.current ?? branches?.local[0] ?? branches?.remote[0] ?? "");
 		setSubmitting(false);
 		setError(null);
 	}, [branches?.current, branches?.local, branches?.remote, open]);
 
-	const options = [...(branches?.local ?? []), ...(branches?.remote ?? [])].filter(
-		(ref, index, list) => ref && list.indexOf(ref) === index,
+	const branchList = useMemo<BranchList>(
+		() => ({
+			local: branches?.local ?? [],
+			remote: branches?.remote ?? [],
+			defaultBranch: branches?.current ?? "",
+		}),
+		[branches],
 	);
 	const submit = async () => {
 		if (!projectId || submitting) return;
@@ -95,24 +112,22 @@ export function NewWorktreeDialog({
 							maxLength={80}
 							placeholder={t("git.worktreeNamePlaceholder")}
 							onChange={(event) => setName(event.currentTarget.value)}
-							className="min-h-32 w-full rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring"
+							className="min-h-32 w-full rounded-sm border border-transparent bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-transparent focus-visible:focus-ring"
 						/>
 					</label>
-					<label className="flex min-w-0 flex-col gap-4">
+					<div className="flex min-w-0 flex-col gap-4">
 						<span className="tr-text-metadata text-text-muted">{t("git.worktreeBase")}</span>
-						<select
-							data-testid="new-worktree-base"
-							value={baseRef}
-							onChange={(event) => setBaseRef(event.currentTarget.value)}
-							className="min-h-32 w-full rounded-sm border border-control-border-default bg-control-bg px-8 tr-code-text text-text-default focus-visible:border-control-border-active focus-visible:focus-ring"
-						>
-							{options.map((ref) => (
-								<option key={ref} value={ref}>
-									{ref}
-								</option>
-							))}
-						</select>
-					</label>
+						<BranchPicker
+							branches={branchList}
+							selected={baseRef}
+							label=""
+							testid="new-worktree-base"
+							triggerClassName={FIELD_PILL}
+							showLocalOnly={false}
+							onSelect={setBaseRef}
+							onRefresh={onRefreshBranches}
+						/>
+					</div>
 					{error ? (
 						<p
 							role="alert"

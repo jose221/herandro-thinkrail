@@ -87,7 +87,9 @@ composite capture annotation (`CaptureAnnotator`) are additive v129 features.
   v160 the branch tree also renames local branches and the worktree view creates worktrees (via the
   existing `workspace.create` path with name and base branch), renames branches/workspaces, and removes
   non-current non-default worktrees after confirmation; the host archives the linked workspace or deletes
-  an unregistered worktree. The Changes tab keeps its staged/unstaged sections and adds optional virtual
+  an unregistered worktree. Its branch switcher and the new-worktree base picker use the shared
+  autocomplete `BranchPicker` popover instead of a native select, and Git controls keep the borderless
+  ghost/primary treatment so they follow the active theme without resting outlines. The Changes tab keeps its staged/unstaged sections and adds optional virtual
   **changelists** (localStorage per workspace): a top-level New changelist action, right-click
   `Move to another changelist` / default / new changelist for every file row, and collapsible folder
   groups with rename/delete. Deleting a changelist only returns its files to the default group; no Git

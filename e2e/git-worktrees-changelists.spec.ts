@@ -12,10 +12,19 @@ test("creates, renames and removes a worktree, and renames and deletes a branch 
 	const pane = page.getByTestId("git-pane");
 	await expect(pane).toBeVisible();
 
+	await pane.getByTestId("git-branch-picker").click();
+	await expect(page.getByTestId("branch-option").filter({ hasText: "workspace-1" })).toBeVisible();
+	await expect(page.getByPlaceholder("Search branches…")).toBeVisible();
+	await page.keyboard.press("Escape");
+
 	await pane.getByRole("tab").filter({ hasText: "Worktrees" }).click();
 	await pane.getByTestId("git-new-worktree").click();
 	const createDialog = page.getByTestId("new-worktree-dialog");
 	await expect(createDialog).toBeVisible();
+	await createDialog.getByTestId("new-worktree-base").click();
+	await expect(page.getByTestId("branch-option").first()).toBeVisible();
+	await expect(page.getByPlaceholder("Search branches…")).toBeVisible();
+	await page.keyboard.press("Escape");
 	await createDialog.getByTestId("new-worktree-name").fill("feature-demo");
 	await createDialog.getByTestId("new-worktree-confirm").click();
 	await expect(createDialog).toBeHidden();

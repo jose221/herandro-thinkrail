@@ -91,7 +91,7 @@ export function GitNameDialog({
 							placeholder={placeholder}
 							maxLength={200}
 							onChange={(event) => setValue(event.currentTarget.value)}
-							className="min-h-32 w-full rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring"
+							className="min-h-32 w-full rounded-sm border border-transparent bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-transparent focus-visible:focus-ring"
 						/>
 					</label>
 					{error ? (

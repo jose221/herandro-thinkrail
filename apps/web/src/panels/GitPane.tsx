@@ -18,6 +18,7 @@ import {
 	RiUploadLine,
 } from "@remixicon/react";
 import {
+	type BranchList,
 	GIT_CONTROL_LIMITS,
 	GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION,
 	type GitCommitChecks,
@@ -54,6 +55,7 @@ import {
 	toAcpModelSelection,
 	toSelectedAcpModel,
 } from "./AiModelConfigControl";
+import { BranchPicker } from "./BranchPicker";
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { GitActionsMenu } from "./GitActionsMenu";
@@ -169,7 +171,7 @@ function parseExtraParamsJson(raw: string): Record<string, unknown> | undefined 
 }
 
 const INPUT_CLASS =
-	"min-h-28 min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
+	"min-h-28 min-w-0 rounded-sm border border-transparent bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-transparent focus-visible:focus-ring disabled:border-transparent disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 const STATUS_LABEL: Record<GitControlFile["status"], string> = {
 	added: "A",
@@ -979,6 +981,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		const list = branches?.remote ?? [];
 		return q ? list.filter((b) => b.toLowerCase().includes(q)) : list;
 	}, [branchFilter, branches?.remote]);
+	const branchList = useMemo<BranchList>(
+		() => ({
+			local: branches?.local ?? [],
+			remote: [],
+			defaultBranch: "",
+		}),
+		[branches?.local],
+	);
 
 	const workspaceById = useMemo(
 		() => new Map((projectWorkspaces ?? []).map((ws) => [ws.id, ws] as const)),
@@ -1185,38 +1195,37 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							selected={treeOpen}
 							onClick={() => setTreeOpen((open) => !open)}
 						/>
-						<select
-							className={cn(INPUT_CLASS, "min-h-28 min-w-0 max-w-[14rem] flex-1 tr-code-text")}
-							value={branches.current}
-							onChange={(event) => switchBranch(event.currentTarget.value)}
-							disabled={busy !== null}
-							aria-label={t("git.currentBranch")}
-						>
-							{branches.local.map((name) => {
-								const wt = worktreeByBranch.get(name);
-								return (
-									<option key={name} value={name}>
-										{wt ? `${name} (${wt.workspaceName ?? t("git.worktreeTag")})` : name}
-									</option>
-								);
-							})}
-						</select>
-						<IconButton
-							icon={createOpen ? RiArrowDownSLine : RiAddLine}
-							label={t("git.newBranch")}
-							variant="ghost"
-							size="s"
-							selected={createOpen}
-							onClick={() => setCreateOpen((open) => !open)}
-						/>
-						{(status.ahead ?? 0) > 0 || (status.behind ?? 0) > 0 ? (
-							<span className="shrink-0 rounded-sm bg-control-bg px-6 py-2 tr-code-text text-text-muted">
-								{status.ahead ? `↑${status.ahead}` : ""}
-								{status.ahead && status.behind ? " " : ""}
-								{status.behind ? `↓${status.behind}` : ""}
-							</span>
-						) : null}
-						<div className="flex-1" />
+						<div className="flex min-w-0 flex-1 items-center gap-4">
+							<div className="min-w-0 max-w-[16rem] flex-1">
+								<BranchPicker
+									branches={branchList}
+									selected={branches.current}
+									label=""
+									testid="git-branch-picker"
+									triggerSize="s"
+									showLocalOnly={false}
+									showRemote={false}
+									disabled={busy !== null}
+									onSelect={(ref) => switchBranch(ref)}
+									onRefresh={() => void load({ silent: true })}
+								/>
+							</div>
+							<IconButton
+								icon={createOpen ? RiArrowDownSLine : RiAddLine}
+								label={t("git.newBranch")}
+								variant="ghost"
+								size="s"
+								selected={createOpen}
+								onClick={() => setCreateOpen((open) => !open)}
+							/>
+							{(status.ahead ?? 0) > 0 || (status.behind ?? 0) > 0 ? (
+								<span className="shrink-0 rounded-sm bg-control-bg px-6 py-2 tr-code-text text-text-muted">
+									{status.ahead ? `↑${status.ahead}` : ""}
+									{status.ahead && status.behind ? " " : ""}
+									{status.behind ? `↓${status.behind}` : ""}
+								</span>
+							) : null}
+						</div>
 						<GitActionsMenu
 							busy={busy !== null}
 							onFetch={() => network("fetch")}
@@ -1233,7 +1242,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							onPullRequest={() => void openPullRequest()}
 						>
 							<Button
-								variant="outline"
+								variant="ghost"
 								size="s"
 								iconLeft={RiGitBranchLine}
 								iconRight={RiArrowDownSLine}
@@ -1251,7 +1260,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								{t("git.inProgressBanner", { kind: status.inProgress })}
 							</span>
 							<Button
-								variant="outline"
+								variant="ghost"
 								size="s"
 								loading={busy === "abort"}
 								disabled={busy !== null}
@@ -1788,7 +1797,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											</div>
 											<div className="flex items-center gap-2">
 												<Button
-													variant="outline"
+													variant="ghost"
 													size="s"
 													iconLeft={RiSparklingLine}
 													loading={busy === "ai-commit"}
@@ -1837,7 +1846,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 													{amend ? t("git.amendCommit") : t("git.commit")}
 												</Button>
 												<Button
-													variant="outline"
+													variant="ghost"
 													size="s"
 													iconLeft={RiUploadLine}
 													loading={busy === "commit-push"}
@@ -1936,7 +1945,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 										/>
 										<Button
 											type="submit"
-											variant="outline"
+											variant="ghost"
 											size="s"
 											iconLeft={RiStackLine}
 											loading={busy === "stash-push"}
@@ -1978,7 +1987,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 															<span className="flex-1" />
 														)}
 														<Button
-															variant="outline"
+															variant="ghost"
 															size="s"
 															loading={busy === "stash-pop"}
 															disabled={busy !== null}
@@ -2189,7 +2198,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											) : null}
 											{!selectedWorktree.isCurrent && selectedWorktree.branch ? (
 												<Button
-													variant="outline"
+													variant="ghost"
 													size="s"
 													iconLeft={RiGitMergeLine}
 													loading={busy === "merge"}
@@ -2201,7 +2210,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											) : null}
 											{canManageWorktrees && selectedWorktree.branch ? (
 												<Button
-													variant="outline"
+													variant="ghost"
 													size="s"
 													iconLeft={RiPencilLine}
 													disabled={busy !== null}
@@ -2217,7 +2226,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											selectedWorktreeWorkspace.kind !== "default" &&
 											selectedWorktreeWorkspace.kind !== "external" ? (
 												<Button
-													variant="outline"
+													variant="ghost"
 													size="s"
 													iconLeft={RiPencilLine}
 													disabled={busy !== null}
@@ -2237,7 +2246,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											!selectedWorktree.isCurrent &&
 											selectedWorktreeWorkspace?.kind !== "default" ? (
 												<Button
-													variant="outline"
+													variant="ghost"
 													size="s"
 													tone="danger"
 													iconLeft={RiDeleteBin6Line}
@@ -2289,7 +2298,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 												{t("git.stashPop")}
 											</Button>
 											<Button
-												variant="outline"
+												variant="ghost"
 												size="s"
 												iconLeft={RiDeleteBin6Line}
 												disabled={busy !== null}
@@ -2465,6 +2474,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 				onOpenChange={setNewWorktreeOpen}
 				projectId={workspaceProjectId ?? null}
 				branches={branches}
+				onRefreshBranches={() => void load({ silent: true })}
 				onCreated={async (created) => {
 					setSelectedWorktreePath(created.worktreePath);
 					setView("worktrees");

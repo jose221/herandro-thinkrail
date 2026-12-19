@@ -27,6 +27,10 @@ export function BranchPicker({
 	label,
 	testid,
 	triggerClassName,
+	triggerSize = "m",
+	showLocalOnly = true,
+	showRemote = true,
+	disabled = false,
 	refreshing = false,
 	container = null,
 	onSelect,
@@ -38,6 +42,10 @@ export function BranchPicker({
 	label: ReactNode;
 	testid: string;
 	triggerClassName?: string;
+	triggerSize?: "s" | "m";
+	showLocalOnly?: boolean;
+	showRemote?: boolean;
+	disabled?: boolean;
 	refreshing?: boolean;
 	container?: HTMLElement | null;
 	onSelect: (ref: string) => void;
@@ -45,10 +53,12 @@ export function BranchPicker({
 }) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
-	const remote = remoteBranchPresentation(branches);
+	const remote = showRemote
+		? remoteBranchPresentation(branches)
+		: { kind: "flat" as const, refs: [] as string[] };
 	const local = branches?.local ?? [];
 	const defaultBranch = branches?.defaultBranch;
-	const localOnly = branches !== null && !failed && !hasRemoteBranches(remote);
+	const localOnly = showRemote && branches !== null && !failed && !hasRemoteBranches(remote);
 
 	const renderItem = (ref: string, label = ref) => (
 		<CommandItem
@@ -87,16 +97,17 @@ export function BranchPicker({
 				<PopoverTrigger asChild>
 					<Button
 						variant="ghost"
-						size="m"
+						size={triggerSize}
 						iconLeft={GitBranch}
 						iconRight={ChevronDown}
+						disabled={disabled}
 						data-testid={testid}
 						data-open={open}
 						className="min-w-0 max-w-full"
 					>
 						{label ? <span className="shrink-0">{label}</span> : null}
 						<span className="truncate">{selected || t("panels.branchPicker.placeholder")}</span>
-						{localOnly ? (
+						{showLocalOnly && localOnly ? (
 							<span data-testid="branch-local-only" className="shrink-0">
 								{t("panels.branchPicker.localOnly")}
 							</span>
@@ -104,13 +115,21 @@ export function BranchPicker({
 					</Button>
 				</PopoverTrigger>
 			) : (
-				<PopoverTrigger data-testid={testid} data-open={open} className={triggerClassName}>
+				<PopoverTrigger
+					data-testid={testid}
+					data-open={open}
+					data-disabled={disabled ? true : undefined}
+					aria-disabled={disabled || undefined}
+					className={triggerClassName}
+				>
 					<GitBranch className="size-14 shrink-0 text-text-muted" />
-					<span className="shrink-0 text-text-muted tr-text-metadata">{label}</span>
-					<span className="truncate text-text-muted tr-text-metadata">
+					{label ? (
+						<span className="shrink-0 text-text-muted tr-text-metadata">{label}</span>
+					) : null}
+					<span className="min-w-0 flex-1 truncate text-text-default tr-text-ui">
 						{selected || t("panels.branchPicker.placeholder")}
 					</span>
-					{localOnly ? (
+					{showLocalOnly && localOnly ? (
 						<span
 							data-testid="branch-local-only"
 							className="shrink-0 text-text-muted tr-text-metadata"
