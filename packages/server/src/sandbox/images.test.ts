@@ -7,7 +7,7 @@ function source(path: string): string {
 }
 
 test("embedded sandbox images stay in step with the sandbox sources", () => {
-	expect(SANDBOX_IMAGE_DEFINITIONS["thinkrail/sandbox-base:4"]?.dockerfile).toBe(
+	expect(SANDBOX_IMAGE_DEFINITIONS["thinkrail/sandbox-base:5"]?.dockerfile).toBe(
 		source("sandbox/Dockerfile"),
 	);
 	const proxy = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-proxy:2"];

@@ -1040,6 +1040,7 @@
 	"executables.files.runOnHost": "Ejecutar en host",
 	"executables.files.runWith": "Ejecutar con ejecutables",
 	"executables.files.runWithOne": "Ejecutar con {{name}}",
+	"executables.files.sandboxUnavailable": "El sandbox no está activo para este workspace. Actívalo en Configuración › Sandbox.",
 	"executables.hostTooOld": "Actualiza el host para administrar ejecutables del workspace.",
 	"executables.loading": "Cargando reglas de ejecutables…",
 	"executables.ruleCreated": "Regla \"{{name}}\" guardada",

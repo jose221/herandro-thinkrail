@@ -433,12 +433,16 @@ test("sandbox child environments keep only safe variables", () => {
 		{ PATH: "/host/bin", HOME: "/Users/jane", LANG: "es_MX.UTF-8", OPENAI_API_KEY: "secret" },
 		{ DEBUG: "1" },
 	);
-	expect(env).toEqual({
+	expect(env).toMatchObject({
 		HOME: "/home/sandbox",
-		PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		LANG: "es_MX.UTF-8",
 		DEBUG: "1",
+		CHROME_BIN: "/usr/bin/chromium",
+		PUPPETEER_EXECUTABLE_PATH: "/usr/bin/chromium",
 	});
+	expect(env.PATH).toContain("/home/sandbox/.bun/bin");
+	expect(env.PATH).toContain("/usr/bin");
+	expect(env.GOPATH).toBe("/home/sandbox/go");
 	expect(env.OPENAI_API_KEY).toBeUndefined();
 });
 

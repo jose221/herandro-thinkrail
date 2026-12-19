@@ -3,6 +3,7 @@ import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import type { SandboxMode } from "@thinkrail/contracts";
 import { parseGitCommand, runGitBroker } from "./git";
 import { extractDeniedHosts, type SandboxManager, type SandboxTarget } from "./manager";
+import { acquireSandboxBrowserAutomation } from "./run";
 
 const SAFE_ENV = ["CI", "TERM", "LANG", "TZ", "NO_COLOR", "FORCE_COLOR"] as const;
 
@@ -80,16 +81,27 @@ export class SandboxBashOperations implements BashOperations {
 			const value = options.env?.[key];
 			if (value !== undefined) env[key] = value;
 		}
+		const automation = await acquireSandboxBrowserAutomation(
+			this.manager,
+			this.target,
+			command,
+		).catch(() => null);
+		if (automation) Object.assign(env, automation.env);
 		const before =
 			environment.network.mode === "allowlist"
 				? await this.manager.denials(environment.id, 100).catch(() => null)
 				: null;
-		const result = await this.manager.exec(environment.id, command, cwd, {
-			onData: options.onData,
-			...(options.signal ? { signal: options.signal } : {}),
-			...(options.timeout ? { timeout: options.timeout } : {}),
-			env,
-		});
+		let result: { exitCode: number | null };
+		try {
+			result = await this.manager.exec(environment.id, command, cwd, {
+				onData: options.onData,
+				...(options.signal ? { signal: options.signal } : {}),
+				...(options.timeout ? { timeout: options.timeout } : {}),
+				env,
+			});
+		} finally {
+			await automation?.release().catch(() => {});
+		}
 		if (result.exitCode !== 0 && before) {
 			const after = await this.manager.denials(environment.id, 100).catch(() => null);
 			if (after) {

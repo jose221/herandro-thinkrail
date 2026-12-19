@@ -102,6 +102,10 @@ export function openExecutableRunTerminal(workspaceId: string, run: FileExecutab
 		state.setActiveTerminalTab(workspaceId, tabKey);
 		return;
 	}
+	const placementLabel =
+		run.placement === "sandbox"
+			? t("executables.runs.placement.sandbox")
+			: t("executables.runs.placement.host");
 	state.addTerminal(
 		workspaceId,
 		undefined,
@@ -111,7 +115,7 @@ export function openExecutableRunTerminal(workspaceId: string, run: FileExecutab
 		tabKey,
 		false,
 		run.placement === "host" ? "host" : undefined,
-		fileName(run.file),
+		`${placementLabel} · ${fileName(run.file)}`,
 	);
 }
 

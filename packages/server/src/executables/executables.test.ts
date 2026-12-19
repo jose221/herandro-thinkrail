@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	buildRuleCommand,
+	builtinFileExecutableRules,
 	cancelFileExecutableAnalysisJob,
 	clearFileExecutableOutput,
 	createFileExecutableRule,
@@ -18,6 +19,7 @@ import {
 	runFileExecutable,
 	runFileExecutableAnalysis,
 	setFileExecutableAnalysisRunner,
+	setFileExecutableBrowserEnvResolver,
 	setFileExecutableEnvironmentResolver,
 	setFileExecutablePublisher,
 	stopFileExecutable,
@@ -45,6 +47,7 @@ afterEach(() => {
 	setFileExecutablePublisher(null);
 	setFileExecutableEnvironmentResolver(null);
 	setFileExecutableAnalysisRunner(null);
+	setFileExecutableBrowserEnvResolver(null);
 	removeWorkspaceFileExecutables("w1");
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
@@ -176,6 +179,77 @@ describe("executable rule catalog", () => {
 			file: "only.sh",
 		});
 		expect(result.run.placement).toBe("host");
+	});
+
+	test("built-in rules share one command for extension families", () => {
+		mkdirSync(join(worktree, "scripts"), { recursive: true });
+		writeFileSync(join(worktree, "scripts", "list.mjs"), "// hi\n");
+		writeFileSync(join(worktree, "scripts", "list.mts"), "// hi\n");
+		writeFileSync(join(worktree, "scripts", "list.bash"), "echo hi\n");
+		const builtins = builtinFileExecutableRules();
+		const commands = builtins.map((rule) => rule.command);
+		expect(new Set(commands).size).toBe(commands.length);
+		expect(matchFileExecutables("w1", "scripts/list.mjs").matches[0]?.ruleId).toBe("builtin-js");
+		expect(matchFileExecutables("w1", "scripts/list.mts").matches[0]?.ruleId).toBe("builtin-ts");
+		expect(matchFileExecutables("w1", "scripts/list.bash").matches[0]?.ruleId).toBe("builtin-sh");
+	});
+
+	test("groups scanned detections that share one command", async () => {
+		writeFileSync(join(worktree, "app.js"), "");
+		writeFileSync(join(worktree, "app.mjs"), "");
+		writeFileSync(join(worktree, "app.cjs"), "");
+		const result = await detectWorkspaceExecutables("w1");
+		const node = result.detections.find((item) => item.suggestedCommand === "node {{file}}");
+		expect(node?.extensions).toEqual(expect.arrayContaining([".js", ".mjs", ".cjs"]));
+		expect(node?.matches).toBe(3);
+	});
+
+	test("injects browser automation env and releases the lease after the run", async () => {
+		writeFileSync(join(worktree, "e2e.js"), "console.log('playwright run')\n");
+		const { setFileExecutableSpawnResolver } = await import("./index");
+		let released = 0;
+		let seenEnv: Record<string, string> | undefined;
+		setFileExecutableEnvironmentResolver(() => ({
+			workspaceId: "w1",
+			sandboxActive: true,
+			sandboxReady: true,
+			defaultPlacement: "sandbox",
+		}));
+		setFileExecutableBrowserEnvResolver(async () => ({
+			env: {
+				THINKRAIL_BROWSER_CDP_URL: "http://browser:9223",
+				PLAYWRIGHT_MCP_CDP_ENDPOINT: "http://browser:9223",
+			},
+			release: async () => {
+				released += 1;
+			},
+		}));
+		setFileExecutableSpawnResolver(() => ({
+			sandbox: async (options) => {
+				seenEnv = options.env;
+				const stdout = new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(Buffer.from("done\n"));
+						controller.close();
+					},
+				});
+				return { stdout, exited: Promise.resolve(0), kill: () => {} };
+			},
+		}));
+		try {
+			const result = await runFileExecutable("w1", {
+				ruleId: "builtin-js",
+				file: "e2e.js",
+				placement: "sandbox",
+			});
+			expect(result.run.placement).toBe("sandbox");
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			expect(seenEnv?.THINKRAIL_BROWSER_CDP_URL).toBe("http://browser:9223");
+			expect(released).toBe(1);
+		} finally {
+			setFileExecutableSpawnResolver(null);
+			setFileExecutableBrowserEnvResolver(null);
+		}
 	});
 
 	test("detects extensions using built-in rules and ignoring node_modules", async () => {

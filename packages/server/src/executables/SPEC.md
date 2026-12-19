@@ -13,11 +13,13 @@ Run one workspace file with a configured command based on its extension or a pat
 entries to `.thinkrail/debug.json` (which owns servers/compilers/DAP targets). It owns:
 
 - The saved rule catalog at `.thinkrail/executables.json` plus built-in default rules for common script
-  extensions (`.js/.mjs/.cjs/.ts/.mts/.cts/.py/.sh/.bash/.zsh/.rb/.php/.pl/.lua/.go/.rs`).
+  extensions, grouped by command family so one row covers `.js/.mjs/.cjs` (Node), `.ts/.mts/.cts` (Bun)
+  and `.sh/.bash` (bash) instead of repeating the same command.
 - Extending/overriding rules from user input or an AI prompt, validating regex and command templates.
 - Scanning the workspace for extensions (respecting `.gitignore` via the search file list; never reading
-  every file) and reporting which are runnable out of the box, which are covered by built-in rules, and
-  which are not executable (e.g. `.css`) so the UI can ask for a command/model.
+  every file) and reporting grouped detections (extensions sharing one command appear once with an
+  `extensions` list), which are runnable out of the box, covered by built-in rules, or not executable
+  (e.g. `.css`) so the UI can ask for a command/model.
 - Running a matched command in the background on the host or inside the active sandbox, with per-run
   output streams, exit codes, cancellation, and `FileExecutableEvent` pushes.
 - The AI prompt-to-rules flow: a single-shot completion (or ACP one-shot) produces the model selection
@@ -29,13 +31,15 @@ entries to `.thinkrail/debug.json` (which owns servers/compilers/DAP targets). I
 - **Owns:** rule persistence and normalization, command template rendering (`{{file}}`, `{{dir}}`,
   `{{name}}`, `{{stem}}`, `{{ext}}`, `{{absFile}}`), extension regex matching, workspace extension
   scanning, background process lifecycle and output buffers, AI prompt parsing/normalization, and
-  `FileExecutableEvent` publishing.
+  `FileExecutableEvent` publishing, and injecting the host-supplied browser-automation environment
+  (`THINKRAIL_BROWSER_CDP_URL`, `PLAYWRIGHT_MCP_CDP_ENDPOINT`) for runs that look like browser automation.
 - **Public surface (barrel):** `listFileExecutionContext`, `createFileExecutableRule`,
   `updateFileExecutableRule`, `deleteFileExecutableRule`, `setFileExecutableRules`,
   `detectWorkspaceExecutables`, `matchFileExecutables`, `runFileExecutable`, `stopFileExecutable`,
   `clearFileExecutableOutput`, `runFileExecutableAnalysis`, `startFileExecutableAnalysisJob`,
   `cancelFileExecutableAnalysisJob`, `setFileExecutablePublisher`, `setFileExecutableEnvironmentResolver`,
-  `setFileExecutableSpawnResolver`, `setFileExecutableAnalysisRunner`, `removeWorkspaceFileExecutables`,
+  `setFileExecutableSpawnResolver`, `setFileExecutableBrowserEnvResolver`,
+  `setFileExecutableAnalysisRunner`, `removeWorkspaceFileExecutables`,
   `environmentFor`, `builtinFileExecutableRules`, `FILE_EXECUTABLES_REL_PATH`.
 - **Allowed deps:** `contracts`, `persistence` (workspace lookup), `fs` (`resolveWorktreeFile`,
   `workspaceRelativePath`, `writeWorktreeFile`), `search` (root file list / ignored dirs),

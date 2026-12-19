@@ -12,6 +12,7 @@ import {
 import { augmentedDockerPath, resolveDockerBinary, resolveDockerHost } from "./dockerSetup";
 import type { SandboxManager, SandboxTarget } from "./manager";
 import { sandboxContainerName } from "./manager";
+import { acquireSandboxBrowserAutomation } from "./run";
 
 type StdioConfig = Extract<McpServerConfig, { command: string }>;
 
@@ -89,6 +90,7 @@ class SandboxStdioTransport implements McpTransport {
 	private readonly cwd: string;
 	private environmentId: string | undefined;
 	private inner: StdioTransport | undefined;
+	private browserRelease: (() => Promise<void>) | undefined;
 	private started = false;
 	private closed = false;
 	private readonly messages = new Set<(message: JsonRpcMessage) => void>();
@@ -139,6 +141,17 @@ class SandboxStdioTransport implements McpTransport {
 		const user = await this.manager.user(environment.id);
 		const env = resolveEnv(this.config.env, this.server);
 		const command = [this.config.command, ...(this.config.args ?? [])].map(shellQuote).join(" ");
+		const automation = await acquireSandboxBrowserAutomation(
+			this.manager,
+			this.target,
+			`${this.server} ${command}`,
+		).catch(() => null);
+		if (automation) {
+			this.browserRelease = automation.release;
+			for (const [key, value] of Object.entries(automation.env)) {
+				if (!(key in env)) env[key] = value;
+			}
+		}
 		const resolvedHost = resolveDockerHost();
 		const dockerEnv: Record<string, string> = {
 			PATH: augmentedDockerPath(process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"),
@@ -205,6 +218,9 @@ class SandboxStdioTransport implements McpTransport {
 		if (this.closed) return;
 		this.closed = true;
 		await this.inner?.close();
+		const release = this.browserRelease;
+		this.browserRelease = undefined;
+		await release?.().catch(() => {});
 		for (const listener of this.closes) listener();
 	}
 }

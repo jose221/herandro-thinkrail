@@ -30,8 +30,10 @@ quoting the code and leaving the person to find it. The file tab is the same one
 - **Usage**: `thinkrail_usage` reports the model, the context window usage and the summed tokens and cost
   of this chat; `show: true` also opens the Context tool. Quote these numbers when asked "how much are we
   using"; the chat header and Insights show the same values.
-- **Browser**: `browser_navigate`, `browser_read_page`, `browser_screenshot` and `browser_console_logs`
-  operate the embedded browser the person sees.
+- **Browser**: `browser_navigate`, `browser_read_page`, `browser_screenshot`, `browser_console_logs`,
+  `browser_network_requests` and `browser_cdp_endpoint` operate the embedded browser the person sees
+  (sandbox Chromium sidecar when sandboxed). Use it for browser previews and automation instead of a
+  separate host browser.
 - **Android**: `android_emulator_*` starts, inspects and drives the shared emulator.
 - **Requests & Memory**: `http_request_*` and `system_memory_*` back the Requests and Memory panels.
 

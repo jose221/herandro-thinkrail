@@ -4309,6 +4309,8 @@ export interface FileExecutableMatchResult {
 
 export interface FileExecutableDetection {
 	extension: string;
+	/** Every extension sharing this row's command (grouped to avoid repeated commands). */
+	extensions?: string[];
 	matches: number;
 	executable: boolean;
 	suggestedCommand?: string;

@@ -9,6 +9,12 @@ import { logger } from "../log";
 
 const log = logger("acp-mcp");
 
+export const ACP_MCP_INSTRUCTIONS = [
+	"ThinkRail IDE tools are bound to the workspace the user is looking at.",
+	"For any browser work — opening a web app, checking a UI, taking a screenshot, reading console logs/network requests, clicking/testing a page or running browser automation — use ThinkRail's integrated browser tools (browser_navigate, browser_open_tab, browser_screenshot, browser_click, browser_type, browser_console_logs, browser_network_requests, browser_cdp_endpoint, ...) instead of launching Playwright, Puppeteer, Chrome or another host browser. The integrated browser is visible in the user's Browser panel and uses a sandbox Chromium sidecar when the workspace is sandboxed.",
+	"browser_cdp_endpoint returns a loopback CDP HTTP endpoint for Playwright/Puppeteer connectOverCDP so project automation can reuse the same browser; in sandboxed commands/executables THINKRAIL_BROWSER_CDP_URL and PLAYWRIGHT_MCP_CDP_ENDPOINT are injected automatically.",
+].join("\n");
+
 export const ACP_MCP_ROUTE_PREFIX = "/api/acp-mcp/";
 
 const EXCLUDED_TOOLS = new Set([
@@ -181,6 +187,7 @@ export async function handleAcpMcpRequest(req: Request, pathname: string): Promi
 			protocolVersion: "2024-11-05",
 			capabilities: { tools: {} },
 			serverInfo: { name: "thinkrail-ide-tools", version: "1.0.0" },
+			instructions: ACP_MCP_INSTRUCTIONS,
 		});
 	}
 	if (method === "ping") {

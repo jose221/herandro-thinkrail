@@ -1131,6 +1131,7 @@
 	"executables.files.runOnHost": "Run on host",
 	"executables.files.runWith": "Run with executables",
 	"executables.files.runWithOne": "Run with {{name}}",
+	"executables.files.sandboxUnavailable": "Sandbox is not enabled for this workspace. Enable it in Settings › Sandbox.",
 	"executables.hostTooOld": "Update the host to manage workspace executables.",
 	"executables.loading": "Loading executable rules…",
 	"executables.ruleCreated": "Rule \"{{name}}\" saved",

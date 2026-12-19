@@ -35,6 +35,7 @@ test("browser tools stay scoped to the workspace browser", () => {
 		"browser_storage",
 		"browser_set_viewport",
 		"browser_highlight",
+		"browser_cdp_endpoint",
 	]);
 });
 

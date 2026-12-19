@@ -13,11 +13,11 @@ Yes. The app includes the UI, lifecycle management, Docker engine integration, n
 
 The first time you use an environment, ThinkRail automatically builds these local images:
 
-- `thinkrail/sandbox-base:4` — the project container.
+- `thinkrail/sandbox-base:5` — the project container (includes Python 3 and Chromium).
 - `thinkrail-sandbox-proxy:2` — the egress proxy with live-reloading domain allowlisting.
 - `thinkrail-sandbox-ingress:2` — the ingress proxy for dev servers and the inspector.
 - `thinkrail-sandbox-tcp:1` — the loopback bridge for DAP debuggers and the embedded browser.
-- `thinkrail-sandbox-browser:1` — isolated headless Chromium for the Browser panel.
+- `thinkrail-sandbox-browser:1` — isolated headless Chromium for the integrated Browser panel and browser automation.
 
 The initial build requires network access to pull the Bun base image and system packages; subsequent runs use the local cache. There is no need to clone the repository or run `docker build` manually.
 
@@ -68,7 +68,7 @@ Once created, the environment starts lazily on first use. No container is create
 - `pi`, model API calls, and API keys. Credentials never enter the container.
 - **HTTP MCP** servers and their OAuth/headers (labeled **Host bridge** in the UI).
 - Server halves of **built-in** extensions.
-- The integrated Browser and Android Emulator: they are explicit host bridges and are not isolated. Do not use them with untrusted code.
+- The Android Emulator stays a host bridge. The integrated Browser panel runs Chromium in the sandbox browser sidecar; agent `browser_*` tools and Playwright/Puppeteer automation can share that same Chromium through the loopback CDP endpoint (`browser_cdp_endpoint`, or `THINKRAIL_BROWSER_CDP_URL` inside sandboxed commands).
 - TCP-based DAP adapters run inside and are reached by the host over a loopback bridge; PHP DBGp (where Xdebug dials back to the IDE) fails closed.
 
 ## Sandbox terminal

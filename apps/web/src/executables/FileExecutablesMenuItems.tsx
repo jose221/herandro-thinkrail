@@ -91,33 +91,34 @@ export function FileExecutablesMenuItems({
 								</ContextMenuSubTrigger>
 								<ContextMenuSubContent>
 									<ContextMenuItem
-										data-testid={`file-tree-executable-${match.ruleId}-default`}
+										data-testid={`file-tree-executable-${match.ruleId}-sandbox`}
+										title={
+											environment?.sandboxActive
+												? match.commandPreview
+												: t("executables.files.sandboxUnavailable")
+										}
+										disabled={!environment?.sandboxActive}
+										onSelect={(event) => {
+											event.preventDefault();
+											onOpenChange(false);
+											void runExecutableFile(workspaceId, match.ruleId, path, "sandbox");
+										}}
+									>
+										<RiPlayLine />
+										{t("executables.files.runInSandbox")}
+									</ContextMenuItem>
+									<ContextMenuItem
+										data-testid={`file-tree-executable-${match.ruleId}-host`}
 										title={match.commandPreview}
 										onSelect={(event) => {
 											event.preventDefault();
 											onOpenChange(false);
-											void runExecutableFile(workspaceId, match.ruleId, path);
+											void runExecutableFile(workspaceId, match.ruleId, path, "host");
 										}}
 									>
 										<RiPlayLine />
-										{match.effectivePlacement === "sandbox"
-											? t("executables.files.runInSandbox")
-											: t("executables.files.runOnHost")}
+										{t("executables.files.runOnHost")}
 									</ContextMenuItem>
-									{environment?.sandboxActive ? (
-										<ContextMenuItem
-											data-testid={`file-tree-executable-${match.ruleId}-host`}
-											title={match.commandPreview}
-											onSelect={(event) => {
-												event.preventDefault();
-												onOpenChange(false);
-												void runExecutableFile(workspaceId, match.ruleId, path, "host");
-											}}
-										>
-											<RiPlayLine />
-											{t("executables.files.runOnHost")}
-										</ContextMenuItem>
-									) : null}
 								</ContextMenuSubContent>
 							</ContextMenuSub>
 						))

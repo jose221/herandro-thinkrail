@@ -32,7 +32,7 @@ Herandro ThinkRail includes native run, debug, mobile, web, and remote-server to
 ## 3. Integrated Browser
 
 - **Status:** Always available from the right sidebar (**Browser**).
-- **Usage:** Open local (`http://localhost:...`) or remote URLs alongside your code and debugger to inspect visual changes, console logs, and network requests without leaving the workbench. The AI can drive and inspect it via `browser_*` tools, and you can pop it out into a dedicated window or fullscreen modal.
+- **Usage:** Open local (`http://localhost:...`) or remote URLs alongside your code and debugger to inspect visual changes, console logs, and network requests without leaving the workbench. The AI and ACP chats drive and inspect it via `browser_*` tools (preferring the integrated browser over a host browser), Playwright/Puppeteer automation can connect through `browser_cdp_endpoint`, and the sandbox runs Chromium in its own sidecar. You can pop it out into a dedicated window or fullscreen modal.
 
 ## 4. ACP Agents (Antigravity, Droid & compatible)
 

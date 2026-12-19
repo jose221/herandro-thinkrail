@@ -152,6 +152,7 @@ import {
 } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
 import {
+	browserEngineCdpEndpoint,
 	setBrowserPublisher,
 	setBrowserRealtimePublishers,
 	setSandboxBrowserResolver,
@@ -167,6 +168,7 @@ import {
 } from "../debug";
 import {
 	setFileExecutableAnalysisRunner,
+	setFileExecutableBrowserEnvResolver,
 	setFileExecutableEnvironmentResolver,
 	setFileExecutablePublisher,
 	setFileExecutableSpawnResolver,
@@ -208,6 +210,7 @@ import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "
 import {
 	closeAllSandboxTerminals,
 	hostMatchesAllowlist,
+	looksLikeBrowserAutomation,
 	normalizeSandboxHost,
 	resetSandboxManager,
 	SandboxBashOperations,
@@ -589,6 +592,34 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					exited: proc.exited,
 					kill: () => proc.kill(),
 				};
+			},
+		};
+	});
+	setFileExecutableBrowserEnvResolver(async (workspaceId, placement, context) => {
+		const fingerprint = `${context.command}\n${context.file}\n${context.ruleName}`;
+		if (!looksLikeBrowserAutomation(fingerprint)) return null;
+		const target = sandboxTargetForWorkspace(workspaceId);
+		const mode = target ? sandbox.modeFor(target) : "off";
+		if (placement === "sandbox" && target && mode !== "off") {
+			const environment = await sandbox.ensureEnvironment(target);
+			if (!environment) return null;
+			const browser = await sandbox.browser(environment.id, workspaceId);
+			const url = browser.containerUrl;
+			return {
+				env: {
+					THINKRAIL_BROWSER_CDP_URL: url,
+					PLAYWRIGHT_MCP_CDP_ENDPOINT: url,
+					THINKRAIL_BROWSER_PLACEMENT: "sandbox",
+				},
+				release: browser.close,
+			};
+		}
+		const endpoint = await browserEngineCdpEndpoint(workspaceId);
+		return {
+			env: {
+				THINKRAIL_BROWSER_CDP_URL: endpoint.httpUrl,
+				PLAYWRIGHT_MCP_CDP_ENDPOINT: endpoint.httpUrl,
+				THINKRAIL_BROWSER_PLACEMENT: endpoint.placement,
 			},
 		};
 	});
@@ -1864,6 +1895,7 @@ function restoreSeamDefaults(): void {
 	setDebugSandboxResolver(null);
 	setFileExecutableEnvironmentResolver(null);
 	setFileExecutableSpawnResolver(null);
+	setFileExecutableBrowserEnvResolver(null);
 	setFileExecutableAnalysisRunner(null);
 	setFileExecutablePublisher(null);
 	setTerminalSpawnResolver(null);

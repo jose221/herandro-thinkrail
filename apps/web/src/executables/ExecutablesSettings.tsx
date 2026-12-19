@@ -56,6 +56,24 @@ import { supportsFileExecutables, useExecutablesStore, workspaceExecutablesState
 
 const TOKENS_HINT = "{{file}} {{dir}} {{name}} {{stem}} {{ext}} {{absFile}} {{python}}";
 
+function matcherLabel(rule: { extension?: string; regex?: string }): string {
+	if (rule.extension) return rule.extension;
+	const regex = rule.regex ?? "";
+	const match = /^\\\.\(\?:([^)]+)\)\$$/.exec(regex);
+	if (match?.[1]) {
+		return match[1]
+			.split("|")
+			.map((ext) => `.${ext.replaceAll("\\", "")}`)
+			.join(" ");
+	}
+	return regex;
+}
+
+function detectionExtensions(item: FileExecutableDetection): string[] {
+	const list = item.extensions && item.extensions.length > 0 ? item.extensions : [item.extension];
+	return [...new Set(list)];
+}
+
 function useActiveExecutablesWorkspace(): string | null {
 	return useAppStore((s) => selectActiveWorkspace(s)?.id ?? null);
 }
@@ -299,10 +317,12 @@ function DetectionList({
 				<ul className="flex min-w-0 flex-col gap-8">
 					{detections.map((item) => (
 						<li
-							key={item.extension}
+							key={detectionExtensions(item).join(",")}
 							className="flex min-w-0 flex-wrap items-center gap-8 rounded-md border border-border-default bg-control-bg px-12 py-8"
 						>
-							<span className="tr-code-text-small text-text-default">{item.extension}</span>
+							<span className="tr-code-text-small text-text-default">
+								{detectionExtensions(item).join(" ")}
+							</span>
 							<span className="tr-text-metadata text-text-muted">
 								{t("executables.detect.files", { count: item.matches })}
 							</span>
@@ -739,10 +759,18 @@ export function ExecutablesSettings() {
 	}
 
 	const openCreate = (detection?: FileExecutableDetection) => {
+		const extensions = detection ? detectionExtensions(detection) : [];
+		const multi = extensions.length > 1;
+		const regex = multi
+			? `\\.(?:${extensions
+					.map((ext) => ext.replace(/^\./, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+					.join("|")})$`
+			: "";
 		setDraft({
 			...EMPTY_DRAFT,
-			name: detection ? `${detection.extension} script` : "",
-			extension: detection?.extension ?? "",
+			name: detection ? `${extensions.join("/")} script` : "",
+			extension: multi ? "" : (detection?.extension ?? ""),
+			regex,
 			command: detection?.suggestedCommand ?? "",
 		});
 		setDialogOpen(true);
@@ -807,7 +835,7 @@ export function ExecutablesSettings() {
 									<span className="flex min-w-0 flex-wrap items-center gap-8">
 										<span className="tr-text-ui text-text-default">{rule.name}</span>
 										<span className="rounded-sm bg-container-content-bg px-6 py-2 tr-text-metadata text-text-muted">
-											{rule.extension ?? rule.regex}
+											{matcherLabel(rule)}
 										</span>
 										<span className="tr-text-metadata text-text-subtle">
 											{rule.placement === "host"
@@ -884,8 +912,8 @@ export function ExecutablesSettings() {
 							key={rule.id}
 							className="flex min-w-0 flex-wrap items-center gap-8 rounded-sm border border-border-default px-12 py-6"
 						>
-							<span className="w-16 shrink-0 tr-code-text-small text-text-default">
-								{rule.extension}
+							<span className="min-w-120 shrink-0 whitespace-nowrap tr-code-text-small text-text-default">
+								{matcherLabel(rule)}
 							</span>
 							<span className="min-w-0 flex-1 truncate tr-text-metadata text-text-muted">
 								{rule.name} · {rule.command}

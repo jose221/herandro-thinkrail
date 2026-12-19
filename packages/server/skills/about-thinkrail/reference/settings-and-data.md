@@ -40,10 +40,15 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   tools, package installs, builds, tests and Run targets: enable it, choose per-project, shared-stack
   or per-workspace isolation, see the Docker engine status, start/stop environments, and edit the
   egress allowlist. Stdio MCP servers, installed extensions' server halves, LSP, stdio DAP debugging
-  and the V8 Inspector run inside; HTTP MCP servers, built-in extension server halves, PHP DBGp/TCP
-  adapters, browser and Android stay on the host. Images build automatically on first use.
-  `.git` is read-only inside the agent container, while git commands go through a host broker (agent
-  shell) or a per-environment sidecar (scripts).
+  and the V8 Inspector run inside; the integrated Browser panel uses a sandbox Chromium sidecar when
+  sandboxed, while HTTP MCP servers, built-in extension server halves, PHP DBGp/TCP adapters and the
+  Android emulator stay on the host. Images build automatically on first use. `.git` is read-only
+  inside the agent container, while git commands go through a host broker (agent shell) or a
+  per-environment sidecar (scripts).
+- **Settings › Executables** — per-file executable rules for scripts, hooks and debug files, matched
+  by extension or path regex and saved to `.thinkrail/executables.json`; built-in rules cover common
+  script families, extension scans group shared commands, the right-click file menu runs on the host
+  or in the sandbox, and AI can propose rules from a natural-language description.
 - **Settings › Languages & LSP** — built-in Tree-sitter AST syntax diagnostics and one-click
   install/uninstall management for Language Server Protocol (LSP) servers (`kotlin-language-server`,
   `jdtls`, `typescript-language-server`, `pyright`, `rust-analyzer`, `gopls`, Angular/Vue/Svelte, and

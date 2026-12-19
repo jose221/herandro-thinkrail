@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
 	activeBrowserUrl,
+	browserEngineCdpEndpoint,
 	browserEngineClearConsole,
 	browserEngineClearNetwork,
 	browserEngineClick,
@@ -128,7 +129,7 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 		name: "browser_navigate",
 		label: "Navigate Browser",
 		description:
-			"Open an http(s) URL in the active workspace browser tab. The user sees the live page in ThinkRail.",
+			"Open an http(s) URL in the active workspace browser tab. The user sees the live page in ThinkRail. Prefer this over launching Playwright/Puppeteer or a host Chrome window for any browser work.",
 		parameters: NavigateSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const workspaceId = workspaceIdAt(ctx.cwd);
@@ -336,6 +337,19 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 				params.durationMs,
 			);
 			return json({ ok: true });
+		},
+	});
+	pi.registerTool({
+		name: "browser_cdp_endpoint",
+		label: "Browser CDP Endpoint",
+		description:
+			"Return the loopback CDP HTTP endpoint of the workspace's live integrated Browser (a sandbox Chromium sidecar when the workspace is sandboxed). Use it with Playwright/Puppeteer connectOverCDP so automation drives the same browser the user sees instead of launching a separate host Chrome window.",
+		parameters: Type.Object({}),
+		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			const endpoint = await browserEngineCdpEndpoint(workspaceId);
+			publishToolReveal({ tool: "browser", workspaceId });
+			return json(endpoint);
 		},
 	});
 }

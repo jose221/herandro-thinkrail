@@ -86,7 +86,10 @@ browser.
   `needs-input` while pending. ThinkRail MCP servers are passed to `session/new` and
   `session/load`/`session/resume` only when the agent advertises HTTP MCP support (v1
   `agentCapabilities.mcpCapabilities.http`, v2 `capabilities.session.mcp.http`), and MCP tool dialogs
-  route to the owning ACP session instead of Pi's extension UI. Resume a persisted transcript through v1
+  route to the owning ACP session instead of Pi's extension UI. The bridge's `initialize` result carries
+  `instructions` telling the adapter to use ThinkRail's integrated `browser_*` tools (and
+  `browser_cdp_endpoint` for automation) rather than launching a host browser or another Playwright
+  instance. Resume a persisted transcript through v1
   `session/load` or v2 `session/resume` only when initialization advertises support; otherwise retain
   readable history and mark the live run interrupted. Never rebuild an ACP prompt from transcript text.
 - The user-owned `AppConfig.acpClients` is the only command source. Droid is configured for

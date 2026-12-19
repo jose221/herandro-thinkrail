@@ -3,6 +3,53 @@ import type { SandboxManager, SandboxTarget } from "./manager";
 
 const SAFE_ENV = ["CI", "TERM", "LANG", "TZ", "NO_COLOR", "FORCE_COLOR"] as const;
 
+export const SANDBOX_USER_PATH =
+	"/home/sandbox/bin:/home/sandbox/.local/bin:/home/sandbox/go/bin:/home/sandbox/.cargo/bin:/home/sandbox/.bun/bin:/home/sandbox/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+export const SANDBOX_TOOLCHAIN_ENV = [
+	["GOPATH", "/home/sandbox/go"],
+	["GOBIN", "/home/sandbox/go/bin"],
+	["npm_config_prefix", "/home/sandbox/.npm-global"],
+	["CARGO_HOME", "/home/sandbox/.cargo"],
+	["RUSTUP_HOME", "/home/sandbox/.rustup"],
+	["PIP_USER", "1"],
+	["PYTHONUSERBASE", "/home/sandbox/.local"],
+	["CHROME_BIN", "/usr/bin/chromium"],
+	["PUPPETEER_EXECUTABLE_PATH", "/usr/bin/chromium"],
+] as const;
+
+const BROWSER_AUTOMATION =
+	/\b(?:playwright|puppeteer|chromium|cypress|selenium|webdriver|karma|browser)\b|(?:^|[;&|]\s*)chrome(?:\s|$)/i;
+
+export function looksLikeBrowserAutomation(text: string): boolean {
+	return BROWSER_AUTOMATION.test(text);
+}
+
+export interface SandboxBrowserAutomation {
+	env: Record<string, string>;
+	release: () => Promise<void>;
+}
+
+export async function acquireSandboxBrowserAutomation(
+	manager: SandboxManager,
+	target: SandboxTarget,
+	command: string,
+): Promise<SandboxBrowserAutomation | null> {
+	if (!looksLikeBrowserAutomation(command)) return null;
+	const environment = await manager.ensureEnvironment(target);
+	if (!environment) return null;
+	const browser = await manager.browser(environment.id, target.workspaceId);
+	const url = browser.containerUrl;
+	return {
+		env: {
+			THINKRAIL_BROWSER_CDP_URL: url,
+			PLAYWRIGHT_MCP_CDP_ENDPOINT: url,
+			THINKRAIL_BROWSER_PLACEMENT: "sandbox",
+		},
+		release: browser.close,
+	};
+}
+
 function quote(value: string): string {
 	return `'${value.replaceAll("'", `'\\''`)}'`;
 }
@@ -14,7 +61,8 @@ export function sandboxEnv(
 ): Record<string, string> {
 	const safe: Record<string, string> = {
 		HOME: "/home/sandbox",
-		PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		PATH: SANDBOX_USER_PATH,
+		...Object.fromEntries(SANDBOX_TOOLCHAIN_ENV),
 	};
 	for (const key of SAFE_ENV) {
 		const value = env[key];
@@ -54,7 +102,15 @@ export function sandboxRunSpawn(manager: SandboxManager, target: SandboxTarget) 
 			.map((part, index) => (index === 0 && part.startsWith("/") ? basename(part) : part))
 			.map(quote)
 			.join(" ");
-		const env = sandboxEnv(options.env, options.runEnv);
+		const automation = await acquireSandboxBrowserAutomation(
+			manager,
+			target,
+			`${cmd.join(" ")} ${command}`,
+		).catch(() => null);
+		const env = {
+			...sandboxEnv(options.env, options.runEnv),
+			...(automation?.env ?? {}),
+		};
 		const environment = await manager.ensureEnvironment(target);
 		if (!environment) throw new Error("This workspace is not sandboxed.");
 		const exited = (async () => {
@@ -72,6 +128,8 @@ export function sandboxRunSpawn(manager: SandboxManager, target: SandboxTarget) 
 				);
 				controller?.close();
 				return 1;
+			} finally {
+				await automation?.release().catch(() => {});
 			}
 		})();
 		return {

@@ -18,6 +18,7 @@ export {
 	runFileExecutable,
 	runFileExecutableAnalysis,
 	setFileExecutableAnalysisRunner,
+	setFileExecutableBrowserEnvResolver,
 	setFileExecutableEnvironmentResolver,
 	setFileExecutablePublisher,
 	setFileExecutableRules,

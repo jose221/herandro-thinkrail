@@ -16,7 +16,10 @@ Chromium is installed on the host runs a headless CDP daemon for real-time scree
 DOM interaction, screenshots, console/network/CORS diagnostics, storage inspection, and element
 highlights. For a sandboxed workspace the same CDP client connects to Chromium in a sandbox sidecar
 through a loopback TCP bridge instead of a host process. When Chrome/Chromium is unavailable, the
-panel falls back to the embedded iframe view.
+panel falls back to the embedded iframe view. Each workspace also gets a loopback CDP proxy
+(`browserEngineCdpEndpoint`, `/json/version` + WebSocket) so Playwright/Puppeteer automation can
+`connectOverCDP` to the same Chromium the person sees; the proxy stays alive while requested and routes
+to the host or sandbox sidecar according to the workspace sandbox policy.
 
 ## Boundary
 
@@ -32,8 +35,9 @@ panel falls back to the embedded iframe view.
 - **Public surface (barrel):** `browserSession`, `navigateBrowser`, `openBrowserTab`, `closeBrowserTab`,
   `selectBrowserTab`, `activeBrowserUrl`, `forgetBrowserSession`, `setBrowserPublisher`,
   `listDevServerPorts`, `fetchPageSnapshot`, `getBrowserPreferences`, `setBrowserPreferences`, and the
-  CDP engine controls (`browserEngine*`, `startBrowserStream`, `stopBrowserStream`, `resizeBrowserEngine`,
-  `setBrowserRealtimePublishers`, `setSandboxBrowserResolver`, `stopBrowserEngine`).
+  CDP engine controls (`browserEngine*`, `browserEngineCdpEndpoint`, `startBrowserStream`,
+  `stopBrowserStream`, `resizeBrowserEngine`, `setBrowserRealtimePublishers`, `setSandboxBrowserResolver`,
+  `stopBrowserEngine`) and `BrowserCdpEndpoint`.
 - **Allowed deps:** `contracts`, Node `fs`/`crypto`, the subprocess runner, and native `WebSocket` / Chrome CDP.
 - **Forbidden:** exposing filesystem paths outside explicit workspace roots; persisting URLs across
   host restarts; polling dev-server ports; importing web or host modules.

@@ -1,6 +1,8 @@
 export {
+	type BrowserCdpEndpoint,
 	type BrowserRealtimePublishers,
 	browserEngineBack,
+	browserEngineCdpEndpoint,
 	browserEngineClearConsole,
 	browserEngineClearNetwork,
 	browserEngineClick,

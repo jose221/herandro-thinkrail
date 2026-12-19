@@ -13,7 +13,7 @@ const tempRoot = join(repo, "sandbox", ".tmp");
 mkdirSync(tempRoot, { recursive: true });
 const project = mkdtempSync(join(tempRoot, "network-"));
 const worktree = join(project, "worktree");
-const image = "thinkrail/sandbox-base:4";
+const image = "thinkrail/sandbox-base:5";
 const proxyImage = "thinkrail-sandbox-proxy:2";
 const name = "tr-sandbox-network-smoke";
 const proxyName = "tr-sandbox-proxy-network-smoke";

@@ -20,8 +20,10 @@ executable rules: state, CRUD on `.thinkrail/executables.json`, extension detect
 list, per-file matching, background host/sandbox runs with output and stop/clear, and prompt-to-rules
 analysis (sync or background job). `handlers.ts` composes `executables` with the host seams: the sandbox
 environment resolver (`host` vs active `sandbox`, sandbox spawner via `sandbox.spawn`), the event
-publisher on `file.executables.event`, and the AI analysis runner (`runExecutableAnalysisWithAgent` with
-read-only workspace tools, or ACP `runOneShotPrompt` when the request selects an ACP model). Workspace
+publisher on `file.executables.event`, the browser automation env resolver (integrated CDP endpoint for
+host runs, sandbox sidecar URL + lease for sandbox runs), and the AI analysis runner
+(`runExecutableAnalysisWithAgent` with read-only workspace tools, or ACP `runOneShotPrompt` when the
+request selects an ACP model). Workspace
 archive stops and forgets runs and jobs.
 
 ## Subagent catalog

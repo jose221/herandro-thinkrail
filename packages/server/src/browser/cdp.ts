@@ -81,6 +81,139 @@ export interface SandboxBrowserEndpoint {
 	close: () => Promise<void>;
 }
 
+export interface BrowserCdpEndpoint {
+	/** Loopback HTTP endpoint for Playwright/Puppeteer `connectOverCDP` / `browserURL`. */
+	httpUrl: string;
+	webSocketDebuggerUrl: string;
+	placement: "host" | "sandbox";
+}
+
+interface CdpProxySocketData {
+	daemon: CdpBrowserDaemon;
+	workspaceId: string;
+	upstream: WebSocket | null;
+	queue: string[];
+	closed: boolean;
+}
+
+function createCdpProxyServer(
+	workspaceId: string,
+	daemon: CdpBrowserDaemon,
+): { server: ReturnType<typeof Bun.serve>; port: number } {
+	let boundPort = 0;
+	const server = Bun.serve<CdpProxySocketData, never>({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch(req, srv) {
+			const url = new URL(req.url);
+			if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
+				const upgraded = srv.upgrade(req, {
+					data: {
+						daemon,
+						workspaceId,
+						upstream: null,
+						queue: [],
+						closed: false,
+					},
+				});
+				return upgraded ? undefined : new Response("WebSocket upgrade failed", { status: 400 });
+			}
+			const wsUrl = `ws://127.0.0.1:${boundPort}/devtools/browser`;
+			if (url.pathname === "/json/version") {
+				return Response.json({
+					Browser: "ThinkRail/Chromium",
+					"Protocol-Version": "1.3",
+					"User-Agent": "ThinkRail integrated browser",
+					webSocketDebuggerUrl: wsUrl,
+				});
+			}
+			if (url.pathname === "/json" || url.pathname === "/json/list") {
+				return Response.json([
+					{
+						id: "thinkrail-browser",
+						type: "page",
+						title: "ThinkRail Browser",
+						url: "about:blank",
+						webSocketDebuggerUrl: wsUrl,
+					},
+				]);
+			}
+			return new Response("Not found", { status: 404 });
+		},
+		websocket: {
+			open(ws) {
+				const data = ws.data;
+				void daemon
+					.ensureConnectedForProxy(data.workspaceId)
+					.then(() => {
+						if (data.closed) return;
+						const upstreamUrl = daemon.upstreamDebuggerUrl();
+						if (!upstreamUrl) {
+							try {
+								ws.close(1011, "Browser CDP unavailable");
+							} catch {}
+							return;
+						}
+						const upstream = new WebSocket(upstreamUrl);
+						data.upstream = upstream;
+						upstream.addEventListener("open", () => {
+							for (const message of data.queue.splice(0)) {
+								try {
+									upstream.send(message);
+								} catch {}
+							}
+						});
+						upstream.addEventListener("message", (event) => {
+							try {
+								if (typeof event.data === "string") ws.send(event.data);
+								else if (event.data instanceof ArrayBuffer) ws.send(new Uint8Array(event.data));
+								else ws.send(String(event.data));
+							} catch {}
+						});
+						const closeBoth = () => {
+							data.closed = true;
+							try {
+								ws.close();
+							} catch {}
+						};
+						upstream.addEventListener("close", closeBoth);
+						upstream.addEventListener("error", closeBoth);
+					})
+					.catch(() => {
+						data.closed = true;
+						try {
+							ws.close(1011, "Browser CDP connection failed");
+						} catch {}
+					});
+			},
+			message(ws, message) {
+				const data = ws.data;
+				const text = typeof message === "string" ? message : Buffer.from(message).toString("utf8");
+				const upstream = data.upstream;
+				if (upstream?.readyState === WebSocket.OPEN) {
+					try {
+						upstream.send(text);
+					} catch {}
+				} else {
+					data.queue.push(text);
+					if (data.queue.length > 256) data.queue.splice(0, data.queue.length - 256);
+				}
+				data.daemon.touchProxyClient();
+			},
+			close(ws) {
+				ws.data.closed = true;
+				const upstream = ws.data.upstream;
+				ws.data.upstream = null;
+				try {
+					upstream?.close();
+				} catch {}
+			},
+		},
+	});
+	boundPort = server.port ?? 0;
+	return { server, port: boundPort };
+}
+
 /** Host seam: return a connector for a workspace whose Chromium runs in the sandbox, or null. */
 export type SandboxBrowserResolver = (
 	workspaceId: string,
@@ -289,6 +422,11 @@ class CdpBrowserDaemon {
 	private lastActivityAt = 0;
 	private lastError: string | undefined;
 	private remoteEndpoint: SandboxBrowserEndpoint | null = null;
+	private upstreamUrl: string | null = null;
+	private readonly cdpServers = new Map<
+		string,
+		{ server: ReturnType<typeof Bun.serve>; port: number }
+	>();
 	private readonly idleTimer: ReturnType<typeof setInterval>;
 	private readonly remoteFactory: (() => Promise<SandboxBrowserEndpoint>) | undefined;
 
@@ -315,6 +453,7 @@ class CdpBrowserDaemon {
 
 	private async stopIfIdle(): Promise<void> {
 		if (!this.ws) return;
+		if (this.cdpServers.size > 0) return;
 		for (const state of this.workspaces.values()) {
 			if (state.streaming) return;
 		}
@@ -417,6 +556,7 @@ class CdpBrowserDaemon {
 	}
 
 	private connectWebSocket(wsUrl: string): Promise<void> {
+		this.upstreamUrl = wsUrl;
 		return new Promise((resolve, reject) => {
 			const ws = new WebSocket(wsUrl);
 			let settled = false;
@@ -453,6 +593,7 @@ class CdpBrowserDaemon {
 
 	private cleanupConnection(errorMessage?: string): void {
 		if (errorMessage) this.lastError = errorMessage;
+		this.upstreamUrl = null;
 		const remote = this.remoteEndpoint;
 		this.remoteEndpoint = null;
 		if (remote) void remote.close().catch(() => {});
@@ -470,6 +611,12 @@ class CdpBrowserDaemon {
 	}
 
 	async dispose(): Promise<void> {
+		for (const entry of this.cdpServers.values()) {
+			try {
+				entry.server.stop(true);
+			} catch {}
+		}
+		this.cdpServers.clear();
 		const proc = this.proc;
 		const ws = this.ws;
 		const profileDir = this.profileDir;
@@ -973,7 +1120,41 @@ class CdpBrowserDaemon {
 		}
 	}
 
+	async ensureConnectedForProxy(workspaceId: string): Promise<void> {
+		await this.ensureActiveTab(workspaceId);
+	}
+
+	upstreamDebuggerUrl(): string | null {
+		return this.upstreamUrl;
+	}
+
+	touchProxyClient(): void {
+		this.touch();
+	}
+
+	async cdpEndpoint(workspaceId: string): Promise<BrowserCdpEndpoint> {
+		await this.ensureActiveTab(workspaceId);
+		this.touch();
+		let entry = this.cdpServers.get(workspaceId);
+		if (!entry) {
+			entry = createCdpProxyServer(workspaceId, this);
+			this.cdpServers.set(workspaceId, entry);
+		}
+		return {
+			httpUrl: `http://127.0.0.1:${entry.port}`,
+			webSocketDebuggerUrl: `ws://127.0.0.1:${entry.port}/devtools/browser`,
+			placement: this.remoteFactory ? "sandbox" : "host",
+		};
+	}
+
 	async forgetWorkspace(workspaceId: string): Promise<void> {
+		const proxy = this.cdpServers.get(workspaceId);
+		if (proxy) {
+			this.cdpServers.delete(workspaceId);
+			try {
+				proxy.server.stop(true);
+			} catch {}
+		}
 		const state = this.workspaces.get(workspaceId);
 		if (!state) return;
 		this.workspaces.delete(workspaceId);
@@ -1448,6 +1629,10 @@ registerBrowserEngineHooks({
 
 export function browserEngineStatus(workspaceId: string): BrowserEngineStatus {
 	return engineFor(workspaceId).status();
+}
+
+export function browserEngineCdpEndpoint(workspaceId: string): Promise<BrowserCdpEndpoint> {
+	return engineFor(workspaceId).cdpEndpoint(workspaceId);
 }
 
 export function startBrowserStream(

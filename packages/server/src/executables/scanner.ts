@@ -108,13 +108,17 @@ export async function detectExecutableExtensions(
 		counts.set(extension, (counts.get(extension) ?? 0) + 1);
 	}
 	const enabledRules = rules.filter((rule) => rule.enabled);
-	const detections: FileExecutableDetection[] = [];
+	const raw: FileExecutableDetection[] = [];
 	for (const [extension, matches] of counts) {
 		const customRule = enabledRules.find(
-			(rule) => rule.extension && normalizeExtension(rule.extension) === extension,
+			(rule) =>
+				(rule.extension && normalizeExtension(rule.extension) === extension) ||
+				(rule.regex && testRuleMatch(rule, `file${extension}`)),
 		);
 		const builtinRule = builtins.find(
-			(rule) => normalizeExtension(rule.extension ?? "") === extension,
+			(rule) =>
+				(rule.extension && normalizeExtension(rule.extension) === extension) ||
+				(rule.regex && testRuleMatch(rule, `file${extension}`)),
 		);
 		const coveredBy = customRule?.name ?? builtinRule?.name;
 		const suggestedRuleId = customRule?.id;
@@ -122,8 +126,9 @@ export async function detectExecutableExtensions(
 		const executable =
 			Boolean(customRule || builtinRule) ||
 			(!isClearlyNonExecutable(extension) && hasKnownShebang(extension));
-		detections.push({
+		raw.push({
 			extension,
+			extensions: [extension],
 			matches,
 			executable,
 			...(suggestedCommand ? { suggestedCommand } : {}),
@@ -131,6 +136,30 @@ export async function detectExecutableExtensions(
 			...(coveredBy ? { coveredBy } : {}),
 		});
 	}
+	const grouped = new Map<string, FileExecutableDetection>();
+	for (const item of raw) {
+		const key = item.suggestedCommand
+			? `cmd:${item.executable}:${item.suggestedCommand}`
+			: `ext:${item.extension}`;
+		const existing = grouped.get(key);
+		if (!existing) {
+			grouped.set(key, { ...item, extensions: [...(item.extensions ?? [item.extension])] });
+			continue;
+		}
+		existing.matches += item.matches;
+		existing.extensions = [
+			...(existing.extensions ?? [existing.extension]),
+			...(item.extensions ?? [item.extension]),
+		];
+		if (!existing.coveredBy && item.coveredBy) existing.coveredBy = item.coveredBy;
+		else if (item.coveredBy && existing.coveredBy && !existing.coveredBy.includes(item.coveredBy)) {
+			existing.coveredBy = `${existing.coveredBy}, ${item.coveredBy}`;
+		}
+		if (!existing.suggestedRuleId && item.suggestedRuleId) {
+			existing.suggestedRuleId = item.suggestedRuleId;
+		}
+	}
+	const detections = [...grouped.values()];
 	detections.sort((a, b) => Number(b.executable) - Number(a.executable) || b.matches - a.matches);
 	return {
 		detections: detections.slice(0, Math.max(1, Math.min(limit, MAX_DETECTIONS))),

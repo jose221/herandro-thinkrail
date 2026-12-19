@@ -1,7 +1,7 @@
 FROM oven/bun:1.4.5-debian
 
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates curl git nodejs npm procps openssh-client libnss-wrapper \
+	&& apt-get install -y --no-install-recommends ca-certificates curl git nodejs npm procps openssh-client libnss-wrapper python3 chromium fonts-liberation \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& mkdir -p /home/sandbox \
 	&& chown 1000:1000 /home/sandbox \
@@ -21,3 +21,5 @@ RUN apt-get update \
 USER 1000:1000
 WORKDIR /workspace
 ENV HOME=/home/sandbox
+ENV CHROME_BIN=/usr/bin/chromium
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium

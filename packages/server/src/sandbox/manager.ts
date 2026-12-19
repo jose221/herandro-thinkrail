@@ -47,7 +47,7 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 	return target.worktreePath;
 }
 
-const DEFAULT_IMAGE = "thinkrail/sandbox-base:4";
+const DEFAULT_IMAGE = "thinkrail/sandbox-base:5";
 const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:2";
 const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
 const DEFAULT_TCP_IMAGE = "thinkrail-sandbox-tcp:1";
@@ -192,6 +192,10 @@ export class SandboxManager {
 	private readonly gitBroker: SandboxGitBroker | undefined;
 	private readonly pending = new Map<string, Promise<SandboxEnvironment | null>>();
 	private readonly targets = new Map<string, SandboxTarget>();
+	private readonly browserLeases = new Map<
+		string,
+		{ count: number; environmentId: string; browserName: string; bridgeName: string }
+	>();
 	private readonly startDaemon: () => Promise<DockerActionOutcome>;
 
 	constructor(options: SandboxManagerOptions) {
@@ -300,6 +304,7 @@ export class SandboxManager {
 		workspaceId: string,
 	): Promise<{
 		wsUrl: string;
+		containerUrl: string;
 		rewriteUrl: (url: string) => string;
 		close: () => Promise<void>;
 	}> {
@@ -319,45 +324,60 @@ export class SandboxManager {
 				: environment.network.mode === "allowlist"
 					? "allowlist"
 					: "none";
-		await this.engine.createBrowser({
-			name: browserName,
+		const leaseKey = `${environmentId}:${workspaceId}`;
+		const lease = this.browserLeases.get(leaseKey) ?? {
+			count: 0,
 			environmentId,
-			networkName: names.network,
-			image: DEFAULT_BROWSER_IMAGE,
-			appName: names.container,
-			...(networkMode === "allowlist" ? { proxyName: names.proxy } : {}),
-			memoryMb: Math.min(environment.resources.memoryMb, 1536),
-			cpus: Math.min(environment.resources.cpus, 2),
-			pids: Math.min(environment.resources.pids, 512),
-		});
-		let port: number;
-		try {
-			port = await this.engine.createTcpBridge({
-				name: bridgeName,
-				environmentId,
-				networkName: names.network,
-				targetName: browserName,
-				targetPort: 9223,
-				image: DEFAULT_TCP_IMAGE,
-			});
-		} catch (error) {
-			await this.engine.removeBrowser(browserName).catch(() => {});
-			throw error;
-		}
-		const close = async () => {
-			await this.engine.removeTcpBridge(bridgeName).catch(() => {});
-			await this.engine.removeBrowser(browserName).catch(() => {});
+			browserName,
+			bridgeName,
+		};
+		lease.count += 1;
+		this.browserLeases.set(leaseKey, lease);
+		const releaseLease = async () => {
+			const current = this.browserLeases.get(leaseKey);
+			if (!current) return;
+			current.count -= 1;
+			if (current.count > 0) return;
+			this.browserLeases.delete(leaseKey);
+			await this.engine.removeTcpBridge(current.bridgeName).catch(() => {});
+			await this.engine.removeBrowser(current.browserName).catch(() => {});
 		};
 		try {
+			await this.engine.createBrowser({
+				name: browserName,
+				environmentId,
+				networkName: names.network,
+				image: DEFAULT_BROWSER_IMAGE,
+				appName: names.container,
+				...(networkMode === "allowlist" ? { proxyName: names.proxy } : {}),
+				memoryMb: Math.min(environment.resources.memoryMb, 1536),
+				cpus: Math.min(environment.resources.cpus, 2),
+				pids: Math.min(environment.resources.pids, 512),
+			});
+			let port: number;
+			try {
+				port = await this.engine.createTcpBridge({
+					name: bridgeName,
+					environmentId,
+					networkName: names.network,
+					targetName: browserName,
+					targetPort: 9223,
+					image: DEFAULT_TCP_IMAGE,
+				});
+			} catch (error) {
+				await this.engine.removeBrowser(browserName).catch(() => {});
+				throw error;
+			}
 			const wsUrl = await this.waitForBrowser(port);
 			return {
 				wsUrl,
+				containerUrl: `http://${browserName}:9223`,
 				rewriteUrl: (url) => this.rewriteBrowserUrl(environmentId, url),
-				close,
+				close: releaseLease,
 			};
 		} catch (error) {
 			const logs = (await this.engine.logs?.(browserName, 100).catch(() => [])) ?? [];
-			await close();
+			await releaseLease();
 			throw new Error(
 				`${error instanceof Error ? error.message : String(error)}${logs.length > 0 ? ` (${logs.slice(-3).join(" | ")})` : ""}`,
 			);
@@ -456,8 +476,15 @@ export class SandboxManager {
 		return this.startEnvironment(environment, target);
 	}
 
+	private clearBrowserLeases(environmentId: string): void {
+		for (const [key, lease] of this.browserLeases) {
+			if (lease.environmentId === environmentId) this.browserLeases.delete(key);
+		}
+	}
+
 	async stop(environmentId: string): Promise<SandboxEnvironment> {
 		const environment = this.requireEnvironment(environmentId);
+		this.clearBrowserLeases(environmentId);
 		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine.stop(containerName(environment), resourceContext(environment));
@@ -657,6 +684,7 @@ export class SandboxManager {
 		const environment = this.requireEnvironment(environmentId);
 		await this.gitBroker?.stop(environmentId).catch(() => {});
 		this.targets.delete(environmentId);
+		this.clearBrowserLeases(environmentId);
 		await this.engine.removeBrowsers(environmentId).catch(() => {});
 		await this.engine.removeTcpBridges(environmentId).catch(() => {});
 		await this.engine
@@ -911,6 +939,11 @@ export class SandboxManager {
 		target?: SandboxTarget,
 	): Promise<SandboxEnvironment> {
 		await this.ensureEngineReady();
+		if (environment.image !== this.image) {
+			await this.engine.removeContainer?.(containerName(environment)).catch(() => {});
+			environment = { ...environment, image: this.image };
+			this.store.upsertEnvironment(environment);
+		}
 		if (this.gitBroker) {
 			const known = target ?? this.targets.get(environment.id);
 			if (known) {

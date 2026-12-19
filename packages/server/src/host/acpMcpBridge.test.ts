@@ -30,6 +30,9 @@ test("acpMcpBridge exposes ThinkRail IDE tools and excludes base CLI tools", asy
 	expect(initRes.status).toBe(200);
 	const initJson = (await initRes.json()) as { result?: { serverInfo?: { name?: string } } };
 	expect(initJson.result?.serverInfo?.name).toBe("thinkrail-ide-tools");
+	expect(initJson.result).toMatchObject({
+		instructions: expect.stringContaining("browser_navigate"),
+	});
 
 	const pingRes = await handleAcpMcpRequest(
 		new Request(url, {
@@ -56,6 +59,7 @@ test("acpMcpBridge exposes ThinkRail IDE tools and excludes base CLI tools", asy
 	const toolNames = (listJson.result?.tools ?? []).map((t) => t.name);
 	expect(toolNames).toContain("android_emulator_status");
 	expect(toolNames).toContain("browser_status");
+	expect(toolNames).toContain("browser_cdp_endpoint");
 	expect(toolNames).toContain("thinkrail_open_file");
 	expect(toolNames).not.toContain("bash");
 });

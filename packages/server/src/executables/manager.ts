@@ -75,6 +75,30 @@ export type FileExecutableSpawnResolver = (
 	workspaceId: string,
 ) => { sandbox: FileExecutableSpawn } | null;
 
+export interface FileExecutableBrowserEnvContext {
+	command: string;
+	file: string;
+	ruleName: string;
+}
+
+export interface FileExecutableBrowserEnv {
+	env: Record<string, string>;
+	release?: () => Promise<void>;
+}
+
+export type FileExecutableBrowserEnvResolver = (
+	workspaceId: string,
+	placement: "host" | "sandbox",
+	context: FileExecutableBrowserEnvContext,
+) => Promise<FileExecutableBrowserEnv | null>;
+
+let resolveBrowserEnv: FileExecutableBrowserEnvResolver = async () => null;
+export function setFileExecutableBrowserEnvResolver(
+	fn: FileExecutableBrowserEnvResolver | null,
+): void {
+	resolveBrowserEnv = fn ?? (async () => null);
+}
+
 let resolveSandboxSpawn: FileExecutableSpawnResolver = () => null;
 export function setFileExecutableSpawnResolver(fn: FileExecutableSpawnResolver | null): void {
 	resolveSandboxSpawn = fn ?? (() => null);
@@ -463,6 +487,7 @@ export async function runFileExecutable(
 	map.set(run.id, active);
 	pruneRuns(workspaceId);
 	publishRun(active);
+	let browserEnvRelease: (() => Promise<void>) | undefined;
 	try {
 		const spawner = placement === "sandbox" ? resolveSandboxSpawn(workspaceId)?.sandbox : undefined;
 		if (placement === "sandbox" && !spawner) {
@@ -471,14 +496,21 @@ export async function runFileExecutable(
 				"The sandbox spawner is unavailable for this workspace; choose host placement or start the sandbox.",
 			);
 		}
+		const browserEnv = await resolveBrowserEnv(workspaceId, placement, {
+			command,
+			file: rel,
+			ruleName: rule.name,
+		}).catch(() => null);
+		browserEnvRelease = browserEnv?.release;
+		const env = { ...(browserEnv?.env ?? {}), ...(rule.env ?? {}) };
 		const proc = spawner
 			? await spawner({
 					command,
 					cwd,
-					env: rule.env ?? {},
+					env,
 					worktreeRoot: root,
 				})
-			: hostSpawn({ command, cwd, env: rule.env ?? {} });
+			: hostSpawn({ command, cwd, env });
 		if (active.abort.signal.aborted) {
 			proc.kill();
 		}
@@ -486,6 +518,13 @@ export async function runFileExecutable(
 		active.run = { ...active.run, status: "running" };
 		publishRun(active);
 		appendOutput(active, "system", `$ (${placement}) ${command}\n`);
+		if (env.THINKRAIL_BROWSER_CDP_URL) {
+			appendOutput(
+				active,
+				"system",
+				`Integrated browser CDP (${placement}): ${env.THINKRAIL_BROWSER_CDP_URL}\n`,
+			);
+		}
 		void Promise.all([
 			pump(proc.stdout, active, "stdout"),
 			pump(proc.stderr, active, "stderr"),
@@ -501,16 +540,21 @@ export async function runFileExecutable(
 				appendOutput(active, "system", `Process exited with code ${code}\n`);
 				publishRun(active);
 			}),
-		]).catch((error: unknown) => {
-			active.run = {
-				...active.run,
-				status: "error",
-				finishedAt: Date.now(),
-				error: error instanceof Error ? error.message : String(error),
-			};
-			publishRun(active);
-		});
+		])
+			.catch((error: unknown) => {
+				active.run = {
+					...active.run,
+					status: "error",
+					finishedAt: Date.now(),
+					error: error instanceof Error ? error.message : String(error),
+				};
+				publishRun(active);
+			})
+			.finally(() => {
+				void browserEnvRelease?.().catch(() => {});
+			});
 	} catch (error) {
+		void browserEnvRelease?.().catch(() => {});
 		active.run = {
 			...active.run,
 			status: "error",

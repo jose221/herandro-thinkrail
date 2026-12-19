@@ -12,6 +12,7 @@ import { buildDockerEngineStatus, dockerSpawnEnv, resolveDockerBinary } from "./
 import { type SandboxIdentity, sandboxIdentity, sandboxUser } from "./identity";
 import { SANDBOX_IMAGE_DEFINITIONS } from "./images";
 import { legacySandboxResourceNames, type SandboxResourceNames } from "./names";
+import { SANDBOX_TOOLCHAIN_ENV, SANDBOX_USER_PATH } from "./run";
 
 export interface SandboxContainerSpec {
 	name: string;
@@ -82,6 +83,8 @@ export interface SandboxEngine {
 	start(name: string, context?: SandboxResourceContext): Promise<void>;
 	stop(name: string, context?: SandboxResourceContext): Promise<void>;
 	remove(name: string, context?: SandboxResourceContext): Promise<void>;
+	/** Stop and drop only the container (keeping its network and persistent home volume). */
+	removeContainer?(name: string): Promise<void>;
 	/** Environment ids with leftover containers, networks or volumes that the store no longer knows. */
 	orphans(knownIds: readonly string[]): Promise<string[]>;
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
@@ -138,19 +141,6 @@ export interface SandboxEngine {
 		options: { env?: Record<string, string>; signal?: AbortSignal },
 	): Promise<SandboxProcess>;
 }
-
-const SANDBOX_USER_PATH =
-	"/home/sandbox/bin:/home/sandbox/.local/bin:/home/sandbox/go/bin:/home/sandbox/.cargo/bin:/home/sandbox/.bun/bin:/home/sandbox/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-
-const SANDBOX_TOOLCHAIN_ENV = [
-	["GOPATH", "/home/sandbox/go"],
-	["GOBIN", "/home/sandbox/go/bin"],
-	["npm_config_prefix", "/home/sandbox/.npm-global"],
-	["CARGO_HOME", "/home/sandbox/.cargo"],
-	["RUSTUP_HOME", "/home/sandbox/.rustup"],
-	["PIP_USER", "1"],
-	["PYTHONUSERBASE", "/home/sandbox/.local"],
-] as const;
 
 interface CommandResult {
 	ok: boolean;
@@ -807,6 +797,10 @@ export class DockerSandboxEngine implements SandboxEngine {
 		if (!result.ok) throw new Error(result.stderr || `Could not stop ${name}.`);
 	}
 
+	async removeContainer(name: string): Promise<void> {
+		await command(["docker", "rm", "-f", name], 30_000);
+	}
+
 	async remove(name: string, context?: SandboxResourceContext): Promise<void> {
 		const environmentId = context?.environmentId ?? name.replace(/^tr-sandbox-/, "");
 		const names = context?.names ?? legacySandboxResourceNames(environmentId);
@@ -1028,6 +1022,18 @@ export class DockerSandboxEngine implements SandboxEngine {
 		targetPort: number;
 		image: string;
 	}): Promise<number> {
+		const existing = await command([
+			"docker",
+			"inspect",
+			"--format",
+			"{{.State.Running}}",
+			spec.name,
+		]);
+		if (existing.ok && existing.stdout.trim() === "true") {
+			const current = await command(["docker", "port", spec.name, "9000"]);
+			const reused = /:(\d+)\s*$/.exec(current.stdout.split("\n")[0] ?? "");
+			if (current.ok && reused?.[1]) return Number(reused[1]);
+		}
 		await command(["docker", "rm", "-f", spec.name], 30_000);
 		const created = await command(
 			[
@@ -1094,6 +1100,25 @@ export class DockerSandboxEngine implements SandboxEngine {
 		cpus: number;
 		pids: number;
 	}): Promise<void> {
+		const existing = await command([
+			"docker",
+			"inspect",
+			"--format",
+			"{{.State.Running}}",
+			spec.name,
+		]);
+		if (existing.ok) {
+			if (existing.stdout.trim() === "true") return;
+			await command(["docker", "start", spec.name], 30_000);
+			const started = await command([
+				"docker",
+				"inspect",
+				"--format",
+				"{{.State.Running}}",
+				spec.name,
+			]);
+			if (started.ok && started.stdout.trim() === "true") return;
+		}
 		await command(["docker", "rm", "-f", spec.name], 30_000);
 		const created = await command(
 			[
