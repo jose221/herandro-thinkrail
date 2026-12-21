@@ -3875,7 +3875,13 @@ export interface SshAuditEntry {
 	at: number;
 	hostId: string;
 	alias: string;
-	action: "exec" | "tunnel.start" | "tunnel.stop" | "test";
+	action:
+		| "exec"
+		| "tunnel.start"
+		| "tunnel.stop"
+		| "tunnel.forward.add"
+		| "tunnel.forward.remove"
+		| "test";
 	detail: string;
 	source: "user" | "agent";
 	outcome: "ok" | "denied" | "declined" | "error";

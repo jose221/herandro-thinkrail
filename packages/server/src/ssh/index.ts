@@ -14,6 +14,7 @@ export {
 	type SecretStoreKind,
 } from "./secrets";
 export {
+	appendSshAudit,
 	clearSshAudit,
 	deleteSshHost,
 	findSshHost,

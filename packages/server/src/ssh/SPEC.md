@@ -24,7 +24,7 @@ key files stay on the host.
   (`~/.thinkrail/ssh/audit.jsonl`).
 - **Public surface (barrel):** `buildSshInvocation`, `execOnHost`, `testHost`, `checkReadonlyCommand`,
   `isSafeAllowEntry`, `READONLY_PREFIXES`, `validateCommandShape`, `redactOutput`,
-  `defaultSecretStore`, `fileSecretStore`, `clearSshAudit`, `deleteSshHost`, `findSshHost`,
+  `defaultSecretStore`, `fileSecretStore`, `appendSshAudit`, `clearSshAudit`, `deleteSshHost`, `findSshHost`,
   `listSshAudit`, `listSshHosts`, `requireSshHost`, `saveSshHost`, `secretStore`,
   `setSecretStoreForTests`, `listTunnelStatus`, `startTunnel`, `stopAllTunnels`, `stopTunnel`,
   `tunnelArgs`.

@@ -84,6 +84,8 @@ test("ssh tools expose credential-free host exec and tunnel controls", () => {
 		"ssh_tunnel_status",
 		"ssh_tunnel_start",
 		"ssh_tunnel_stop",
+		"ssh_tunnel_add",
+		"ssh_tunnel_remove",
 	]);
 });
 

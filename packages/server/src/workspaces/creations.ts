@@ -42,6 +42,7 @@ import {
 	findCreation,
 	updateCreation,
 } from "./creationRecords";
+import { copyLocalEnvFiles } from "./envFiles";
 import {
 	assertManagedPathFree,
 	managedPathOwned,
@@ -426,6 +427,16 @@ async function execute(id: string, signal: AbortSignal): Promise<HandedOff> {
 		await checkOut(id, project.path, signal);
 		const done = findCreation(id);
 		if (!done) throw new CreationAborted();
+		const copiedEnv = copyLocalEnvFiles(project.path, done.worktreePath, {
+			onWarning: (relPath, envErr) => {
+				log.warn(`failed to copy local env file ${relPath} into worktree`, envErr);
+			},
+		});
+		if (copiedEnv.length > 0) {
+			log.info(
+				`copied ${copiedEnv.length} local env file(s) into worktree: ${copiedEnv.join(", ")}`,
+			);
+		}
 		return await handOff(registerManagedWorkspace(done), done);
 	} catch (err) {
 		if (err instanceof CreationAborted || signal.aborted) throw err;

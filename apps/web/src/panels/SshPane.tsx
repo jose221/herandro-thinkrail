@@ -68,10 +68,20 @@ interface HostFormDraft {
 }
 
 const INPUT_CLASS =
-	"h-control-m w-full min-w-0 rounded-sm border border-border-default bg-control-bg px-8 text-text-default tr-text-ui placeholder:text-text-subtle focus-visible:focus-ring disabled:cursor-not-allowed disabled:text-text-subtle";
+	"h-control-m w-full min-w-0 rounded-md border border-transparent bg-control-bg px-8 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:border-control-border-active focus-visible:bg-container-elevated-bg focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 const TEXTAREA_CLASS =
-	"w-full min-w-0 rounded-sm border border-border-default bg-control-bg p-8 text-text-default tr-code-text placeholder:text-text-subtle focus-visible:focus-ring";
+	"w-full min-w-0 rounded-md border border-transparent bg-control-bg p-8 text-text-default tr-code-text placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:border-control-border-active focus-visible:bg-container-elevated-bg focus-visible:focus-ring";
+
+const SEGMENT_TRACK_CLASS = "grid grid-cols-3 gap-2 rounded-md bg-control-bg p-2";
+
+const SEGMENT_ITEM_CLASS = (active: boolean) =>
+	cn(
+		"inline-flex h-24 items-center justify-center rounded-sm px-8 tr-text-metadata transition-colors focus-visible:focus-ring-inset",
+		active
+			? "bg-container-elevated-bg text-text-default"
+			: "text-text-muted hover:text-text-default",
+	);
 
 const POLICY_KEYS: Record<SshPolicy, MessageKey> = {
 	readonly: "ssh.policy.readonly",
@@ -400,9 +410,9 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 	return (
 		<div
 			data-testid="ssh-pane"
-			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-container-content-bg"
+			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-container-workspace-bg"
 		>
-			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-default border-b bg-container-header-bg px-12">
+			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-header-bg px-12">
 				<RiServerLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
 				<h2 className="min-w-0 flex-1 truncate tr-title-compact text-text-default">
 					{t("ssh.title")}
@@ -424,7 +434,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 			</header>
 
 			{supported ? (
-				<div className="flex shrink-0 items-center gap-4 border-border-muted border-b bg-container-header-bg px-12 py-4">
+				<div className="flex shrink-0 items-center gap-4 bg-container-workspace-bg px-12 pt-8 pb-4">
 					<Button
 						type="button"
 						variant="ghost"
@@ -484,7 +494,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 						{draft ? (
 							<form
 								onSubmit={(event) => void saveForm(event)}
-								className="flex min-w-0 flex-col gap-12 rounded-md border border-border-default bg-sunken p-12"
+								className="flex min-w-0 flex-col gap-12 rounded-lg bg-container-content-bg p-16"
 							>
 								<div className="flex items-center justify-between gap-8">
 									<h3 className="tr-title-compact text-text-default">
@@ -492,12 +502,12 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 											? t("ssh.form.editTitle", { alias: draft.alias || "host" })
 											: t("ssh.form.addTitle")}
 									</h3>
-									<RiShieldKeyholeLine className="size-16 text-text-muted" aria-hidden="true" />
+									<RiShieldKeyholeLine className="size-16 text-text-subtle" aria-hidden="true" />
 								</div>
 
 								<div className="grid min-w-0 grid-cols-1 gap-8 @md:grid-cols-2">
 									<label className="flex min-w-0 flex-col gap-4">
-										<span className="text-text-muted tr-text-metadata">{t("ssh.form.alias")}</span>
+										<span className="text-text-subtle tr-text-metadata">{t("ssh.form.alias")}</span>
 										<input
 											required
 											value={draft.alias}
@@ -507,7 +517,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 										/>
 									</label>
 									<label className="flex min-w-0 flex-col gap-4">
-										<span className="text-text-muted tr-text-metadata">{t("ssh.form.host")}</span>
+										<span className="text-text-subtle tr-text-metadata">{t("ssh.form.host")}</span>
 										<input
 											required
 											value={draft.host}
@@ -517,7 +527,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 										/>
 									</label>
 									<label className="flex min-w-0 flex-col gap-4">
-										<span className="text-text-muted tr-text-metadata">
+										<span className="text-text-subtle tr-text-metadata">
 											{t("ssh.form.username")}
 										</span>
 										<input
@@ -529,7 +539,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 										/>
 									</label>
 									<label className="flex min-w-0 flex-col gap-4">
-										<span className="text-text-muted tr-text-metadata">{t("ssh.form.port")}</span>
+										<span className="text-text-subtle tr-text-metadata">{t("ssh.form.port")}</span>
 										<input
 											required
 											type="number"
@@ -543,26 +553,25 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 								</div>
 
 								<div className="flex min-w-0 flex-col gap-6">
-									<span className="text-text-muted tr-text-metadata">{t("ssh.form.auth")}</span>
-									<div className="grid grid-cols-3 gap-6">
+									<span className="text-text-subtle tr-text-metadata">{t("ssh.form.auth")}</span>
+									<div className={SEGMENT_TRACK_CLASS}>
 										{(["password", "key", "agent"] as const).map((method) => (
-											<Button
+											<button
 												key={method}
 												type="button"
-												variant="outline"
-												size="s"
-												selected={draft.auth === method}
+												aria-pressed={draft.auth === method}
 												onClick={() => setDraft({ ...draft, auth: method })}
+												className={SEGMENT_ITEM_CLASS(draft.auth === method)}
 											>
 												{t(AUTH_KEYS[method])}
-											</Button>
+											</button>
 										))}
 									</div>
 								</div>
 
 								{draft.auth === "key" ? (
 									<label className="flex min-w-0 flex-col gap-4">
-										<span className="text-text-muted tr-text-metadata">
+										<span className="text-text-subtle tr-text-metadata">
 											{t("ssh.form.identityFile")}
 										</span>
 										<input
@@ -578,7 +587,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 								{draft.auth !== "agent" ? (
 									<div className="flex min-w-0 flex-col gap-4">
 										<div className="flex flex-wrap items-center justify-between gap-6">
-											<span className="text-text-muted tr-text-metadata">
+											<span className="text-text-subtle tr-text-metadata">
 												{draft.auth === "password"
 													? t("ssh.form.secretPassword")
 													: t("ssh.form.secretPassphrase")}
@@ -617,20 +626,19 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 									</div>
 								) : null}
 
-								<div className="flex min-w-0 flex-col gap-6 border-border-muted border-t pt-8">
-									<span className="text-text-muted tr-text-metadata">{t("ssh.form.policy")}</span>
-									<div className="grid grid-cols-3 gap-6">
+								<div className="flex min-w-0 flex-col gap-6 pt-4">
+									<span className="text-text-subtle tr-text-metadata">{t("ssh.form.policy")}</span>
+									<div className={SEGMENT_TRACK_CLASS}>
 										{(["readonly", "ask", "auto"] as const).map((policy) => (
-											<Button
+											<button
 												key={policy}
 												type="button"
-												variant="outline"
-												size="s"
-												selected={draft.policy === policy}
+												aria-pressed={draft.policy === policy}
 												onClick={() => setDraft({ ...draft, policy })}
+												className={SEGMENT_ITEM_CLASS(draft.policy === policy)}
 											>
 												{t(POLICY_KEYS[policy])}
-											</Button>
+											</button>
 										))}
 									</div>
 									<p className="text-text-subtle tr-text-metadata">
@@ -638,7 +646,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 									</p>
 									{draft.policy === "readonly" ? (
 										<label className="flex min-w-0 flex-col gap-4">
-											<span className="text-text-muted tr-text-metadata">
+											<span className="text-text-subtle tr-text-metadata">
 												{t("ssh.form.allowedCommands")}
 											</span>
 											<textarea
@@ -664,12 +672,14 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 									</label>
 								</div>
 
-								<div className="flex min-w-0 flex-col gap-8 border-border-muted border-t pt-8">
+								<div className="flex min-w-0 flex-col gap-8 pt-4">
 									<div className="flex flex-wrap items-center justify-between gap-6">
-										<span className="tr-text-eyebrow text-text-muted">{t("ssh.form.bridges")}</span>
+										<span className="tr-text-eyebrow text-text-subtle">
+											{t("ssh.form.bridges")}
+										</span>
 										<Button
 											type="button"
-											variant="outline"
+											variant="ghost"
 											size="s"
 											iconLeft={RiAddLine}
 											onClick={() =>
@@ -695,7 +705,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 									{draft.forwards.map((forward, index) => (
 										<div
 											key={forward.id}
-											className="grid min-w-0 grid-cols-2 items-end gap-6 rounded-sm border border-border-muted bg-container-content-bg p-8 @lg:grid-cols-[1fr_1.4fr_1fr_1.2fr_auto]"
+											className="grid min-w-0 grid-cols-2 items-end gap-6 rounded-md bg-container-workspace-bg p-8 @lg:grid-cols-[1fr_1.4fr_1fr_1.2fr_auto]"
 										>
 											<label className="flex min-w-0 flex-col gap-2">
 												<span className="text-text-subtle tr-text-metadata">
@@ -772,7 +782,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 
 									<div className="grid min-w-0 grid-cols-1 gap-8 @md:grid-cols-2">
 										<label className="flex min-w-0 flex-col gap-4">
-											<span className="text-text-muted tr-text-metadata">
+											<span className="text-text-subtle tr-text-metadata">
 												{t("ssh.form.socksPort")}
 											</span>
 											<input
@@ -786,7 +796,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 											/>
 										</label>
 										<label className="flex min-w-0 flex-col gap-4">
-											<span className="text-text-muted tr-text-metadata">
+											<span className="text-text-subtle tr-text-metadata">
 												{t("ssh.form.checkInterval")}
 											</span>
 											<input
@@ -814,8 +824,8 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 									</label>
 								</div>
 
-								<div className="flex flex-wrap items-center justify-end gap-8 border-border-muted border-t pt-8">
-									<Button type="button" variant="outline" size="m" onClick={() => setDraft(null)}>
+								<div className="flex flex-wrap items-center justify-end gap-8 pt-4">
+									<Button type="button" variant="ghost" size="m" onClick={() => setDraft(null)}>
 										{t("ssh.form.cancel")}
 									</Button>
 									<Button type="submit" variant="primary" size="m" disabled={saving}>
@@ -826,8 +836,8 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 						) : null}
 
 						{hosts.length === 0 && !draft ? (
-							<div className="flex flex-col items-center gap-8 rounded-md border border-border-muted bg-sunken p-24 text-center">
-								<div className="flex size-40 items-center justify-center rounded-full border border-border-default bg-container-content-bg text-text-muted">
+							<div className="flex flex-col items-center gap-8 rounded-lg bg-container-content-bg p-24 text-center">
+								<div className="flex size-40 items-center justify-center rounded-full bg-control-bg text-text-muted">
 									<RiShieldKeyholeLine className="size-20" aria-hidden="true" />
 								</div>
 								<div className="flex max-w-md flex-col gap-4">
@@ -846,7 +856,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 							</div>
 						) : null}
 
-						<div className="grid min-w-0 grid-cols-1 gap-12 @3xl:grid-cols-2">
+						<div className="grid min-w-0 grid-cols-1 gap-8 @3xl:grid-cols-2">
 							{hosts.map((host) => {
 								const tunnel = tunnelByHost.get(host.id);
 								const hasTunnels = host.forwards.length > 0 || Boolean(host.socksPort);
@@ -858,7 +868,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 								return (
 									<article
 										key={host.id}
-										className="flex min-w-0 flex-col gap-8 rounded-md border border-border-default bg-sunken p-12"
+										className="flex min-w-0 flex-col gap-8 rounded-lg bg-container-content-bg p-12"
 									>
 										<div className="flex min-w-0 items-start justify-between gap-8">
 											<div className="min-w-0 flex-1">
@@ -925,7 +935,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 												) : null}
 												<Button
 													type="button"
-													variant="outline"
+													variant="ghost"
 													size="s"
 													disabled={testingId === host.id}
 													onClick={() => void runTest(host.id)}
@@ -961,10 +971,10 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 										) : null}
 
 										{hasTunnels ? (
-											<div className="flex min-w-0 flex-col gap-8 border-border-muted border-t pt-8">
+											<div className="flex min-w-0 flex-col gap-8 pt-4">
 												<div className="flex flex-wrap items-center justify-between gap-6">
 													<div className="flex items-center gap-6">
-														<span className="tr-text-eyebrow text-text-muted">
+														<span className="tr-text-eyebrow text-text-subtle">
 															{t("ssh.card.tunnels")}
 														</span>
 														<span
@@ -980,7 +990,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 													</div>
 													<Button
 														type="button"
-														variant={tunnelActive ? "outline" : "primary"}
+														variant={tunnelActive ? "ghost" : "soft-primary"}
 														size="s"
 														iconLeft={tunnelActive ? RiStopFill : RiPlayFill}
 														disabled={tunnelBusyId === host.id}
@@ -994,7 +1004,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 													{host.forwards.map((forward) => (
 														<span
 															key={forward.id}
-															className="inline-flex items-center gap-4 rounded-sm border border-border-muted bg-container-content-bg px-6 py-2 tr-code-text text-text-default"
+															className="inline-flex items-center gap-4 rounded-sm bg-control-bg px-6 py-2 tr-code-text text-text-default"
 														>
 															127.0.0.1:{forward.localPort} → {forward.remoteHost}:
 															{forward.remotePort}
@@ -1004,7 +1014,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 														</span>
 													))}
 													{host.socksPort ? (
-														<span className="inline-flex items-center gap-4 rounded-sm border border-border-muted bg-container-content-bg px-6 py-2 tr-code-text text-text-default">
+														<span className="inline-flex items-center gap-4 rounded-sm bg-control-bg px-6 py-2 tr-code-text text-text-default">
 															{t("ssh.card.socksForward", { port: host.socksPort })}
 														</span>
 													) : null}
@@ -1075,7 +1085,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 								) : null}
 
 								{consoleResult ? (
-									<div className="flex min-w-0 flex-col gap-8 rounded-md border border-border-default bg-sunken p-12">
+									<div className="flex min-w-0 flex-col gap-8 rounded-lg bg-container-content-bg p-12">
 										<div className="flex flex-wrap items-center gap-6 tr-text-metadata">
 											<span
 												className={cn(
@@ -1129,7 +1139,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 						<div className="flex items-center justify-between gap-8">
 							<span className="tr-text-eyebrow text-text-muted">{t("ssh.tab.audit")}</span>
 							{audit.length > 0 ? (
-								<Button type="button" variant="outline" size="s" onClick={() => void clearAudit()}>
+								<Button type="button" variant="ghost" size="s" onClick={() => void clearAudit()}>
 									{t("ssh.audit.clear")}
 								</Button>
 							) : null}
@@ -1141,7 +1151,7 @@ export function SshPane({ workspaceId: _workspaceId }: { workspaceId: string }) 
 								{audit.map((entry) => (
 									<li
 										key={entry.id}
-										className="flex min-w-0 flex-col gap-4 rounded-sm border border-border-muted bg-sunken p-8"
+										className="flex min-w-0 flex-col gap-4 rounded-md bg-container-content-bg p-8"
 									>
 										<div className="flex flex-wrap items-center gap-6 tr-text-metadata">
 											<span className="tr-title-compact text-text-default">{entry.alias}</span>
