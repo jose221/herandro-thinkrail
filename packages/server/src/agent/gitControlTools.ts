@@ -14,6 +14,7 @@ import {
 	gitControlStatus,
 	gitControlSwitchBranch,
 	gitControlUnstage,
+	readWorkspaceChangelists,
 } from "../git";
 import { publishToolReveal } from "./toolReveal";
 import { workspaceIdAt } from "./workspaceTools";
@@ -46,11 +47,19 @@ export function gitControlToolsExtension(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "git_control_status",
 		label: "Git Status",
-		description: "Read the active workspace branch and changed files with line counts.",
+		description:
+			"Read the active workspace branch, changed files, changelists, and unassignedPaths. When asked to stage/commit 'all changes', only include unassignedPaths (exclude files inside changelists). When asked to stage/commit a named changelist, use that changelist's paths.",
 		parameters: Type.Object({}),
 		async execute(_id, _params, _signal, _onUpdate, ctx) {
-			publishToolReveal({ tool: "git", workspaceId: workspaceIdAt(ctx.cwd) });
-			return json(await gitControlStatus(workspaceIdAt(ctx.cwd)));
+			const wsId = workspaceIdAt(ctx.cwd);
+			publishToolReveal({ tool: "git", workspaceId: wsId });
+			const status = await gitControlStatus(wsId);
+			const changelists = readWorkspaceChangelists(wsId);
+			const assigned = new Set(changelists.flatMap((list) => list.paths));
+			const unassignedPaths = status.files
+				.filter((file) => !assigned.has(file.path))
+				.map((file) => file.path);
+			return json({ ...status, changelists, unassignedPaths });
 		},
 	});
 	pi.registerTool({
