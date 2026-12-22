@@ -2,6 +2,7 @@ import type { Theme } from "@pierre/highlights";
 import type {
 	EditorCompletionItem,
 	EditorDiagnostic,
+	IdeDocumentLink,
 	IdeHover,
 	IdeLocations,
 	ResourceMeta,
@@ -73,6 +74,7 @@ export interface ResourceCodeHost {
 	): Promise<IdeLocations>;
 	implementations?(input: ResourceCodePosition): Promise<IdeLocations>;
 	hover?(input: ResourceCodePosition): Promise<IdeHover | null>;
+	links?(input: { workspaceId: string; path: string; text: string }): Promise<IdeDocumentLink[]>;
 }
 
 export interface ResourceScope {

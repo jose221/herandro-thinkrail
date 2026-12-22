@@ -68,6 +68,7 @@ export default function MonacoEditor({
 	onChange,
 	onSave,
 	onCursorChange,
+	onDiagnosticsChange,
 	debug,
 }: ResourceViewProps) {
 	const t = useT();
@@ -101,6 +102,8 @@ export default function MonacoEditor({
 	const syncingModelRef = useRef(false);
 	const freshMountRef = useRef(false);
 	const appliedRef = useRef({ scope, workspaceId: resource.workspaceId, path, text, options });
+	const diagTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const diagSeqRef = useRef(0);
 	const latestRef = useRef({
 		scope,
 		workspaceId: resource.workspaceId,
@@ -115,6 +118,7 @@ export default function MonacoEditor({
 		onChange,
 		onSave,
 		onCursorChange,
+		onDiagnosticsChange,
 		debug,
 	});
 	const [reviewZones, setReviewZones] = useState<MonacoReviewZoneState>({
@@ -137,8 +141,31 @@ export default function MonacoEditor({
 			onChange,
 			onSave,
 			onCursorChange,
+			onDiagnosticsChange,
 			debug,
 		};
+	});
+
+	const scheduleDiagnostics = useEffectEvent(() => {
+		const codeEditor = editorRef.current;
+		const diagnose = host.code.diagnostics;
+		const model = codeEditor?.getModel();
+		if (!diagnose || !model || model.isDisposed()) return;
+		if (diagTimerRef.current) clearTimeout(diagTimerRef.current);
+		const seq = ++diagSeqRef.current;
+		const targetWorkspaceId = latestRef.current.workspaceId;
+		const targetPath = latestRef.current.path;
+		const targetText = model.getValue();
+		diagTimerRef.current = setTimeout(() => {
+			void diagnose({ workspaceId: targetWorkspaceId, path: targetPath, text: targetText })
+				.then((diags) => {
+					if (seq === diagSeqRef.current && !model.isDisposed()) {
+						applyModelDiagnostics(model, diags);
+						latestRef.current.onDiagnosticsChange?.(diags);
+					}
+				})
+				.catch(() => {});
+		}, 350);
 	});
 
 	useLayoutEffect(() => {
@@ -170,38 +197,6 @@ export default function MonacoEditor({
 		const textBlur = codeEditor.onDidBlurEditorText(() => {
 			container.removeAttribute("data-text-entry");
 		});
-		let diagTimer: ReturnType<typeof setTimeout> | null = null;
-		let diagSeq = 0;
-		const scheduleDiagnostics = () => {
-			const diagnose = host.code.diagnostics;
-			const model = codeEditor.getModel();
-			if (!diagnose || !model) return;
-			if (diagTimer) clearTimeout(diagTimer);
-			const seq = ++diagSeq;
-			const targetWorkspaceId = latestRef.current.workspaceId;
-			const targetPath = latestRef.current.path;
-			const targetText = model.getValue();
-			diagTimer = setTimeout(() => {
-				void diagnose({ workspaceId: targetWorkspaceId, path: targetPath, text: targetText })
-					.then((diags) => {
-						if (seq === diagSeq && !model.isDisposed()) {
-							applyModelDiagnostics(model, diags);
-						}
-					})
-					.catch(() => {});
-			}, 350);
-		};
-		scheduleDiagnostics();
-		const unsubDiagnostics = host.code.subscribeDiagnostics?.(
-			mount.workspaceId,
-			mount.path,
-			(diags) => {
-				const currentModel = codeEditor.getModel();
-				if (currentModel && !currentModel.isDisposed()) {
-					applyModelDiagnostics(currentModel, diags);
-				}
-			},
-		);
 		const contentChange = codeEditor.onDidChangeModelContent(() => {
 			if (syncingModelRef.current) return;
 			const value = codeEditor.getValue();
@@ -232,8 +227,7 @@ export default function MonacoEditor({
 			readCode(codeEditor, command);
 		});
 		return () => {
-			unsubDiagnostics?.();
-			if (diagTimer) clearTimeout(diagTimer);
+			if (diagTimerRef.current) clearTimeout(diagTimerRef.current);
 			const currentModel = codeEditor.getModel();
 			if (currentModel && !currentModel.isDisposed()) applyModelDiagnostics(currentModel, []);
 			debugGutter.dispose();
@@ -262,20 +256,43 @@ export default function MonacoEditor({
 		const applied = appliedRef.current;
 		if (
 			!codeEditor ||
-			(applied.scope === scope && applied.path === path && applied.text === text)
+			(applied.scope === scope &&
+				applied.workspaceId === resource.workspaceId &&
+				applied.path === path &&
+				applied.text === text)
 		) {
 			return;
 		}
 		syncingModelRef.current = true;
 		try {
-			syncFileModel(codeEditor, { scope, path, text }, applied.text);
-			appliedRef.current = { ...applied, scope, path, text };
+			syncFileModel(
+				codeEditor,
+				{ scope, workspaceId: resource.workspaceId, path, text },
+				applied.text,
+			);
+			appliedRef.current = { ...applied, scope, workspaceId: resource.workspaceId, path, text };
 			syncingModelRef.current = false;
 		} catch (error) {
 			syncingModelRef.current = false;
 			throw error;
 		}
-	}, [scope, path, text]);
+	}, [scope, resource.workspaceId, path, text]);
+
+	useEffect(() => {
+		const codeEditor = editorRef.current;
+		if (!codeEditor) return;
+		scheduleDiagnostics();
+		const unsub = host.code.subscribeDiagnostics?.(resource.workspaceId, path, (diags) => {
+			const currentModel = codeEditor.getModel();
+			if (currentModel && !currentModel.isDisposed()) {
+				applyModelDiagnostics(currentModel, diags);
+				latestRef.current.onDiagnosticsChange?.(diags);
+			}
+		});
+		return () => {
+			unsub?.();
+		};
+	}, [host.code, resource.workspaceId, path]);
 
 	useLayoutEffect(() => {
 		const codeEditor = editorRef.current;

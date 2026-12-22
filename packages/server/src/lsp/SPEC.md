@@ -27,8 +27,8 @@ still navigates instead of failing silently.
   positions ↔ one-based wire positions, `Location`/`LocationLink` → `IdeLocation`, hover markups →
   markdown), and the index fallback for every navigation call.
 - **Public surface (barrel):** `completeEditorCode`, `diagnoseEditorCode`, `findEditorDefinition`, `findEditorReferences`,
-  `findEditorImplementations`, `editorHover`, `stopAllLspServers`, `setDiagnosticsPublisher`,
-  `getRunningLspKeys`, `listLspCatalog`, `installLspServer`, `uninstallLspServer`, `NavigationInput`, `LspSandboxContext`.
+  `findEditorImplementations`, `editorHover`, `resolveDocumentLinks`, `stopAllLspServers`, `setDiagnosticsPublisher`,
+  `getRunningLspKeys`, `listLspCatalog`, `installLspServer`, `uninstallLspServer`, `resolveLspBinary`, `NavigationInput`, `LspSandboxContext`.
 - **Allowed deps:** `contracts`, `search` (the shared symbol index used as fallback), `git` (its file
   list), Node/Bun APIs.
 - **Forbidden:** AI/LLM calls, Pi session state, importing host or web modules, background indexing or

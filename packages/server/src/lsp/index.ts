@@ -1,4 +1,5 @@
-export { installLspServer, listLspCatalog, uninstallLspServer } from "./catalog";
+export { installLspServer, listLspCatalog, resolveLspBinary, uninstallLspServer } from "./catalog";
+export { resolveDocumentLinks } from "./links";
 export {
 	completeEditorCode,
 	diagnoseEditorCode,

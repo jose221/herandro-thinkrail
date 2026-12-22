@@ -675,7 +675,9 @@ async function ensureNavigationModel(
 
 function registerCodeNavigationHost(host: ResourceHost): void {
 	const code = host.code;
-	if (!code.definition && !code.references && !code.implementations && !code.hover) return;
+	if (!code.definition && !code.references && !code.implementations && !code.hover && !code.links) {
+		return;
+	}
 	const deps = {
 		targetOf: (model: editor.ITextModel) => targetOfUri(model.uri),
 		targetOfUri,

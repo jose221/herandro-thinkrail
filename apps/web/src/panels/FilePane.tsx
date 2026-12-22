@@ -1,13 +1,16 @@
 import {
 	RiArrowGoBackLine,
+	RiCloseCircleLine,
 	RiCloseLine,
 	RiCodeSSlashLine,
 	RiErrorWarningLine,
 	RiGroupLine,
 	RiHistoryLine,
+	RiInformationLine,
 	RiSave3Line,
 } from "@remixicon/react";
 import {
+	type EditorDiagnostic,
 	type GitBlameLine,
 	type GitFileCommit,
 	IDE_USAGES_EVENT,
@@ -80,6 +83,8 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const [blameLines, setBlameLines] = useState<GitBlameLine[]>([]);
 	const [historyOpen, setHistoryOpen] = useState(false);
 	const [historyCommits, setHistoryCommits] = useState<GitFileCommit[]>([]);
+	const [diagnostics, setDiagnostics] = useState<readonly EditorDiagnostic[]>([]);
+	const [problemsOpen, setProblemsOpen] = useState(false);
 	const setTabRenderer = useAppStore((state) => state.setTabRenderer);
 	const codingSupported = useAppStore((state) => supportsEditorCoding(state.protocolVersion));
 	const debugSupported = useAppStore((state) => supportsDebug(state.protocolVersion));
@@ -234,6 +239,22 @@ export function FilePane({ tab }: { tab: FileTab }) {
 		tab.workspaceId,
 		tab.path,
 	]);
+
+	const errorCount = useMemo(
+		() => diagnostics.filter((d) => d.severity === "error").length,
+		[diagnostics],
+	);
+	const warningCount = useMemo(
+		() => diagnostics.filter((d) => d.severity === "warning").length,
+		[diagnostics],
+	);
+	const diagnosticSource = useMemo(() => {
+		const sources = [...new Set(diagnostics.map((d) => d.source).filter(Boolean))];
+		return sources[0] ?? null;
+	}, [diagnostics]);
+	const handleDiagnosticsChange = useCallback((next: readonly EditorDiagnostic[]) => {
+		setDiagnostics(next);
+	}, []);
 
 	const saveViewState = (state: unknown) => {
 		const current = useAppStore
@@ -416,7 +437,12 @@ export function FilePane({ tab }: { tab: FileTab }) {
 									onSave: handleSave,
 								}
 							: {})}
-						{...(sourceSurface ? { onCursorChange: setCursor } : {})}
+						{...(sourceSurface
+							? {
+									onCursorChange: setCursor,
+									onDiagnosticsChange: handleDiagnosticsChange,
+								}
+							: {})}
 						{...(tab.reveal
 							? {
 									reveal: tab.reveal,
@@ -510,15 +536,96 @@ export function FilePane({ tab }: { tab: FileTab }) {
 					</div>
 				</div>
 			) : null}
+			{problemsOpen ? (
+				<div
+					data-testid="file-pane-problems"
+					className="flex h-44 shrink-0 flex-col border-border-default border-t bg-container-sidebar-bg"
+				>
+					<div className="flex items-center justify-between border-border-muted border-b px-12 py-4 tr-text-metadata text-text-muted">
+						<span>{t("panels.filePane.problemsTitle", { count: diagnostics.length })}</span>
+						<IconButton
+							size="s"
+							variant="ghost"
+							icon={RiCloseLine}
+							label={t("panels.filePane.problemsTitle", { count: diagnostics.length })}
+							onClick={() => setProblemsOpen(false)}
+						/>
+					</div>
+					<div className="flex-1 overflow-y-auto tr-text-metadata">
+						{diagnostics.length === 0 ? (
+							<div className="px-12 py-8 text-text-muted">{t("panels.filePane.problemsEmpty")}</div>
+						) : (
+							diagnostics.map((d, idx) => (
+								<button
+									key={`${d.startLine}:${d.startColumn}:${d.code ?? ""}:${idx}`}
+									type="button"
+									onClick={() =>
+										void openFileAtLine(
+											tab.workspaceId,
+											tab.path,
+											{ line: d.startLine, column: d.startColumn },
+											"keep",
+										)
+									}
+									className="flex w-full items-center gap-8 px-12 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring"
+								>
+									{d.severity === "error" ? (
+										<RiCloseCircleLine className="size-14 shrink-0 text-feedback-error" />
+									) : d.severity === "warning" ? (
+										<RiErrorWarningLine className="size-14 shrink-0 text-feedback-warning" />
+									) : (
+										<RiInformationLine className="size-14 shrink-0 text-feedback-info" />
+									)}
+									<span className="min-w-0 flex-1 truncate text-text-default">{d.message}</span>
+									{d.source ? <span className="shrink-0 text-text-subtle">{d.source}</span> : null}
+									<span className="shrink-0 tabular-nums text-text-muted">
+										{d.startLine}:{d.startColumn}
+									</span>
+								</button>
+							))
+						)}
+					</div>
+				</div>
+			) : null}
 			{canEdit ? (
 				<div
 					data-testid="file-pane-status"
 					className="flex h-24 shrink-0 items-center justify-between gap-12 border-border-default border-t bg-container-header-bg px-12 tr-text-metadata text-text-muted"
 				>
-					<span className="tabular-nums">
-						{t("panels.filePane.cursor", { line: cursor.line, column: cursor.column })}
-					</span>
 					<div className="flex items-center gap-12">
+						<span className="tabular-nums">
+							{t("panels.filePane.cursor", { line: cursor.line, column: cursor.column })}
+						</span>
+						<button
+							type="button"
+							data-testid="file-pane-problems-toggle"
+							onClick={() => setProblemsOpen((prev) => !prev)}
+							className="flex items-center gap-6 rounded-xs px-4 py-2 hover:bg-control-bg-hovered focus-visible:focus-ring"
+						>
+							<span
+								className={
+									errorCount > 0
+										? "inline-flex items-center gap-2 text-feedback-error tabular-nums"
+										: "inline-flex items-center gap-2 text-text-muted tabular-nums"
+								}
+							>
+								<RiCloseCircleLine className="size-12 shrink-0" />
+								{errorCount}
+							</span>
+							<span
+								className={
+									warningCount > 0
+										? "inline-flex items-center gap-2 text-feedback-warning tabular-nums"
+										: "inline-flex items-center gap-2 text-text-muted tabular-nums"
+								}
+							>
+								<RiErrorWarningLine className="size-12 shrink-0" />
+								{warningCount}
+							</span>
+						</button>
+					</div>
+					<div className="flex items-center gap-12">
+						{diagnosticSource ? <span className="text-text-subtle">{diagnosticSource}</span> : null}
 						{resource.language ? <span className="uppercase">{resource.language}</span> : null}
 						<span>
 							{tab.saving

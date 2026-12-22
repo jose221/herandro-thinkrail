@@ -1803,6 +1803,8 @@
 	"panels.filePane.historyTitle": "Historial de commits ({{count}})",
 	"panels.filePane.modified": "Modificado",
 	"panels.filePane.noResults": "Sin resultados",
+	"panels.filePane.problemsEmpty": "No se detectaron problemas en este archivo",
+	"panels.filePane.problemsTitle": "Problemas ({{count}})",
 	"panels.filePane.resourceView": "Vista de recursos",
 	"panels.filePane.revert": "Revertir",
 	"panels.filePane.save": "Guardar",

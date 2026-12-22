@@ -11,6 +11,7 @@ import type {
 	IdeNavigationSource,
 } from "@thinkrail/contracts";
 import { findWorkspaceDefinition, findWorkspaceUsages } from "../search";
+import { resolveLspBinary } from "./catalog";
 import { fallbackDiagnostics } from "./diagnosticsFallback";
 import { fallbackCompletions } from "./fallback";
 import { hoverToMarkdown, toHoverRange, toIdeLocations, wordAtPosition } from "./navigation";
@@ -62,6 +63,7 @@ const PYTHON_ROOT_MARKERS = [
 const RUST_ROOT_MARKERS = ["Cargo.toml"] as const;
 const GO_ROOT_MARKERS = ["go.mod"] as const;
 const PHP_ROOT_MARKERS = ["composer.json"] as const;
+const CSHARP_ROOT_MARKERS = [".slnx", ".sln", ".csproj"] as const;
 const CLANG_ROOT_MARKERS = ["compile_commands.json", "CMakeLists.txt"] as const;
 
 /** A running sandbox environment whose container runs the language server. */
@@ -162,7 +164,35 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 	".cs": {
 		serverKey: "csharp",
 		languageId: "csharp",
-		candidates: [["csharp-ls"], ["OmniSharp", "-lsp"]],
+		candidates: [["csharp-ls"], ["roslyn-language-server"], ["OmniSharp", "-lsp"]],
+		rootMarkers: CSHARP_ROOT_MARKERS,
+	},
+	".razor": {
+		serverKey: "csharp",
+		languageId: "razor",
+		candidates: [["csharp-ls"], ["roslyn-language-server"], ["OmniSharp", "-lsp"]],
+		rootMarkers: CSHARP_ROOT_MARKERS,
+	},
+	".cshtml": {
+		serverKey: "csharp",
+		languageId: "razor",
+		candidates: [["csharp-ls"], ["roslyn-language-server"], ["OmniSharp", "-lsp"]],
+		rootMarkers: CSHARP_ROOT_MARKERS,
+	},
+	".csproj": {
+		serverKey: "xml",
+		languageId: "xml",
+		candidates: [["lemminx"], ["vscode-html-language-server", "--stdio"]],
+	},
+	".props": {
+		serverKey: "xml",
+		languageId: "xml",
+		candidates: [["lemminx"], ["vscode-html-language-server", "--stdio"]],
+	},
+	".targets": {
+		serverKey: "xml",
+		languageId: "xml",
+		candidates: [["lemminx"], ["vscode-html-language-server", "--stdio"]],
 	},
 	".go": {
 		serverKey: "go",
@@ -308,17 +338,14 @@ function resolveCommand(
 	spec: LspSpec,
 	sandbox: LspSandboxContext | undefined,
 ): string[] | null {
-	const bunBin = join(homedir(), ".bun", "bin");
 	for (const candidate of spec.candidates) {
 		const bin = candidate[0];
 		if (!bin) continue;
 		const local = join(workspaceRoot, "node_modules", ".bin", bin);
 		if (existsSync(local)) return [local, ...candidate.slice(1)];
 		if (sandbox) return [...candidate];
-		const resolved = Bun.which(bin);
+		const resolved = resolveLspBinary(bin);
 		if (resolved) return [resolved, ...candidate.slice(1)];
-		const globalBun = join(bunBin, bin);
-		if (existsSync(globalBun)) return [globalBun, ...candidate.slice(1)];
 	}
 	return null;
 }
@@ -474,6 +501,7 @@ class LspProcess {
 	private readonly pending = new Map<number, PendingRpc>();
 	private readonly openDocs = new Map<string, number>();
 	private readonly diagnosticsByUri = new Map<string, EditorDiagnostic[]>();
+	private readonly diagnosticsReceivedUris = new Set<string>();
 	private readonly diagnosticWaiters = new Map<string, Set<() => void>>();
 	private readonly docContent = new Map<string, { languageId: string; text: string }>();
 	private nextId = 1;
@@ -626,6 +654,7 @@ class LspProcess {
 		}
 		const sanitized = sanitizeLspDiagnostics(items);
 		this.diagnosticsByUri.set(params.uri, sanitized);
+		this.diagnosticsReceivedUris.add(params.uri);
 		const waiters = this.diagnosticWaiters.get(params.uri);
 		if (waiters) {
 			this.diagnosticWaiters.delete(params.uri);
@@ -666,6 +695,10 @@ class LspProcess {
 
 	getCachedDiagnostics(uri: string): EditorDiagnostic[] | undefined {
 		return this.diagnosticsByUri.get(uri);
+	}
+
+	hasPublishedDiagnostics(uri: string): boolean {
+		return this.diagnosticsReceivedUris.has(uri);
 	}
 
 	async waitForDiagnostics(uri: string, timeoutMs: number): Promise<EditorDiagnostic[]> {
@@ -1062,12 +1095,12 @@ export async function diagnoseEditorCode(input: {
 			if (proc.isReady()) {
 				try {
 					proc.syncDocument(fileUri, spec.languageId, input.text);
-					const lspDiags = await proc.waitForDiagnostics(fileUri, 300);
-					if (lspDiags.length > 0) {
+					const lspDiags = await proc.waitForDiagnostics(fileUri, 1200);
+					if (proc.hasPublishedDiagnostics(fileUri)) {
 						return mergeWithTreeSitterSyntax(languageId, input.text, lspDiags);
 					}
 					const cached = proc.getCachedDiagnostics(fileUri);
-					if (cached && cached.length > 0) {
+					if (cached) {
 						return mergeWithTreeSitterSyntax(languageId, input.text, cached);
 					}
 				} catch {}
@@ -1082,7 +1115,14 @@ export async function diagnoseEditorCode(input: {
 
 	const tsDiags = await treeSitterDiagnostics(languageId, input.text);
 	if (tsDiags !== null) {
-		if (languageId === "html" && tsDiags.length === 0) {
+		if (
+			tsDiags.length === 0 &&
+			(languageId === "html" ||
+				languageId === "blade" ||
+				languageId === "vue" ||
+				languageId === "svelte" ||
+				languageId === "xml")
+		) {
 			return fallbackDiagnostics(languageId, input.text);
 		}
 		return tsDiags;

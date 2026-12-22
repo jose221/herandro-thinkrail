@@ -1,4 +1,5 @@
 import type {
+	EditorDiagnostic,
 	GitDiffScope,
 	LineSpan,
 	ReviewAnchor,
@@ -91,6 +92,7 @@ export interface ResourceViewProps {
 	onChange?(value: string): void;
 	onSave?(): void;
 	onCursorChange?(position: { line: number; column: number }): void;
+	onDiagnosticsChange?(diagnostics: readonly EditorDiagnostic[]): void;
 	debug?: ResourceDebugOverlay;
 }
 

@@ -11,7 +11,7 @@ interface CatalogEntry {
 	extensions: string[];
 	binary: string;
 	serverKey: string;
-	installerKind: "bun" | "brew" | "manual";
+	installerKind: "bun" | "brew" | "dotnet" | "manual";
 	packages: readonly string[];
 	installCommand: string;
 }
@@ -163,6 +163,19 @@ const CATALOG: readonly CatalogEntry[] = [
 		installCommand: "brew install rust-analyzer",
 	},
 	{
+		id: "csharp",
+		name: "C# / .NET (csharp-ls)",
+		description:
+			"Roslyn-powered diagnostics, imports, and completions for C#, .NET, ASP.NET, and Razor.",
+		languages: ["C#", ".NET", "ASP.NET", "Razor"],
+		extensions: [".cs", ".razor", ".cshtml", ".csproj"],
+		binary: "csharp-ls",
+		serverKey: "csharp",
+		installerKind: "dotnet",
+		packages: ["csharp-ls"],
+		installCommand: "dotnet tool install --global csharp-ls",
+	},
+	{
 		id: "clangd",
 		name: "C / C++ (clangd)",
 		description: "LLVM clangd language server for C, C++, and header files.",
@@ -200,13 +213,14 @@ const CATALOG: readonly CatalogEntry[] = [
 	},
 ];
 
-function resolveBinary(bin: string): string | undefined {
+export function resolveLspBinary(bin: string): string | undefined {
 	const direct = Bun.which(bin);
 	if (direct) return direct;
 	const extraDirs = [
 		join(homedir(), ".bun", "bin"),
 		join(homedir(), ".cargo", "bin"),
 		join(homedir(), ".local", "bin"),
+		join(homedir(), ".dotnet", "tools"),
 		"/opt/homebrew/bin",
 		"/usr/local/bin",
 	];
@@ -221,12 +235,19 @@ function toCatalogItem(
 	entry: CatalogEntry,
 	runningKeys: ReadonlySet<string>,
 ): LspServerCatalogItem {
-	const resolvedPath = resolveBinary(entry.binary);
+	const resolvedPath = resolveLspBinary(entry.binary);
 	const installed = resolvedPath !== undefined;
-	const hasBrew = process.platform === "darwin" && resolveBinary("brew") !== undefined;
-	const canInstall = entry.installerKind === "bun" || (entry.installerKind === "brew" && hasBrew);
+	const hasBrew = process.platform === "darwin" && resolveLspBinary("brew") !== undefined;
+	const hasDotnet = resolveLspBinary("dotnet") !== undefined;
+	const canInstall =
+		entry.installerKind === "bun" ||
+		(entry.installerKind === "brew" && hasBrew) ||
+		(entry.installerKind === "dotnet" && hasDotnet);
 	const canUninstall =
-		installed && (entry.installerKind === "bun" || (entry.installerKind === "brew" && hasBrew));
+		installed &&
+		(entry.installerKind === "bun" ||
+			(entry.installerKind === "brew" && hasBrew) ||
+			(entry.installerKind === "dotnet" && hasDotnet));
 	return {
 		id: entry.id,
 		name: entry.name,
@@ -254,7 +275,7 @@ async function runInstallerCommand(cmd: string[]): Promise<{ ok: boolean; output
 		stderr: "pipe",
 		env: {
 			...process.env,
-			PATH: `${join(homedir(), ".bun", "bin")}:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ""}`,
+			PATH: `${join(homedir(), ".bun", "bin")}:${join(homedir(), ".dotnet", "tools")}:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ""}`,
 		},
 	});
 	const [stdout, stderr, code] = await Promise.all([
@@ -283,8 +304,10 @@ export async function installLspServer(
 
 	const cmd =
 		entry.installerKind === "bun"
-			? [resolveBinary("bun") ?? "bun", "add", "-g", ...entry.packages]
-			: [resolveBinary("brew") ?? "brew", "install", ...entry.packages];
+			? [resolveLspBinary("bun") ?? "bun", "add", "-g", ...entry.packages]
+			: entry.installerKind === "dotnet"
+				? [resolveLspBinary("dotnet") ?? "dotnet", "tool", "install", "--global", ...entry.packages]
+				: [resolveLspBinary("brew") ?? "brew", "install", ...entry.packages];
 
 	const result = await runInstallerCommand(cmd);
 	return {
@@ -310,8 +333,16 @@ export async function uninstallLspServer(
 
 	const cmd =
 		entry.installerKind === "bun"
-			? [resolveBinary("bun") ?? "bun", "remove", "-g", ...entry.packages]
-			: [resolveBinary("brew") ?? "brew", "uninstall", ...entry.packages];
+			? [resolveLspBinary("bun") ?? "bun", "remove", "-g", ...entry.packages]
+			: entry.installerKind === "dotnet"
+				? [
+						resolveLspBinary("dotnet") ?? "dotnet",
+						"tool",
+						"uninstall",
+						"--global",
+						...entry.packages,
+					]
+				: [resolveLspBinary("brew") ?? "brew", "uninstall", ...entry.packages];
 
 	const result = await runInstallerCommand(cmd);
 	return {

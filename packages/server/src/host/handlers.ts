@@ -351,6 +351,7 @@ import {
 	getRunningLspKeys,
 	installLspServer,
 	listLspCatalog,
+	resolveDocumentLinks,
 	uninstallLspServer,
 } from "../lsp";
 import {
@@ -1574,6 +1575,11 @@ const handlers: WsHandlers = {
 		if (!workspaceRoot) return null;
 		const sandbox = lspSandboxFor(p.workspaceId);
 		return editorHover({ ...p, workspaceRoot, ...(sandbox ? { sandbox } : {}) });
+	},
+	"ide.links": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return [];
+		return resolveDocumentLinks(workspaceRoot, p.path, p.text);
 	},
 	"git.blame": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);

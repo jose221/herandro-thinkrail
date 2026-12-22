@@ -3600,7 +3600,7 @@ export interface LspServerCatalogItem {
 	installed: boolean;
 	resolvedPath?: string;
 	running: boolean;
-	installerKind: "bun" | "brew" | "manual";
+	installerKind: "bun" | "brew" | "dotnet" | "manual";
 	installCommand: string;
 	canInstall: boolean;
 	canUninstall: boolean;
@@ -4454,6 +4454,15 @@ export interface IdeHover {
 	range?: IdeHoverRange;
 	location?: IdeLocation;
 	source: IdeNavigationSource;
+}
+
+export interface IdeDocumentLink {
+	startLine: number;
+	startColumn: number;
+	endLine: number;
+	endColumn: number;
+	targetPath: string;
+	tooltip?: string;
 }
 
 export interface GitBlameLine {

@@ -2049,6 +2049,8 @@
 	"panels.filePane.historyTitle": "File commit history ({{count}})",
 	"panels.filePane.modified": "Modified",
 	"panels.filePane.noResults": "No results",
+	"panels.filePane.problemsEmpty": "No problems detected in this file",
+	"panels.filePane.problemsTitle": "Problems ({{count}})",
 	"panels.filePane.resourceView": "Resource view",
 	"panels.filePane.revert": "Revert",
 	"panels.filePane.save": "Save",

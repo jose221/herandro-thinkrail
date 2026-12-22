@@ -253,7 +253,7 @@ export function registerCodeNavigation(code: ResourceCodeHost, deps: CodeNavigat
 	const providerLanguages = new Set<string>(
 		monaco.languages.getLanguages().map((language) => language.id),
 	);
-	if (!code.definition && !code.references && !code.implementations && !code.hover) {
+	if (!code.definition && !code.references && !code.implementations && !code.hover && !code.links) {
 		return;
 	}
 	ensureNavigationCommands(deps);
@@ -407,6 +407,41 @@ export function registerCodeNavigation(code: ResourceCodeHost, deps: CodeNavigat
 								}
 							: {}),
 					};
+				},
+			});
+		}
+		if (code.links) {
+			const links = code.links;
+			monaco.languages.registerLinkProvider(id, {
+				async provideLinks(model) {
+					const target = readTarget(model);
+					if (!target) return { links: [] };
+					try {
+						const items = await links({
+							workspaceId: target.workspaceId,
+							path: target.path,
+							text: target.text,
+						});
+						return {
+							links: items.map((item) => {
+								const payload = encodeURIComponent(
+									JSON.stringify([{ workspaceId: target.workspaceId, path: item.targetPath }]),
+								);
+								return {
+									range: new monaco.Range(
+										item.startLine,
+										item.startColumn,
+										item.endLine,
+										item.endColumn,
+									),
+									url: monaco.Uri.parse(`command:${OPEN_LOCATION_COMMAND}?${payload}`),
+									...(item.tooltip ? { tooltip: item.tooltip } : {}),
+								};
+							}),
+						};
+					} catch {
+						return { links: [] };
+					}
 				},
 			});
 		}

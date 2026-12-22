@@ -99,6 +99,7 @@ import type {
 	HttpHistoryEntry,
 	HttpRequestInput,
 	HttpResponseResult,
+	IdeDocumentLink,
 	IdeHover,
 	IdeLocations,
 	IdeReferenceItem,
@@ -681,6 +682,7 @@ export const WS_METHODS = {
 	ideReferences: "ide.references",
 	ideImplementations: "ide.implementations",
 	ideHover: "ide.hover",
+	ideLinks: "ide.links",
 	gitBlame: "git.blame",
 	gitFileHistory: "git.fileHistory",
 	gitCommitChecks: "git.commitChecks",
@@ -1694,6 +1696,10 @@ export interface WsMethodMap {
 	"ide.hover": {
 		params: { workspaceId: string; path: string; text: string; line: number; column: number };
 		result: IdeHover | null;
+	};
+	"ide.links": {
+		params: { workspaceId: string; path: string; text: string };
+		result: IdeDocumentLink[];
 	};
 	"git.blame": {
 		params: { workspaceId: string; path: string };

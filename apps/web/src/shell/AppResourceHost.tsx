@@ -76,6 +76,7 @@ const HOST: ResourceHost = {
 		references: (input) => getTransport().request("ide.references", input),
 		implementations: (input) => getTransport().request("ide.implementations", input),
 		hover: (input) => getTransport().request("ide.hover", input),
+		links: (input) => getTransport().request("ide.links", input),
 	},
 	bytesUrl: resourceBytesUrl,
 	openFile: (workspaceId, path, options) => {

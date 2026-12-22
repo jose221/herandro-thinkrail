@@ -1,4 +1,5 @@
 import {
+	RiArrowDownLine,
 	RiArrowDownSLine,
 	RiArrowRightSLine,
 	RiBrainLine,
@@ -27,6 +28,7 @@ import type {
 } from "@thinkrail/contracts";
 import { ACP_CONFIG_OPTIONS_PROTOCOL_VERSION, ACP_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
+import { AttentionLine } from "@thinkrail/ui/attention-line";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import {
 	Dialog,
@@ -41,7 +43,15 @@ import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { CopyButton } from "../chat/CopyButton";
 import { BlockMarkdown, Markdown } from "../chat/Markdown";
 import { EffortBars, EffortSlider, effortTone, TONE_TEXT } from "../components/EffortControl";
@@ -160,13 +170,20 @@ function AcpThoughtRow({
 }) {
 	const t = useT();
 	const [expanded, setExpanded] = useState(live);
+	const userToggledRef = useRef(false);
+	useEffect(() => {
+		if (!userToggledRef.current) setExpanded(live);
+	}, [live]);
 	const chars = formatCharCount(text.length);
 	return (
 		<div data-testid={testId} className="text-text-muted tr-text-metadata">
 			<button
 				type="button"
 				aria-expanded={expanded}
-				onClick={() => setExpanded((prev) => !prev)}
+				onClick={() => {
+					userToggledRef.current = true;
+					setExpanded((prev) => !prev);
+				}}
 				className="flex min-h-activity-row w-full cursor-pointer select-none items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 			>
 				<RiArrowRightSLine
@@ -733,94 +750,100 @@ function AcpInteractionPrompt({
 		setValues((current) => ({ ...current, [name]: value }));
 	const cancel = () => onReply("cancel");
 	return (
-		<section
-			data-testid="acp-interaction-prompt"
-			className="flex min-w-0 flex-col gap-8 border-t border-border-default bg-control-bg px-12 py-8"
-		>
-			<div className="flex min-w-0 flex-col gap-2">
-				<h3 className="tr-title-compact text-text-default">{t("acp.chat.interaction.title")}</h3>
-				<p className="break-words whitespace-pre-wrap text-text-default tr-text-ui">
-					{interaction.title}
-				</p>
-				{interaction.kind === "confirm" && interaction.message ? (
-					<p className="break-words whitespace-pre-wrap text-text-muted tr-text-metadata">
-						{interaction.message}
+		<div className="mx-auto flex w-full max-w-[var(--chat-transcript-width,56rem)] min-w-0 flex-col gap-4 px-16 pb-8 motion-safe:animate-reveal">
+			<AttentionLine live={false} />
+			<section
+				data-testid="acp-interaction-prompt"
+				className="@container flex min-h-0 flex-col gap-8 rounded-sm border border-primary bg-container-elevated-bg p-8 tr-text-ui text-text-default ring-2 ring-primary-soft"
+			>
+				<div className="flex min-w-0 flex-col gap-2">
+					<h3 className="tr-title-compact text-text-default">{t("acp.chat.interaction.title")}</h3>
+					<p className="break-words whitespace-pre-wrap text-text-default tr-text-ui">
+						{interaction.title}
 					</p>
-				) : null}
-			</div>
-			{interaction.kind === "select" ? (
-				<div className="flex min-w-0 flex-wrap gap-4">
-					{interaction.options.map((option) => (
-						<Button
-							key={option}
-							type="button"
-							variant="outline"
-							size="m"
-							onClick={() => onReply("submit", { value: option })}
-						>
-							{option}
-						</Button>
-					))}
+					{interaction.kind === "confirm" && interaction.message ? (
+						<p className="break-words whitespace-pre-wrap text-text-muted tr-text-metadata">
+							{interaction.message}
+						</p>
+					) : null}
 				</div>
-			) : null}
-			{interaction.kind === "input" ? (
-				<input
-					value={text}
-					placeholder={interaction.placeholder ?? ""}
-					onChange={(event) => setText(event.currentTarget.value)}
-					onKeyDown={(event) => {
-						if (isImeComposing(event.nativeEvent)) return;
-						if (event.key === "Enter") {
-							event.preventDefault();
-							onReply("submit", { value: text });
-						}
-					}}
-					className={inputClass()}
-				/>
-			) : null}
-			{interaction.kind === "editor" ? (
-				<textarea
-					value={text}
-					rows={6}
-					onChange={(event) => setText(event.currentTarget.value)}
-					className={textareaClass("max-h-[40vh] min-h-[6lh] resize-y tr-code-text")}
-				/>
-			) : null}
-			{interaction.kind === "form" ? (
-				interaction.fields.length > 0 ? (
-					<div className="flex min-w-0 flex-col gap-8">
-						{interaction.fields.map((field) => (
-							<InteractionFieldControl
-								key={field.name}
-								field={field}
-								value={values[field.name]}
-								onChange={(value) => setValue(field.name, value)}
-							/>
+				{interaction.kind === "select" ? (
+					<div className="flex min-w-0 flex-wrap gap-4 @max-md:flex-col @max-md:items-stretch">
+						{interaction.options.map((option) => (
+							<Button
+								key={option}
+								type="button"
+								variant="outline"
+								size="m"
+								onClick={() => onReply("submit", { value: option })}
+								className="h-auto min-h-24 max-w-full justify-start whitespace-normal break-words py-2 text-left"
+							>
+								{option}
+							</Button>
 						))}
 					</div>
-				) : null
-			) : null}
-			<div className="flex min-w-0 flex-wrap gap-4">
-				<Button type="button" variant="outline" size="m" onClick={cancel}>
-					{t("common.cancel")}
-				</Button>
-				{interaction.kind === "select" ? null : (
-					<Button
-						type="button"
-						variant="primary"
-						size="m"
-						onClick={() => {
-							if (interaction.kind === "confirm") onReply("submit", { value: true });
-							else if (interaction.kind === "input" || interaction.kind === "editor") {
+				) : null}
+				{interaction.kind === "input" ? (
+					<input
+						value={text}
+						placeholder={interaction.placeholder ?? ""}
+						onChange={(event) => setText(event.currentTarget.value)}
+						onKeyDown={(event) => {
+							if (isImeComposing(event.nativeEvent)) return;
+							if (event.key === "Enter") {
+								event.preventDefault();
 								onReply("submit", { value: text });
-							} else onReply("submit", values);
+							}
 						}}
-					>
-						{interaction.kind === "confirm" ? t("chat.extUi.ok") : t("acp.chat.interaction.submit")}
+						className={inputClass()}
+					/>
+				) : null}
+				{interaction.kind === "editor" ? (
+					<textarea
+						value={text}
+						rows={6}
+						onChange={(event) => setText(event.currentTarget.value)}
+						className={textareaClass("max-h-[40vh] min-h-[6lh] resize-y tr-code-text")}
+					/>
+				) : null}
+				{interaction.kind === "form" ? (
+					interaction.fields.length > 0 ? (
+						<div className="flex min-w-0 flex-col gap-8">
+							{interaction.fields.map((field) => (
+								<InteractionFieldControl
+									key={field.name}
+									field={field}
+									value={values[field.name]}
+									onChange={(value) => setValue(field.name, value)}
+								/>
+							))}
+						</div>
+					) : null
+				) : null}
+				<div className="flex min-w-0 flex-wrap gap-4 @max-md:flex-col @max-md:items-stretch">
+					<Button type="button" variant="outline" size="m" onClick={cancel}>
+						{t("common.cancel")}
 					</Button>
-				)}
-			</div>
-		</section>
+					{interaction.kind === "select" ? null : (
+						<Button
+							type="button"
+							variant="primary"
+							size="m"
+							onClick={() => {
+								if (interaction.kind === "confirm") onReply("submit", { value: true });
+								else if (interaction.kind === "input" || interaction.kind === "editor") {
+									onReply("submit", { value: text });
+								} else onReply("submit", values);
+							}}
+						>
+							{interaction.kind === "confirm"
+								? t("chat.extUi.ok")
+								: t("acp.chat.interaction.submit")}
+						</Button>
+					)}
+				</div>
+			</section>
+		</div>
 	);
 }
 
@@ -873,6 +896,21 @@ export function AcpChatPane({
 	const attachments = useAcpImages();
 	const imageInputRef = useRef<HTMLInputElement>(null);
 	const promptRef = useRef<HTMLTextAreaElement>(null);
+	const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
+	const pinnedToBottomRef = useRef(true);
+	const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+	const attachViewport = useCallback((node: HTMLDivElement | null) => {
+		setViewportEl(node);
+	}, []);
+	const scrollToBottom = useCallback(
+		(behavior: ScrollBehavior = "auto") => {
+			if (!viewportEl) return;
+			viewportEl.scrollTo({ top: viewportEl.scrollHeight, behavior });
+			pinnedToBottomRef.current = true;
+			setShowJumpToLatest(false);
+		},
+		[viewportEl],
+	);
 	const [text, setText] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [loadFailed, setLoadFailed] = useState(false);
@@ -971,6 +1009,28 @@ export function AcpChatPane({
 		!draft?.assistantText &&
 		!draft?.thoughtText &&
 		snapshot.toolCalls.length === 0;
+	const streamSignature = `${snapshot?.messages.length ?? 0}:${snapshot?.toolCalls.length ?? 0}:${draft?.assistantText.length ?? 0}:${draft?.thoughtText.length ?? 0}:${snapshot?.plan.length ?? 0}:${snapshot?.interaction?.requestId ?? ""}:${snapshot?.permission?.requestId ?? ""}`;
+
+	useEffect(() => {
+		if (!viewportEl) return;
+		const onScroll = () => {
+			const distance = viewportEl.scrollHeight - viewportEl.scrollTop - viewportEl.clientHeight;
+			const pinned = distance < 64;
+			pinnedToBottomRef.current = pinned;
+			setShowJumpToLatest(!pinned && viewportEl.scrollHeight > viewportEl.clientHeight + 64);
+		};
+		viewportEl.addEventListener("scroll", onScroll, { passive: true });
+		return () => viewportEl.removeEventListener("scroll", onScroll);
+	}, [viewportEl]);
+
+	useEffect(() => {
+		if (!viewportEl || !streamSignature) return;
+		if (!pinnedToBottomRef.current) return;
+		const frame = requestAnimationFrame(() => {
+			viewportEl.scrollTop = viewportEl.scrollHeight;
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [viewportEl, streamSignature]);
 
 	useEffect(() => {
 		if (!supported || connectionGeneration === 0 || snapshotGeneration === connectionGeneration)
@@ -1025,6 +1085,7 @@ export function AcpChatPane({
 			.then(() => {
 				setText("");
 				attachments.reset();
+				scrollToBottom("smooth");
 			})
 			.catch((error: unknown) => {
 				toast.error(errorText(error), t("acp.chat.actionFailed"));
@@ -1165,8 +1226,8 @@ export function AcpChatPane({
 			data-acp-session-id={sessionId}
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-content-bg"
 		>
-			<header className="border-b border-border-default bg-container-content-bg px-12 py-6">
-				<div className="mx-auto flex w-full max-w-896 min-w-0 items-center justify-between gap-8">
+			<header className="border-b border-border-default bg-container-content-bg px-16 py-6">
+				<div className="mx-auto flex w-full max-w-[var(--chat-transcript-width,56rem)] min-w-0 items-center justify-between gap-8">
 					<div className="flex min-w-0 items-center gap-6">
 						<RiRobot2Line aria-hidden className="size-16 shrink-0 text-text-muted" />
 						<h2 className="truncate tr-title-compact text-text-default">
@@ -1279,8 +1340,12 @@ export function AcpChatPane({
 			) : null}
 			{snapshot ? (
 				<>
-					<QuietScrollArea className="min-h-0 flex-1" viewportClassName="px-16 py-16">
-						<div className="mx-auto flex min-h-full w-full max-w-896 min-w-0 flex-col gap-12">
+					<QuietScrollArea
+						viewportRef={attachViewport}
+						className="min-h-0 flex-1"
+						viewportClassName="px-16 py-16"
+					>
+						<div className="mx-auto flex min-h-full w-full max-w-[var(--chat-transcript-width,56rem)] min-w-0 flex-col gap-12">
 							{isEmpty ? (
 								<div
 									data-testid="acp-empty-state"
@@ -1367,6 +1432,18 @@ export function AcpChatPane({
 											</ul>
 										</section>
 									) : null}
+									{isRunning && !draft?.assistantText && !draft?.thoughtText ? (
+										<div
+											data-testid="acp-working-indicator"
+											className="flex min-h-activity-row items-center gap-6 px-4 text-text-muted tr-text-metadata"
+										>
+											<RiLoader4Line
+												aria-hidden
+												className="size-12 shrink-0 animate-spin motion-reduce:animate-none"
+											/>
+											<span>{t("chat.activity.working")}</span>
+										</div>
+									) : null}
 								</>
 							)}
 						</div>
@@ -1381,36 +1458,50 @@ export function AcpChatPane({
 					) : null}
 
 					{snapshot.permission ? (
-						<section
-							data-testid="acp-permission-prompt"
-							className="flex min-w-0 flex-col gap-8 border-t border-border-default bg-control-bg px-12 py-8"
-						>
-							<div className="min-w-0">
-								<h3 className="tr-title-compact text-text-default">
-									{t("acp.chat.permission.title")}
-								</h3>
-								<p className="break-words text-text-muted tr-text-metadata">
-									{snapshot.permission.title}
-								</p>
-							</div>
-							<div className="flex min-w-0 flex-wrap gap-4">
-								{snapshot.permission.options.map((option) => (
-									<Button
-										key={option.optionId}
-										type="button"
-										variant={option.kind.startsWith("reject") ? "outline" : "primary"}
-										size="m"
-										onClick={() => void replyToPermission(option)}
-									>
-										{t(permissionOptionKey(option))}
-									</Button>
-								))}
-							</div>
-						</section>
+						<div className="mx-auto flex w-full max-w-[var(--chat-transcript-width,56rem)] min-w-0 flex-col gap-4 px-16 pb-8 motion-safe:animate-reveal">
+							<AttentionLine live={false} />
+							<section
+								data-testid="acp-permission-prompt"
+								className="@container flex min-h-0 flex-col gap-8 rounded-sm border border-primary bg-container-elevated-bg p-8 tr-text-ui text-text-default ring-2 ring-primary-soft"
+							>
+								<div className="min-w-0">
+									<h3 className="tr-title-compact text-text-default">
+										{t("acp.chat.permission.title")}
+									</h3>
+									<p className="break-words text-text-muted tr-text-metadata">
+										{snapshot.permission.title}
+									</p>
+								</div>
+								<div className="flex min-w-0 flex-wrap gap-4 @max-md:flex-col @max-md:items-stretch">
+									{snapshot.permission.options.map((option) => (
+										<Button
+											key={option.optionId}
+											type="button"
+											variant={option.kind.startsWith("reject") ? "outline" : "primary"}
+											size="m"
+											onClick={() => void replyToPermission(option)}
+										>
+											{t(permissionOptionKey(option))}
+										</Button>
+									))}
+								</div>
+							</section>
+						</div>
 					) : null}
 
 					<div className="px-16 pt-4 pb-12">
-						<div className="relative mx-auto w-full max-w-896">
+						<div className="relative mx-auto w-full max-w-[var(--chat-transcript-width,56rem)]">
+							{showJumpToLatest ? (
+								<IconButton
+									size="s"
+									variant="outline"
+									icon={RiArrowDownLine}
+									label={t("chat.transcript.followResponse")}
+									data-testid="acp-jump-to-latest"
+									onClick={() => scrollToBottom("smooth")}
+									className="absolute right-12 bottom-full z-10 mb-8 bg-container-elevated-bg"
+								/>
+							) : null}
 							{slashCompletion.open ? (
 								<SlashCommandMenu
 									commands={slashCompletion.matches}
@@ -1424,7 +1515,7 @@ export function AcpChatPane({
 									event.preventDefault();
 									void send();
 								}}
-								className="flex min-w-0 flex-col gap-4 rounded-md border border-control-border-default bg-control-bg bg-clip-padding p-4 focus-within:border-control-border-active"
+								className="flex min-w-0 flex-col gap-4 rounded-lg border border-control-border-default bg-control-bg bg-clip-padding p-4 focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring"
 							>
 								<AcpImageChips controller={attachments} />
 								<input
