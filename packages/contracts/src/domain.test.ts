@@ -8,6 +8,7 @@ import {
 	CODE_FONT_SIZE,
 	clampToCodePoints,
 	compareResourceHistory,
+	confirmedEditPath,
 	DEFAULT_ACP_CLIENTS,
 	DEFAULT_ACP_START_TIMEOUT_MS,
 	DEFAULT_CONFIG,
@@ -137,6 +138,30 @@ describe("provider models.json editor contract", () => {
 		);
 		expect(isProviderModelDefinitions([{ ...model, contextWindow: 10_000_001 }])).toBe(false);
 		expect(isProviderModelDefinitions([{ ...model, id: "model\0private" }])).toBe(false);
+	});
+});
+
+describe("confirmedEditPath", () => {
+	const patch = (name: string) => `--- ${name}\n+++ ${name}\n@@ -1,1 +1,1 @@\n-a\n+b\n`;
+
+	test("preserves the spelling in pi's matching edit headers, including edge spaces", () => {
+		for (const path of ["don’t.md", " @folder/会議\u3000メモ.md ", "file:///tmp/a%20b"]) {
+			expect(confirmedEditPath({ patch: patch(path) })).toBe(path);
+		}
+	});
+
+	test("rejects mismatched, incomplete, multiline and multiple file headers", () => {
+		for (const value of [
+			undefined,
+			1,
+			"--- a\n+++ a\n",
+			patch("a").replace("+++ a", "+++ b"),
+			patch("a\tb"),
+			patch("a\nb"),
+			patch("a") + patch("b"),
+		]) {
+			expect(confirmedEditPath({ patch: value })).toBeUndefined();
+		}
 	});
 });
 

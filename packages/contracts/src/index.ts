@@ -24,6 +24,7 @@ export {
 	clampToCodePoints,
 	compareProjectRank,
 	compareResourceHistory,
+	confirmedEditPath,
 	DEFAULT_ACP_CLIENTS,
 	DEFAULT_ACP_START_TIMEOUT_MS,
 	DEFAULT_CONFIG,
