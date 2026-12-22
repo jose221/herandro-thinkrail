@@ -322,7 +322,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [nameDialog, setNameDialog] = useState<
 		| { kind: "rename-branch"; branch: string }
 		| { kind: "rename-workspace"; workspaceId: string; name: string }
-		| { kind: "create-changelist"; path?: string }
+		| { kind: "create-changelist"; paths?: string[] }
 		| { kind: "rename-changelist"; id: string; name: string }
 		| null
 	>(null);
@@ -470,8 +470,31 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	);
 
 	useEffect(() => {
-		setChangelists(readGitChangelists(workspaceId));
+		let cancelled = false;
+		const local = readGitChangelists(workspaceId);
+		setChangelists(local);
 		setCollapsedChangelists([]);
+		void getTransport()
+			.request("git.control.getChangelists", { workspaceId })
+			.then((remote) => {
+				if (cancelled) return;
+				if (remote.length > 0) {
+					writeGitChangelists(workspaceId, remote);
+					setChangelists(remote);
+					return undefined;
+				}
+				if (local.length > 0) {
+					return getTransport().request("git.control.setChangelists", {
+						workspaceId,
+						lists: local,
+					});
+				}
+				return undefined;
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
 	}, [workspaceId]);
 
 	const selectedSha = selectedCommit?.sha ?? null;
@@ -877,16 +900,23 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		});
 	};
 
+	const persistChangelists = (next: GitChangelist[]) => {
+		writeGitChangelists(workspaceId, next);
+		void getTransport()
+			.request("git.control.setChangelists", { workspaceId, lists: next })
+			.catch(() => {});
+	};
+
 	const updateChangelists = (updater: (current: GitChangelist[]) => GitChangelist[]) => {
 		setChangelists((current) => {
 			const next = updater(current);
-			writeGitChangelists(workspaceId, next);
+			persistChangelists(next);
 			return next;
 		});
 	};
 
-	const openCreateChangelist = (path?: string) =>
-		setNameDialog({ kind: "create-changelist", ...(path ? { path } : {}) });
+	const openCreateChangelist = (paths?: readonly string[]) =>
+		setNameDialog({ kind: "create-changelist", ...(paths?.length ? { paths: [...paths] } : {}) });
 
 	const openRenameChangelist = (list: GitChangelist) =>
 		setNameDialog({ kind: "rename-changelist", id: list.id, name: list.name });
@@ -904,8 +934,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		});
 	};
 
-	const moveFileToChangelist = (path: string, listId: string | null) => {
-		updateChangelists((current) => movePathsToGitChangelist(current, [path], listId));
+	const moveFilesToChangelist = (paths: readonly string[], listId: string | null) => {
+		if (paths.length === 0) return;
+		updateChangelists((current) => movePathsToGitChangelist(current, paths, listId));
 		if (listId) {
 			setCollapsedChangelists((current) => current.filter((id) => id !== listId));
 		}
@@ -1029,20 +1060,29 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		const anchorRef = isStaged ? lastStagedAnchorRef : lastUnstagedAnchorRef;
 		const setChecked = isStaged ? setCheckedStaged : setCheckedUnstaged;
 		const key = `${isStaged ? "staged" : "unstaged"}:${file.path}`;
+		const menuPaths = checked && selectedPaths.length > 1 ? selectedPaths : [file.path];
 		return (
 			<GitChangeChangelistMenu
 				key={key}
-				path={file.path}
+				paths={menuPaths}
 				lists={changelists}
 				currentListId={listId}
-				onMove={moveFileToChangelist}
+				isStaged={isStaged}
+				onMove={moveFilesToChangelist}
 				onCreate={openCreateChangelist}
+				onStage={(target) => void stage([...target])}
+				onUnstage={(target) => void unstage([...target])}
+				onDiscard={(target) => discardFiles([...target])}
 			>
 				<div
 					className={cn(
 						"flex min-w-0 items-center gap-4 py-4 pr-8",
 						indented ? "pl-24" : "pl-8",
-						selected ? "bg-primary-subtle" : "hover:bg-control-bg-hovered",
+						checked
+							? "bg-control-bg-selected"
+							: selected
+								? "bg-primary-subtle"
+								: "hover:bg-control-bg-hovered",
 					)}
 				>
 					<input
@@ -1071,7 +1111,22 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 					<button
 						type="button"
 						className="flex min-w-0 flex-1 items-center gap-6 text-left"
-						onClick={() => void openDiff(file, isStaged, "preview")}
+						onClick={(event) => {
+							if (event.metaKey || event.ctrlKey || event.shiftKey) {
+								event.preventDefault();
+								const res = toggleFileSelection(
+									source,
+									selectedPaths,
+									index,
+									anchorRef.current,
+									event.shiftKey,
+								);
+								anchorRef.current = res.anchor;
+								setChecked(res.next);
+								return;
+							}
+							void openDiff(file, isStaged, "preview");
+						}}
 						onDoubleClick={() => void openDiff(file, isStaged, "keep")}
 						title={file.path}
 					>
@@ -2551,13 +2606,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 						return;
 					}
 					if (dialog.kind === "create-changelist") {
-						const created = createGitChangelist(
-							changelists,
-							value,
-							dialog.path ? [dialog.path] : [],
-						);
+						const created = createGitChangelist(changelists, value, dialog.paths ?? []);
 						if (!created) throw new Error(t("git.changelists.nameExists"));
-						writeGitChangelists(workspaceId, created.lists);
+						persistChangelists(created.lists);
 						setChangelists(created.lists);
 						setNameDialog(null);
 						toast.success(t("git.changelists.created", { name: created.list.name }));
@@ -2565,7 +2616,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 					}
 					const renamed = renameGitChangelist(changelists, dialog.id, value);
 					if (!renamed) throw new Error(t("git.changelists.nameExists"));
-					writeGitChangelists(workspaceId, renamed);
+					persistChangelists(renamed);
 					setChangelists(renamed);
 					setNameDialog(null);
 				}}

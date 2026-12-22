@@ -4475,6 +4475,12 @@ export interface IdeDocumentLink {
 	tooltip?: string;
 }
 
+export interface GitChangelist {
+	id: string;
+	name: string;
+	paths: string[];
+}
+
 export interface GitBlameLine {
 	line: number;
 	commit: string;

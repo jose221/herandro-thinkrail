@@ -441,7 +441,7 @@ delete the checkout) before calling it for unregistered or external worktrees.
   `gitControlCreateBranch`, `gitControlSwitchBranch`, `gitControlShowCommit`, `gitControlResetSoft`,
   `gitControlRevert`, `gitControlCherryPick`, `gitControlMerge`, `gitControlDiscard`,
   `gitControlDeleteBranch`, `gitControlRenameBranch`, `gitControlRemoveWorktree`, `gitControlAbort`, `gitControlStashList`, `gitControlStashPush`,
-  `gitControlStashPop`, `gitControlStashDrop`, `gitBlameFile`, `gitFileHistory`,
+  `gitControlStashPop`, `gitControlStashDrop`, `readWorkspaceChangelists`, `writeWorkspaceChangelists`, `gitBlameFile`, `gitFileHistory`,
   `gitUncommittedPaths`, `gitDiffFile`, `readWorktreeEntryBytes`,
   `readBlobAt`, `readBlobBytesAt`, `readBlobBytesAtAsync`, `readBlobStreamAtAsync`, `readBlobSizeAtAsync`,
   `readPathModeAtAsync`, `readCommitSubject`, `commitsAheadOf`, `originUrls`, `countPushTargetDivergence`,

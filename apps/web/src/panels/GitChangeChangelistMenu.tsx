@@ -1,4 +1,10 @@
-import { RiFolderAddLine, RiFolderLine } from "@remixicon/react";
+import {
+	RiAddLine,
+	RiDeleteBin6Line,
+	RiFolderAddLine,
+	RiFolderLine,
+	RiSubtractLine,
+} from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import {
 	ContextMenu,
@@ -15,21 +21,31 @@ import type { ReactNode } from "react";
 import type { GitChangelist } from "./gitChangelists";
 
 export function GitChangeChangelistMenu({
-	path,
+	paths,
 	lists,
 	currentListId,
+	isStaged = false,
 	onMove,
 	onCreate,
+	onStage,
+	onUnstage,
+	onDiscard,
 	children,
 }: {
-	path: string;
+	paths: readonly string[];
 	lists: readonly GitChangelist[];
 	currentListId: string | null;
-	onMove: (path: string, listId: string | null) => void;
-	onCreate: (path: string) => void;
+	isStaged?: boolean;
+	onMove: (paths: readonly string[], listId: string | null) => void;
+	onCreate: (paths: readonly string[]) => void;
+	onStage?: (paths: readonly string[]) => void;
+	onUnstage?: (paths: readonly string[]) => void;
+	onDiscard?: (paths: readonly string[]) => void;
 	children: ReactNode;
 }) {
 	const t = useT();
+	const countSuffix = paths.length > 1 ? ` (${paths.length})` : "";
+	const singleListId = paths.length === 1 ? currentListId : null;
 	return (
 		<ContextMenu>
 			<ContextMenuTrigger asChild onKeyDown={openContextMenuFromKeyboard}>
@@ -39,22 +55,25 @@ export function GitChangeChangelistMenu({
 				<ContextMenuSub>
 					<ContextMenuSubTrigger data-testid="git-move-to-changelist">
 						<RiFolderLine />
-						<span>{t("git.changelists.moveTo")}</span>
+						<span>
+							{t("git.changelists.moveTo")}
+							{countSuffix}
+						</span>
 					</ContextMenuSubTrigger>
 					<ContextMenuSubContent>
 						<ContextMenuItem
-							disabled={currentListId === null}
+							disabled={paths.length === 1 && singleListId === null}
 							data-testid="git-changelist-move-default"
-							onSelect={() => onMove(path, null)}
+							onSelect={() => onMove(paths, null)}
 						>
 							{t("git.changelists.defaultName")}
 						</ContextMenuItem>
 						{lists.map((list) => (
 							<ContextMenuItem
 								key={list.id}
-								disabled={currentListId === list.id}
+								disabled={paths.length === 1 && singleListId === list.id}
 								data-testid="git-changelist-move-target"
-								onSelect={() => onMove(path, list.id)}
+								onSelect={() => onMove(paths, list.id)}
 							>
 								{list.name}
 							</ContextMenuItem>
@@ -62,19 +81,53 @@ export function GitChangeChangelistMenu({
 						<ContextMenuSeparator />
 						<ContextMenuItem
 							data-testid="git-changelist-create-with-file"
-							onSelect={() => onCreate(path)}
+							onSelect={() => onCreate(paths)}
 						>
 							<RiFolderAddLine />
-							<span>{t("git.changelists.newWithFile")}</span>
+							<span>
+								{t("git.changelists.newWithFile")}
+								{countSuffix}
+							</span>
 						</ContextMenuItem>
 					</ContextMenuSubContent>
 				</ContextMenuSub>
-				{currentListId !== null ? (
+				{singleListId !== null ? (
 					<ContextMenuItem
 						data-testid="git-changelist-remove-file"
-						onSelect={() => onMove(path, null)}
+						onSelect={() => onMove(paths, null)}
 					>
 						{t("git.changelists.remove")}
+					</ContextMenuItem>
+				) : null}
+				<ContextMenuSeparator />
+				{isStaged && onUnstage ? (
+					<ContextMenuItem onSelect={() => onUnstage(paths)}>
+						<RiSubtractLine />
+						<span>
+							{t("git.unstage")}
+							{countSuffix}
+						</span>
+					</ContextMenuItem>
+				) : null}
+				{!isStaged && onStage ? (
+					<ContextMenuItem onSelect={() => onStage(paths)}>
+						<RiAddLine />
+						<span>
+							{t("git.stage")}
+							{countSuffix}
+						</span>
+					</ContextMenuItem>
+				) : null}
+				{!isStaged && onDiscard ? (
+					<ContextMenuItem
+						onSelect={() => onDiscard(paths)}
+						className="text-feedback-error focus:text-feedback-error"
+					>
+						<RiDeleteBin6Line />
+						<span>
+							{t("git.discard")}
+							{countSuffix}
+						</span>
 					</ContextMenuItem>
 				) : null}
 			</ContextMenuContent>

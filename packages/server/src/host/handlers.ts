@@ -326,7 +326,9 @@ import {
 	originUrls,
 	type PushTargetStatus,
 	prefetchBranch,
+	readWorkspaceChangelists,
 	remoteRefOidAsync,
+	writeWorkspaceChangelists,
 } from "../git";
 import { githubAuthStatus, githubRefresh } from "../github";
 import { clampLimit, getHistoryIndex } from "../history";
@@ -2618,6 +2620,9 @@ const handlers: WsHandlers = {
 	"git.control.stashPush": (params) => gitControlStashPush(params.workspaceId, params.message),
 	"git.control.stashPop": (params) => gitControlStashPop(params.workspaceId, params.ref),
 	"git.control.stashDrop": (params) => gitControlStashDrop(params.workspaceId, params.ref),
+	"git.control.getChangelists": (params) => readWorkspaceChangelists(params.workspaceId),
+	"git.control.setChangelists": (params) =>
+		writeWorkspaceChangelists(params.workspaceId, params.lists),
 	"debug.configs.list": (params) => listDebugState(params.workspaceId, params.currentFile),
 	"debug.configs.save": (params) => saveDebugConfigs(params.workspaceId, params.configs),
 	"debug.resolveAuto": (params) =>

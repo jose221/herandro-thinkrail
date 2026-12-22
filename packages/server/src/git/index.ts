@@ -1,3 +1,4 @@
+export { readWorkspaceChangelists, writeWorkspaceChangelists } from "./changelists";
 export {
 	gitControlAbort,
 	gitControlBranches,

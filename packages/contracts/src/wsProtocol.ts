@@ -76,6 +76,7 @@ import type {
 	FileExecutionContext,
 	FileNode,
 	GitBlameLine,
+	GitChangelist,
 	GitCommit,
 	GitCommitChecks,
 	GitControlBranches,
@@ -993,6 +994,8 @@ export const WS_METHODS = {
 	gitControlStashPush: "git.control.stashPush",
 	gitControlStashPop: "git.control.stashPop",
 	gitControlStashDrop: "git.control.stashDrop",
+	gitControlGetChangelists: "git.control.getChangelists",
+	gitControlSetChangelists: "git.control.setChangelists",
 	acpSessionList: "acp.session.list",
 	acpSessionGet: "acp.session.get",
 	acpSessionCreate: "acp.session.create",
@@ -2660,6 +2663,14 @@ export interface WsMethodMap {
 	"git.control.switchBranch": {
 		params: { workspaceId: string; name: string; carryChanges?: boolean };
 		result: { output: string };
+	};
+	"git.control.getChangelists": {
+		params: { workspaceId: string };
+		result: GitChangelist[];
+	};
+	"git.control.setChangelists": {
+		params: { workspaceId: string; lists: GitChangelist[] };
+		result: GitChangelist[];
 	};
 	"git.control.showCommit": {
 		params: { workspaceId: string; sha: string };
