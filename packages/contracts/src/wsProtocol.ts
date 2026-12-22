@@ -2658,7 +2658,7 @@ export interface WsMethodMap {
 		result: { output: string };
 	};
 	"git.control.switchBranch": {
-		params: { workspaceId: string; name: string };
+		params: { workspaceId: string; name: string; carryChanges?: boolean };
 		result: { output: string };
 	};
 	"git.control.showCommit": {

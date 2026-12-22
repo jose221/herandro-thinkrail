@@ -378,6 +378,7 @@ export async function gitControlCreateBranch(
 export async function gitControlSwitchBranch(
 	workspaceId: string,
 	name: string,
+	carryChanges = false,
 ): Promise<{ output: string }> {
 	if (!isSafeRef(name)) throw new Error("Invalid branch name");
 	const cwd = worktree(workspaceId);
@@ -390,7 +391,45 @@ export async function gitControlSwitchBranch(
 			throw new Error(`Branch '${name}' is already checked out in worktree '${holder.path}'`);
 		}
 	}
-	return localOutput(workspaceId, ["switch", name]);
+	const direct = await gitAsync(cwd, ["switch", name]);
+	if (direct.ok) {
+		return { output: direct.out.trim() || direct.err.trim() || "Done" };
+	}
+	if (!carryChanges) {
+		failure(direct);
+	}
+	const status = await gitAsync(cwd, ["status", "--porcelain"]);
+	if (!status.ok || !status.out.trim()) {
+		failure(direct);
+	}
+	const stash = await gitAsync(cwd, [
+		"stash",
+		"push",
+		"--include-untracked",
+		"-m",
+		`thinkrail-switch-branch:${name}`,
+	]);
+	if (!stash.ok) {
+		failure(direct);
+	}
+	const stashed = !stash.out.includes("No local changes to save");
+	const switched = await gitAsync(cwd, ["switch", name]);
+	if (!switched.ok) {
+		if (stashed) await gitAsync(cwd, ["stash", "pop"]);
+		failure(switched);
+	}
+	if (stashed) {
+		const pop = await gitAsync(cwd, ["stash", "pop"]);
+		if (!pop.ok) {
+			return {
+				output: [
+					switched.out.trim() || switched.err.trim() || `Switched to '${name}'`,
+					"Changes were kept in stash due to conflicts.",
+				].join(" — "),
+			};
+		}
+	}
+	return { output: switched.out.trim() || switched.err.trim() || "Done" };
 }
 
 async function localOutput(workspaceId: string, args: string[]): Promise<{ output: string }> {

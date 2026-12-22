@@ -2578,7 +2578,8 @@ const handlers: WsHandlers = {
 	"git.control.pull": (params) => gitControlPull(params.workspaceId),
 	"git.control.push": (params) => gitControlPush(params.workspaceId),
 	"git.control.createBranch": (params) => gitControlCreateBranch(params.workspaceId, params.name),
-	"git.control.switchBranch": (params) => gitControlSwitchBranch(params.workspaceId, params.name),
+	"git.control.switchBranch": (params) =>
+		gitControlSwitchBranch(params.workspaceId, params.name, params.carryChanges),
 	"git.control.showCommit": (params) => gitControlShowCommit(params.workspaceId, params.sha),
 	"git.control.merge": (params) => gitControlMerge(params.workspaceId, params.branch, params.into),
 	"git.control.abort": (params) => gitControlAbort(params.workspaceId),

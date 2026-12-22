@@ -95,6 +95,7 @@ export function BranchSegment({
 	const t = useT();
 	const baseId = useId();
 	const [open, setOpen] = useState(false);
+	const [switchingBranch, setSwitchingBranch] = useState(false);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const diffBase = useAppStore((s) => selectDiffBaseRef(s, workspace.id));
 	const { branches, failed, refreshing, refresh } = useBranchList(
@@ -122,6 +123,23 @@ export function BranchSegment({
 			await getTransport().request("workspace.setDiffBase", { id: workspace.id, ref });
 		} catch (error) {
 			toast.error(t("shell.location.branch.compareFailed", { error: errorText(error) }));
+		}
+	};
+	const switchBranchTo = async (name: string) => {
+		if (!name || name === workspace.branch || switchingBranch) return;
+		setSwitchingBranch(true);
+		try {
+			const res = await getTransport().request("git.control.switchBranch", {
+				workspaceId: workspace.id,
+				name,
+				carryChanges: true,
+			});
+			await refresh();
+			toast.success(t("shell.location.branch.switched", { branch: name }), res.output);
+		} catch (error) {
+			toast.error(t("shell.location.branch.switchFailed", { error: errorText(error) }));
+		} finally {
+			setSwitchingBranch(false);
 		}
 	};
 
@@ -208,7 +226,18 @@ export function BranchSegment({
 						/>
 					}
 				>
-					<span className="truncate tr-code-text">{workspace.branch}</span>
+					<BranchPicker
+						branches={branches}
+						failed={failed}
+						selected={workspace.branch}
+						refreshing={refreshing || switchingBranch}
+						disabled={switchingBranch}
+						showRemote={false}
+						label=""
+						testid="scope-branch-switch"
+						onSelect={(ref) => void switchBranchTo(ref)}
+						onRefresh={refresh}
+					/>
 				</Row>
 				{userOwned ? null : (
 					<Row label={t("shell.location.branch.basedOn")}>
