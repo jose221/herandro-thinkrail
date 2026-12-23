@@ -508,24 +508,20 @@ test("sandbox bash refuses a cwd outside the mounted workspace", async () => {
 	).rejects.toThrow("escapes the workspace");
 });
 
-test("start and ensureEnvironment auto-start a stopped Docker daemon when available", async () => {
+test("start and ensureEnvironment do not auto-start a stopped Docker daemon", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
 	dirs.push(dir);
 	const store = new SandboxStore(join(dir, "sandbox.json"));
 	store.updateSettings({ enabled: true });
 
-	let daemonStarted = false;
 	const engine = new FakeEngine();
-	engine.status = async () =>
-		daemonStarted
-			? { kind: "docker", available: true, version: "29.0.0", state: "ready" }
-			: {
-					kind: "docker",
-					available: false,
-					state: "daemon-stopped",
-					canStartDaemon: true,
-					detail: "Docker daemon stopped",
-				};
+	engine.status = async () => ({
+		kind: "docker",
+		available: false,
+		state: "daemon-stopped",
+		canStartDaemon: true,
+		detail: "Docker daemon stopped",
+	});
 
 	let startCalls = 0;
 	const manager = new SandboxManager({
@@ -534,21 +530,21 @@ test("start and ensureEnvironment auto-start a stopped Docker daemon when availa
 		id: () => "env-wake",
 		startDaemon: async () => {
 			startCalls += 1;
-			daemonStarted = true;
 			return { ok: true, output: "started" };
 		},
 	});
 
-	const env = await manager.ensureEnvironment({
-		workspaceId: "ws-1",
-		projectId: "p-1",
-		projectName: "Project",
-		worktreePath: "/projects/app/workspace-1",
-		projectPath: "/projects/app",
-		kind: "managed",
-	});
-	expect(startCalls).toBe(1);
-	expect(env?.state).toBe("running");
+	await expect(
+		manager.ensureEnvironment({
+			workspaceId: "ws-1",
+			projectId: "p-1",
+			projectName: "Project",
+			worktreePath: "/projects/app/workspace-1",
+			projectPath: "/projects/app",
+			kind: "managed",
+		}),
+	).rejects.toThrow("Docker daemon stopped");
+	expect(startCalls).toBe(0);
 });
 
 test("start and ensureEnvironment recreate the container when the previous container no longer exists", async () => {

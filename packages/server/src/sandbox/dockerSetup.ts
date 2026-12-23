@@ -363,10 +363,14 @@ export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 		if (platform === "darwin") {
 			const colima = resolveCommand("colima", "darwin");
 			const runtimeApp = hasMacRuntimeApp();
-			if (colima && !existsSync("/Applications/Docker.app")) {
+			if (colima) {
 				const started = await runSetupCommand([colima, "start"], 180_000);
 				if (started.output) outputs.push(started.output);
-				const ready = await waitForDockerReady(15_000);
+				const dockerBin = resolveDockerBinary();
+				if (dockerBin) {
+					await runSetupCommand([dockerBin, "context", "use", "colima"], 10_000);
+				}
+				const ready = await waitForDockerReady(20_000);
 				if (ready) return { ok: true, output: outputs.join("\n") };
 			}
 			if (runtimeApp) {
@@ -380,16 +384,6 @@ export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 						outputs.join("\n") ||
 						`${runtimeApp} was launched, but the Docker daemon did not become ready within 45s. Complete any first-run prompt and click Refresh.`,
 				};
-			}
-			if (colima) {
-				const started = await runSetupCommand([colima, "start"], 180_000);
-				if (started.output) outputs.push(started.output);
-				const dockerBin = resolveDockerBinary();
-				if (dockerBin) {
-					await runSetupCommand([dockerBin, "context", "use", "colima"], 10_000);
-				}
-				const ready = await waitForDockerReady(20_000);
-				return { ok: ready, output: outputs.join("\n") };
 			}
 			return {
 				ok: false,

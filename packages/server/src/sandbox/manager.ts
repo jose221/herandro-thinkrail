@@ -240,7 +240,7 @@ export class SandboxManager {
 	}
 
 	async startEngineDaemon(): Promise<SandboxEngineActionResult> {
-		const outcome = await startDockerEngineDaemon();
+		const outcome = await this.startDaemon();
 		return {
 			ok: outcome.ok,
 			output: outcome.output,
@@ -917,16 +917,6 @@ export class SandboxManager {
 		if (initial.available) return;
 		if (initial.state === "missing") {
 			throw new Error("Docker is not installed. Install Docker from Settings › Sandbox.");
-		}
-		if (initial.canStartDaemon) {
-			const started = await this.startDaemon();
-			const after = await this.engine.status();
-			if (after.available) return;
-			throw new Error(
-				started.output ||
-					after.detail ||
-					"Docker daemon could not be started. Open Docker Desktop / Colima and click Refresh.",
-			);
 		}
 		throw new Error(
 			initial.detail ||
