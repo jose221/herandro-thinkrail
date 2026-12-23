@@ -556,7 +556,9 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	useLoadWorkspaceTurns(repositoryId);
 	useIdleEditorPreload(workspaceId);
 	const reviewComments = useAppStore((state) => state.reviewsByWorkspace[workspaceId]?.comments);
-	const railChatTarget = useAppStore((state) => selectRailChatTarget(state, workspaceId));
+	const railChatTarget = useAppStore(
+		useShallow((state) => selectRailChatTarget(state, workspaceId)),
+	);
 	const reviewDraftCount = useAppStore((state) => selectReviewDraftCount(state, workspaceId));
 	const reviewFlagByPath = useMemo(() => reviewFlags(reviewComments), [reviewComments]);
 	useEffect(() => {

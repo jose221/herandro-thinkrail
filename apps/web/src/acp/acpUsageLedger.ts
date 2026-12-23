@@ -69,6 +69,7 @@ function saveState(state: AcpUsageLedgerState): void {
 }
 
 let memoryState: AcpUsageLedgerState | null = null;
+let ledgerVersion = 0;
 const listeners = new Set<() => void>();
 
 function currentState(): AcpUsageLedgerState {
@@ -79,7 +80,12 @@ function currentState(): AcpUsageLedgerState {
 }
 
 function notify(): void {
+	ledgerVersion += 1;
 	for (const listener of listeners) listener();
+}
+
+export function getAcpUsageLedgerVersion(): number {
+	return ledgerVersion;
 }
 
 export function subscribeAcpUsageLedger(listener: () => void): () => void {

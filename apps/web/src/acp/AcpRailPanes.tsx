@@ -25,7 +25,11 @@ import {
 	useAcpClientQuotas,
 } from "./AcpHeaderQuota";
 import { useAcpStore } from "./acpStore";
-import { getAcpUsageSummary, subscribeAcpUsageLedger } from "./acpUsageLedger";
+import {
+	getAcpUsageLedgerVersion,
+	getAcpUsageSummary,
+	subscribeAcpUsageLedger,
+} from "./acpUsageLedger";
 import { acpSessionStateKey } from "./sessionState";
 
 function PlanStatusIcon({ status }: { status: AcpPlanEntry["status"] }) {
@@ -118,17 +122,14 @@ export function AcpContextRailPane({ sessionId }: { sessionId: string }) {
 		isRunning,
 	);
 	const clientId = snapshot?.summary.clientId;
-	const usageTick = useSyncExternalStore(
+	const usageVersion = useSyncExternalStore(
 		subscribeAcpUsageLedger,
-		() =>
-			clientId
-				? `${getAcpUsageSummary(clientId).lastHour}:${getAcpUsageSummary(clientId).lastWeek}`
-				: "",
-		() => "",
+		getAcpUsageLedgerVersion,
+		() => 0,
 	);
 	const modelUsage = useMemo(
-		() => (clientId && usageTick !== "" ? getAcpUsageSummary(clientId) : null),
-		[clientId, usageTick],
+		() => (clientId && usageVersion >= 0 ? getAcpUsageSummary(clientId) : null),
+		[clientId, usageVersion],
 	);
 
 	if (!snapshot) {
