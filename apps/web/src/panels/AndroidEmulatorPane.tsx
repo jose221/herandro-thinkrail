@@ -1041,22 +1041,23 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-container-content-bg"
 		>
 			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-content-bg px-12">
-				<div className="flex min-w-0 flex-1 items-center gap-8">
+				<div className="flex min-w-0 flex-1 items-center gap-8 overflow-hidden">
 					<RiAndroidLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
-					<h2 className="truncate tr-title-compact text-text-default">
+					<h2 className="shrink-0 tr-title-compact text-text-default">
 						{t("androidEmulator.title")}
 					</h2>
 					<span
 						data-testid="android-emulator-status"
 						role="status"
+						title={statusLabel}
 						className={cn(
-							"inline-flex shrink-0 items-center gap-6 tr-text-metadata",
+							"inline-flex min-w-0 items-center gap-6 tr-text-metadata",
 							status?.available && running ? "text-feedback-success" : "text-text-muted",
 						)}
 					>
 						<span
 							className={cn(
-								"size-6 rounded-full",
+								"size-6 shrink-0 rounded-full",
 								status?.available && running
 									? "bg-feedback-success"
 									: state === "starting"
@@ -1065,7 +1066,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 							)}
 							aria-hidden="true"
 						/>
-						{statusLabel}
+						<span className="truncate">{statusLabel}</span>
 					</span>
 					{running && liveIdleRemainingMs !== undefined ? (
 						<span
@@ -1118,13 +1119,13 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 				<div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-12">
 					<section className="flex min-w-0 flex-col gap-6" aria-label={t("androidEmulator.title")}>
 						<span className="text-text-subtle tr-text-metadata">{t("androidEmulator.avd")}</span>
-						<div className="flex min-w-0 flex-wrap items-center gap-6 @md:flex-nowrap">
+						<div className="flex min-w-0 flex-col gap-6 @md:flex-row @md:items-center">
 							<select
 								aria-label={t("androidEmulator.avd")}
 								value={selectedAvd}
 								onChange={(event) => setSelectedAvd(event.currentTarget.value)}
 								disabled={!supported || !status?.available || running || avds.length === 0}
-								className={cn(INPUT_CLASS, "w-full min-w-0 flex-1 cursor-pointer")}
+								className={cn(INPUT_CLASS, "w-full min-w-0 cursor-pointer @md:flex-1")}
 								data-testid="android-emulator-avd"
 							>
 								<option value="">{t("androidEmulator.selectAvd")}</option>
@@ -1134,7 +1135,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 									</option>
 								))}
 							</select>
-							<div className="flex shrink-0 items-center gap-4">
+							<div className="flex shrink-0 flex-wrap items-center gap-4">
 								<Button
 									type="button"
 									variant="primary"
@@ -1168,11 +1169,15 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 							</div>
 						</div>
 
-						{supported &&
-						status?.available &&
-						!initialLoading &&
-						!requestFailed &&
-						avds.length === 0 ? (
+						{supported && issueKey ? (
+							<p role="status" className="text-text-muted tr-text-metadata">
+								{t(issueKey)}
+							</p>
+						) : supported &&
+							status?.available &&
+							!initialLoading &&
+							!requestFailed &&
+							avds.length === 0 ? (
 							<p role="status" className="text-text-muted tr-text-metadata">
 								{t("androidEmulator.noAvdsInstalled")}
 							</p>
@@ -1785,7 +1790,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 							<span className="tr-text-metadata text-text-muted">
 								{t("androidEmulator.idleTtlLabel")}
 							</span>
-							<div className="inline-flex w-fit items-center gap-4 rounded-full bg-container-elevated-bg px-6 py-2">
+							<div className="inline-flex w-fit items-center gap-4 rounded-full bg-control-bg px-6 py-2">
 								<IconButton
 									size="s"
 									variant="ghost"
@@ -1826,7 +1831,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 										value={reversePortInput}
 										onChange={(event) => setReversePortInput(event.currentTarget.value)}
 										aria-label={t("androidEmulator.portForwardLabel")}
-										className="h-28 w-24 rounded-md border-0 bg-container-elevated-bg px-8 tr-code-text-small text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring"
+										className="h-28 w-24 rounded-md border-0 bg-control-bg px-8 tr-code-text-small text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring"
 									/>
 									<Button
 										type="button"
