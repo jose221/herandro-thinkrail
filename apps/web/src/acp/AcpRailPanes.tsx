@@ -13,7 +13,7 @@ import { ACP_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useAppStore } from "../store";
 import {
 	formatCompactCount,
@@ -25,6 +25,7 @@ import {
 	useAcpClientQuotas,
 } from "./AcpHeaderQuota";
 import { useAcpStore } from "./acpStore";
+import { getAcpUsageSummary, subscribeAcpUsageLedger } from "./acpUsageLedger";
 import { acpSessionStateKey } from "./sessionState";
 
 function PlanStatusIcon({ status }: { status: AcpPlanEntry["status"] }) {
@@ -116,6 +117,19 @@ export function AcpContextRailPane({ sessionId }: { sessionId: string }) {
 		supported && Boolean(snapshot),
 		isRunning,
 	);
+	const clientId = snapshot?.summary.clientId;
+	const usageTick = useSyncExternalStore(
+		subscribeAcpUsageLedger,
+		() =>
+			clientId
+				? `${getAcpUsageSummary(clientId).lastHour}:${getAcpUsageSummary(clientId).lastWeek}`
+				: "",
+		() => "",
+	);
+	const modelUsage = useMemo(
+		() => (clientId && usageTick !== "" ? getAcpUsageSummary(clientId) : null),
+		[clientId, usageTick],
+	);
 
 	if (!snapshot) {
 		return (
@@ -161,6 +175,33 @@ export function AcpContextRailPane({ sessionId }: { sessionId: string }) {
 							</span>
 						</div>
 					) : null}
+				</section>
+			) : null}
+
+			{modelUsage && modelUsage.byModel.length > 0 ? (
+				<section
+					data-testid="acp-context-model-usage"
+					className="flex flex-col gap-6 rounded-md bg-container-elevated-bg p-12"
+				>
+					<div className="flex items-center justify-between gap-8">
+						<span className="tr-text-eyebrow text-text-muted">{t("acp.chat.model")}</span>
+						<span className="tabular-nums text-text-subtle tr-code-text-small">
+							{`~${formatCompactCount(modelUsage.lastHour)} / 1h · ~${formatCompactCount(modelUsage.lastWeek)} / 7d`}
+						</span>
+					</div>
+					<ul className="flex flex-col gap-4">
+						{modelUsage.byModel.map((row) => (
+							<li
+								key={row.model}
+								className="flex items-center justify-between gap-8 tr-text-metadata"
+							>
+								<span className="truncate text-text-default">{row.model}</span>
+								<span className="shrink-0 tabular-nums text-text-muted tr-code-text-small">
+									{`~${formatCompactCount(row.hour)} · ~${formatCompactCount(row.week)}`}
+								</span>
+							</li>
+						))}
+					</ul>
 				</section>
 			) : null}
 

@@ -77,6 +77,7 @@ import {
 	EMPTY_ACP_QUEUE,
 	useAcpStore,
 } from "./acpStore";
+import { recordAcpUsageSnapshot } from "./acpUsageLedger";
 import { acpSessionStateKey as statusKey } from "./sessionState";
 import {
 	type AcpPromptImagesController,
@@ -1407,6 +1408,20 @@ export function AcpChatPane({
 
 	const imageHandlers = acpImagePasteDropHandlers(attachments);
 	const addImageContent = attachments.addImageContent;
+	const activeModelName = modelOptions[0]
+		? (modelOptions[0].options.find((choice) => choice.value === modelOptions[0]?.currentValue)
+				?.name ?? modelOptions[0].currentValue)
+		: (snapshot?.summary.clientName ?? "");
+
+	useEffect(() => {
+		if (!snapshot?.usage) return;
+		recordAcpUsageSnapshot(
+			sessionId,
+			snapshot.summary.clientId,
+			activeModelName,
+			snapshot.usage.used,
+		);
+	}, [activeModelName, sessionId, snapshot?.summary.clientId, snapshot?.usage]);
 
 	useEffect(() => {
 		const onCapture = (event: Event) => {
