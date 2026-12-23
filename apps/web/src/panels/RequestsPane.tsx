@@ -90,7 +90,7 @@ const VIEW_LABELS: Record<View, MessageKey> = {
 };
 
 const INPUT_CLASS =
-	"min-h-28 min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
+	"min-h-28 min-w-0 rounded-md border-0 bg-container-elevated-bg px-12 tr-text-ui text-text-default placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 function row(): Row {
 	return { id: randomId("row"), key: "", value: "" };
@@ -627,7 +627,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 			data-testid="requests-pane"
 			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
 		>
-			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-default border-b px-12">
+			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-content-bg px-12">
 				<RiSendPlaneFill className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
 				<h2 className="min-w-0 flex-1 truncate tr-title-compact text-text-default">
 					{t("requests.title")}
@@ -651,7 +651,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 				</div>
 			) : (
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					<div role="tablist" className="flex shrink-0 gap-2 border-border-default border-b px-8">
+					<div role="tablist" className="flex shrink-0 gap-2 border-border-muted border-b px-8">
 						{(["request", "history", "saved"] as const).map((candidate) => {
 							const count =
 								candidate === "history"
@@ -735,7 +735,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 												id="requests-url-suggestions"
 												role="listbox"
 												aria-label={t("requests.urlSuggestions")}
-												className="absolute inset-x-0 top-full z-20 mt-2 max-h-48 overflow-auto rounded-sm border border-border-default bg-container-elevated-bg shadow-lg"
+												className="absolute inset-x-0 top-full z-20 mt-2 max-h-48 overflow-auto rounded-md border border-border-muted bg-container-elevated-bg shadow-lg"
 											>
 												{urlSuggestions.map((url, index) => (
 													<button
@@ -782,7 +782,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 									/>
 								</div>
 
-								<div className="flex min-w-0 flex-wrap gap-2 border-border-default border-b">
+								<div className="flex min-w-0 flex-wrap gap-2 border-border-muted border-b">
 									{(Object.keys(REQUEST_TABS) as RequestTab[]).map((candidate) => (
 										<button
 											key={candidate}
@@ -953,7 +953,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 									) : null}
 								</div>
 
-								<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-default border-t pt-8">
+								<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-muted border-t pt-8">
 									<input
 										className={cn(INPUT_CLASS, "min-h-28 flex-[2]")}
 										value={saveName}
@@ -971,7 +971,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 										maxLength={120}
 									/>
 									<Button
-										variant="outline"
+										variant="ghost"
 										size="m"
 										iconLeft={RiSaveLine}
 										loading={saving}
@@ -990,9 +990,9 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 
 								<section
 									aria-label={t("requests.response")}
-									className="flex min-w-0 flex-col gap-8 rounded-sm border border-border-default"
+									className="flex min-w-0 flex-col gap-8 rounded-md bg-container-elevated-bg"
 								>
-									<div className="flex min-w-0 flex-wrap items-center gap-8 border-border-default border-b px-8 py-4">
+									<div className="flex min-w-0 flex-wrap items-center gap-8 border-border-muted border-b px-8 py-6">
 										<h3 className="tr-title-compact text-text-default">{t("requests.response")}</h3>
 										{response ? (
 											<>
@@ -1054,7 +1054,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 						</div>
 					) : view === "history" ? (
 						<div className="min-h-0 min-w-0 flex-1 overflow-auto">
-							<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-default border-b p-8">
+							<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-muted border-b p-8">
 								<input
 									className={cn(INPUT_CLASS, "min-h-28 flex-1")}
 									value={historyQuery}
@@ -1077,7 +1077,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 									{filteredHistory.map((entry) => (
 										<div
 											key={entry.id}
-											className="flex min-w-0 items-center gap-4 border-border-default border-b px-8 py-4 last:border-b-0 hover:bg-control-bg-hovered"
+											className="flex min-w-0 items-center gap-4 border-border-muted border-b px-8 py-4 last:border-b-0 hover:bg-control-bg-hovered"
 										>
 											<span className="w-40 shrink-0 tr-code-text text-text-muted">
 												{entry.method}
@@ -1113,7 +1113,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 						</div>
 					) : (
 						<div className="min-h-0 min-w-0 flex-1 overflow-auto">
-							<div className="border-border-default border-b p-8">
+							<div className="border-border-muted border-b p-8">
 								<input
 									className={cn(INPUT_CLASS, "min-h-28 w-full")}
 									value={savedQuery}
@@ -1131,7 +1131,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 									{filteredSaved.map((entry) => (
 										<div
 											key={entry.id}
-											className="flex min-w-0 items-center gap-4 border-border-default border-b px-8 py-4 last:border-b-0 hover:bg-control-bg-hovered"
+											className="flex min-w-0 items-center gap-4 border-border-muted border-b px-8 py-4 last:border-b-0 hover:bg-control-bg-hovered"
 										>
 											<span className="w-32 shrink-0 truncate text-text-subtle tr-text-metadata">
 												{entry.collection}

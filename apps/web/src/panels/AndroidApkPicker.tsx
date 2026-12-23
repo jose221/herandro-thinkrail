@@ -75,7 +75,7 @@ export function AndroidApkPicker({
 
 	return (
 		<>
-			<div className="flex min-w-0 flex-1 gap-8">
+			<div className="flex min-w-0 flex-1 items-center gap-6">
 				<input
 					aria-label={t("androidEmulator.apkPath")}
 					data-testid="android-emulator-apk-path"
@@ -83,11 +83,11 @@ export function AndroidApkPicker({
 					value={value}
 					placeholder={t("androidEmulator.apkPlaceholder")}
 					title={value || undefined}
-					className="min-h-32 min-w-0 flex-1 rounded-sm border border-border-default bg-control-bg px-8 text-text-default tr-text-ui"
+					className="h-32 min-w-0 flex-1 rounded-md border-0 bg-container-elevated-bg px-12 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring"
 				/>
 				<Button
 					type="button"
-					variant="outline"
+					variant="ghost"
 					size="m"
 					iconLeft={RiFolderOpenLine}
 					disabled={disabled}
@@ -117,7 +117,7 @@ export function AndroidApkPicker({
 					<div className="flex min-w-0 items-center gap-8">
 						<Button
 							type="button"
-							variant="outline"
+							variant="ghost"
 							size="s"
 							iconLeft={RiArrowUpLine}
 							disabled={directory === "."}

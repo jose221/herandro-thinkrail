@@ -61,13 +61,13 @@ export function quotaBar(percent: number): string {
 	return `${"▰".repeat(filled)}${"▱".repeat(5 - filled)}`;
 }
 
-function formatCompactCount(value: number): string {
+export function formatCompactCount(value: number): string {
 	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
 	if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
 	return String(value);
 }
 
-function formatQuotaReset(raw: string): string {
+export function formatQuotaReset(raw: string): string {
 	const ms = Date.parse(raw);
 	if (Number.isNaN(ms)) return raw;
 	return new Intl.DateTimeFormat(undefined, {
@@ -108,7 +108,7 @@ export function selectHeaderQuotas(
 		.slice(0, 2);
 }
 
-function useAcpClientQuotas(
+export function useAcpClientQuotas(
 	clientId: string | undefined,
 	generation: number,
 	enabled: boolean,

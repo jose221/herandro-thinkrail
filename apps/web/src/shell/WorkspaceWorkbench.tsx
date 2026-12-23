@@ -28,7 +28,14 @@ import {
 	useState,
 } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { AcpChatPane, AcpModelPicker, AcpNewChatDialog } from "../acp";
+import {
+	AcpChatPane,
+	AcpContextRailPane,
+	AcpModelPicker,
+	AcpNewChatDialog,
+	AcpPlanRailPane,
+	AcpResourcesRailPane,
+} from "../acp";
 import { prepareChatTitle } from "../chat/chatTitle";
 import type { SuggestionShortcut } from "../chat/SuggestionChips";
 import { useAutoPlanSummary } from "../chat/useChatTodos";
@@ -91,7 +98,7 @@ import {
 	selectContextProject,
 	selectDiffTabTargetRef,
 	selectLayoutToolShowing,
-	selectRailPlanSessionId,
+	selectRailChatTarget,
 	selectReviewDraftCount,
 	selectSessionNeedsAttention,
 	selectUnnamedChatFirstPrompts,
@@ -549,7 +556,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	useLoadWorkspaceTurns(repositoryId);
 	useIdleEditorPreload(workspaceId);
 	const reviewComments = useAppStore((state) => state.reviewsByWorkspace[workspaceId]?.comments);
-	const railPlanSessionId = useAppStore((state) => selectRailPlanSessionId(state, workspaceId));
+	const railChatTarget = useAppStore((state) => selectRailChatTarget(state, workspaceId));
 	const reviewDraftCount = useAppStore((state) => selectReviewDraftCount(state, workspaceId));
 	const reviewFlagByPath = useMemo(() => reviewFlags(reviewComments), [reviewComments]);
 	useEffect(() => {
@@ -948,24 +955,33 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			) : (
 				<ReviewPanel key={workspaceId} workspaceId={workspaceId} failed={review.failed} />
 			),
-			plan: railPlanSessionId ? (
-				<ErrorBoundary
-					label={t("shell.workbench.panel.planRail")}
-					reportId="plan_rail"
-					resetKeys={[workspaceId, railPlanSessionId]}
-				>
-					<Suspense fallback={<MissingResource kind="plan" />}>
-						<PlanRailPane workspaceId={workspaceId} sessionId={railPlanSessionId} />
-					</Suspense>
-				</ErrorBoundary>
-			) : (
-				<div
-					data-testid="plan-rail-empty"
-					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
-				>
-					{t("shell.workbench.planRailEmpty")}
-				</div>
-			),
+			plan:
+				railChatTarget?.kind === "pi" ? (
+					<ErrorBoundary
+						label={t("shell.workbench.panel.planRail")}
+						reportId="plan_rail"
+						resetKeys={[workspaceId, railChatTarget.sessionId]}
+					>
+						<Suspense fallback={<MissingResource kind="plan" />}>
+							<PlanRailPane workspaceId={workspaceId} sessionId={railChatTarget.sessionId} />
+						</Suspense>
+					</ErrorBoundary>
+				) : railChatTarget?.kind === "acp" ? (
+					<ErrorBoundary
+						label={t("shell.workbench.panel.planRail")}
+						reportId="plan_rail"
+						resetKeys={[workspaceId, railChatTarget.sessionId]}
+					>
+						<AcpPlanRailPane sessionId={railChatTarget.sessionId} />
+					</ErrorBoundary>
+				) : (
+					<div
+						data-testid="plan-rail-empty"
+						className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
+					>
+						{t("shell.workbench.planRailEmpty")}
+					</div>
+				),
 			emulator: <AndroidEmulatorPane key={workspaceId} workspaceId={workspaceId} />,
 			browser: <BrowserPane key={workspaceId} workspaceId={workspaceId} />,
 			sandboxTerminal: <SandboxTerminalPane key={workspaceId} workspaceId={workspaceId} />,
@@ -978,38 +994,47 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			) : (
 				<DebugPane key={workspaceId} workspaceId={workspaceId} />
 			),
-			context: railPlanSessionId ? (
-				<Suspense fallback={null}>
-					<ContextRailPane
-						workspaceId={workspaceId}
-						sessionId={railPlanSessionId}
-						chatActions={chatActions}
+			context:
+				railChatTarget?.kind === "pi" ? (
+					<Suspense fallback={null}>
+						<ContextRailPane
+							workspaceId={workspaceId}
+							sessionId={railChatTarget.sessionId}
+							chatActions={chatActions}
+						/>
+					</Suspense>
+				) : railChatTarget?.kind === "acp" ? (
+					<AcpContextRailPane sessionId={railChatTarget.sessionId} />
+				) : (
+					<div
+						data-testid="context-rail-empty"
+						className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
+					>
+						{t("shell.workbench.contextRailEmpty")}
+					</div>
+				),
+			resources:
+				railChatTarget?.kind === "pi" ? (
+					<Suspense fallback={null}>
+						<ResourcesRailPane
+							key={railChatTarget.sessionId}
+							workspaceId={workspaceId}
+							sessionId={railChatTarget.sessionId}
+						/>
+					</Suspense>
+				) : railChatTarget?.kind === "acp" ? (
+					<AcpResourcesRailPane
+						key={railChatTarget.sessionId}
+						sessionId={railChatTarget.sessionId}
 					/>
-				</Suspense>
-			) : (
-				<div
-					data-testid="context-rail-empty"
-					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
-				>
-					{t("shell.workbench.contextRailEmpty")}
-				</div>
-			),
-			resources: railPlanSessionId ? (
-				<Suspense fallback={null}>
-					<ResourcesRailPane
-						key={railPlanSessionId}
-						workspaceId={workspaceId}
-						sessionId={railPlanSessionId}
-					/>
-				</Suspense>
-			) : (
-				<div
-					data-testid="resources-rail-empty"
-					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
-				>
-					{t("shell.workbench.resourcesRailEmpty")}
-				</div>
-			),
+				) : (
+					<div
+						data-testid="resources-rail-empty"
+						className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
+					>
+						{t("shell.workbench.resourcesRailEmpty")}
+					</div>
+				),
 		};
 		for (const tool of Object.keys(bodies) as LayoutToolId[]) {
 			bodies[tool] = (
@@ -1030,7 +1055,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		isChat,
 		keybindings,
 		nativeShortcuts,
-		railPlanSessionId,
+		railChatTarget,
 		review.failed,
 		specs.failed,
 		specs.reload,

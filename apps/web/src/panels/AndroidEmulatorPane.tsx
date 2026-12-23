@@ -1,5 +1,6 @@
 import {
 	RiAddLine,
+	RiAndroidLine,
 	RiArrowDownSLine,
 	RiArrowGoBackLine,
 	RiArrowUpSLine,
@@ -13,7 +14,6 @@ import {
 	RiRefreshLine,
 	RiScreenshotLine,
 	RiSettings3Line,
-	RiSmartphoneLine,
 	RiSparklingLine,
 	RiStackLine,
 	RiStopCircleLine,
@@ -78,7 +78,7 @@ const ISSUE_KEYS: Record<NonNullable<AndroidEmulatorStatus["issue"]>, MessageKey
 };
 
 const INPUT_CLASS =
-	"min-h-32 min-w-0 rounded-sm border border-border-default bg-control-bg px-8 text-text-default tr-text-ui focus-visible:border-control-border-active focus-visible:focus-ring";
+	"h-32 min-w-0 rounded-md border-0 bg-container-elevated-bg px-12 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring";
 
 interface ScreenPoint {
 	x: number;
@@ -1040,9 +1040,9 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			data-testid="android-emulator-pane"
 			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-container-content-bg"
 		>
-			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-default border-b bg-container-header-bg px-12">
+			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-content-bg px-12">
 				<div className="flex min-w-0 flex-1 items-center gap-8">
-					<RiSmartphoneLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
+					<RiAndroidLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
 					<h2 className="truncate tr-title-compact text-text-default">
 						{t("androidEmulator.title")}
 					</h2>
@@ -1116,26 +1116,25 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 
 			<div className="@container min-h-0 min-w-0 flex-1 overflow-auto p-12">
 				<div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-12">
-					<section className="flex min-w-0 flex-col gap-8" aria-label={t("androidEmulator.title")}>
-						<div className="flex min-w-0 flex-col gap-8 @lg:flex-row @lg:items-end">
-							<label className="flex min-w-0 flex-1 flex-col gap-4">
-								<span className="text-text-muted tr-text-metadata">{t("androidEmulator.avd")}</span>
-								<select
-									value={selectedAvd}
-									onChange={(event) => setSelectedAvd(event.currentTarget.value)}
-									disabled={!supported || !status?.available || running || avds.length === 0}
-									className={INPUT_CLASS}
-									data-testid="android-emulator-avd"
-								>
-									<option value="">{t("androidEmulator.selectAvd")}</option>
-									{avds.map((avd) => (
-										<option value={avd} key={avd}>
-											{avd}
-										</option>
-									))}
-								</select>
-							</label>
-							<div className="grid grid-cols-2 gap-8 @lg:flex @lg:shrink-0 @lg:items-center">
+					<section className="flex min-w-0 flex-col gap-6" aria-label={t("androidEmulator.title")}>
+						<span className="text-text-subtle tr-text-metadata">{t("androidEmulator.avd")}</span>
+						<div className="flex min-w-0 flex-wrap items-center gap-6 @md:flex-nowrap">
+							<select
+								aria-label={t("androidEmulator.avd")}
+								value={selectedAvd}
+								onChange={(event) => setSelectedAvd(event.currentTarget.value)}
+								disabled={!supported || !status?.available || running || avds.length === 0}
+								className={cn(INPUT_CLASS, "w-full min-w-0 flex-1 cursor-pointer")}
+								data-testid="android-emulator-avd"
+							>
+								<option value="">{t("androidEmulator.selectAvd")}</option>
+								{avds.map((avd) => (
+									<option value={avd} key={avd}>
+										{avd}
+									</option>
+								))}
+							</select>
+							<div className="flex shrink-0 items-center gap-4">
 								<Button
 									type="button"
 									variant="primary"
@@ -1157,7 +1156,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</Button>
 								<Button
 									type="button"
-									variant="outline"
+									variant="ghost"
 									size="m"
 									iconLeft={RiStopLine}
 									disabled={!supported || !status || state === "stopped" || isBusy}
@@ -1227,7 +1226,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 										<>
 											<Button
 												type="button"
-												variant="outline"
+												variant="ghost"
 												size="s"
 												iconLeft={RiEdit2Line}
 												disabled={!running || isBusy || captureBusy || !screen}
@@ -1238,7 +1237,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 											</Button>
 											<Button
 												type="button"
-												variant="outline"
+												variant="ghost"
 												size="s"
 												iconLeft={RiScreenshotLine}
 												disabled={!running || isBusy || captureBusy}
@@ -1250,7 +1249,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 											</Button>
 											<Button
 												type="button"
-												variant="outline"
+												variant="ghost"
 												size="s"
 												iconLeft={RiRecordCircleLine}
 												disabled={!running || isBusy || captureBusy}
@@ -1278,12 +1277,12 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 
 						{running && streamSupported ? (
 							<fieldset
-								className="m-0 flex min-w-0 flex-wrap items-center gap-4 border-0 p-0"
+								className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0"
 								aria-label={t("androidEmulator.hardwareKeys")}
 							>
 								<Button
 									type="button"
-									variant="outline"
+									variant="ghost"
 									size="s"
 									iconLeft={RiArrowGoBackLine}
 									onClick={() => sendKeyevent("back")}
@@ -1293,7 +1292,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</Button>
 								<Button
 									type="button"
-									variant="outline"
+									variant="ghost"
 									size="s"
 									iconLeft={RiHome2Line}
 									onClick={() => sendKeyevent("home")}
@@ -1303,7 +1302,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</Button>
 								<Button
 									type="button"
-									variant="outline"
+									variant="ghost"
 									size="s"
 									iconLeft={RiStackLine}
 									onClick={() => sendKeyevent("recents")}
@@ -1313,7 +1312,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</Button>
 								<Button
 									type="button"
-									variant="outline"
+									variant="ghost"
 									size="s"
 									iconLeft={RiVolumeDownLine}
 									onClick={() => sendKeyevent("volume_down")}
@@ -1323,7 +1322,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</Button>
 								<Button
 									type="button"
-									variant="outline"
+									variant="ghost"
 									size="s"
 									iconLeft={RiVolumeUpLine}
 									onClick={() => sendKeyevent("volume_up")}
@@ -1418,7 +1417,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 										}}
 										onKeyDown={handleScreenKeyDown}
 										onPaste={handleScreenPaste}
-										className="flex max-h-[58vh] w-fit min-w-0 max-w-full cursor-pointer touch-none items-center justify-center overflow-hidden rounded-md border border-border-default bg-container-content-bg p-0 shadow-md focus-visible:focus-ring disabled:cursor-default"
+										className="flex max-h-[58vh] w-fit min-w-0 max-w-full cursor-pointer touch-none items-center justify-center overflow-hidden rounded-md border-0 bg-container-content-bg p-0 shadow-md focus-visible:focus-ring disabled:cursor-default"
 										data-testid="android-emulator-screen"
 									>
 										<img
@@ -1431,8 +1430,8 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 									</button>
 								) : (
 									<div className="flex flex-col items-center gap-8 py-24 text-center">
-										<div className="flex size-40 items-center justify-center rounded-full border border-border-default bg-container-sidebar-bg text-text-muted">
-											<RiSmartphoneLine className="size-20" aria-hidden="true" />
+										<div className="flex size-40 items-center justify-center rounded-full bg-container-elevated-bg text-text-muted">
+											<RiAndroidLine className="size-20" aria-hidden="true" />
 										</div>
 										<div className="flex max-w-md flex-col gap-4">
 											<p className="text-text-default tr-text-ui">
@@ -1448,17 +1447,12 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 						)}
 					</section>
 
-					<section className="flex min-w-0 flex-col gap-8 border-border-muted border-t pt-12">
+					<section className="flex min-w-0 flex-col gap-6 border-border-muted border-t pt-12">
 						<form onSubmit={submitInstall} className="flex min-w-0 flex-col gap-6">
-							<div className="flex flex-wrap items-baseline justify-between gap-4">
-								<h3 className="tr-text-eyebrow text-text-muted">
-									{t("androidEmulator.installTitle")}
-								</h3>
-								<span className="text-text-subtle tr-text-metadata">
-									{t("androidEmulator.apkHint")}
-								</span>
-							</div>
-							<div className="flex min-w-0 flex-col gap-8 sm:flex-row">
+							<h3 className="tr-text-eyebrow text-text-muted">
+								{t("androidEmulator.installTitle")}
+							</h3>
+							<div className="flex min-w-0 flex-col gap-6 sm:flex-row sm:items-center">
 								<AndroidApkPicker
 									workspaceId={workspaceId}
 									value={apkPath}
@@ -1467,7 +1461,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								/>
 								<Button
 									type="submit"
-									variant="outline"
+									variant={apkPath.trim() && running ? "primary" : "ghost"}
 									size="m"
 									disabled={!running || isBusy || !apkPath.trim()}
 									data-testid="android-emulator-install"
@@ -1475,6 +1469,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 									{t("androidEmulator.install")}
 								</Button>
 							</div>
+							<p className="text-text-subtle tr-text-metadata">{t("androidEmulator.apkHint")}</p>
 						</form>
 					</section>
 
@@ -1533,7 +1528,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</label>
 								<Button
 									type="submit"
-									variant="outline"
+									variant="ghost"
 									size="m"
 									disabled={!running || isBusy || tapX === "" || tapY === ""}
 									className="col-span-2 sm:col-span-1"
@@ -1545,7 +1540,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 
 							<form
 								onSubmit={submitSwipe}
-								className="flex min-w-0 flex-col gap-8 border-border-default border-t pt-12"
+								className="flex min-w-0 flex-col gap-8 border-border-muted border-t pt-12"
 							>
 								<h3 className="tr-title-compact text-text-default">{t("androidEmulator.swipe")}</h3>
 								<div className="grid min-w-0 grid-cols-2 gap-8">
@@ -1566,7 +1561,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								</div>
 								<Button
 									type="submit"
-									variant="outline"
+									variant="ghost"
 									size="m"
 									disabled={
 										!running || isBusy || [fromX, fromY, toX, toY].some((value) => value === "")
@@ -1585,11 +1580,16 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			<section
 				data-testid="android-emulator-logcat-console"
 				className={cn(
-					"flex shrink-0 min-w-0 flex-col overflow-hidden border-border-default border-t bg-container-sidebar-bg",
+					"flex shrink-0 min-w-0 flex-col overflow-hidden border-border-muted border-t bg-container-content-bg",
 					logcatExpanded ? "h-240" : "",
 				)}
 			>
-				<div className="flex flex-wrap items-center gap-6 border-border-default border-b bg-container-header-bg px-12 py-4">
+				<div
+					className={cn(
+						"flex flex-wrap items-center gap-6 bg-container-content-bg px-12 py-4",
+						logcatExpanded && "border-border-muted border-b",
+					)}
+				>
 					<button
 						type="button"
 						onClick={() => setLogcatExpanded((prev) => !prev)}
@@ -1637,7 +1637,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								placeholder={t("androidEmulator.logsSearch")}
 								aria-label={t("androidEmulator.logsSearch")}
 								disabled={!running}
-								className="h-24 min-w-[8rem] flex-1 rounded-sm border border-border-default bg-control-bg px-6 tr-code-text-small text-text-default placeholder:text-text-muted focus-visible:focus-ring"
+								className="h-24 min-w-[8rem] flex-1 rounded-md border-0 bg-container-elevated-bg px-8 tr-code-text-small text-text-default placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring"
 							/>
 							<div className="flex items-center gap-2">
 								<ToggleSegment
@@ -1785,7 +1785,7 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 							<span className="tr-text-metadata text-text-muted">
 								{t("androidEmulator.idleTtlLabel")}
 							</span>
-							<div className="inline-flex w-fit items-center gap-4 rounded-full border border-border-default bg-container-sidebar-bg px-6 py-2">
+							<div className="inline-flex w-fit items-center gap-4 rounded-full bg-container-elevated-bg px-6 py-2">
 								<IconButton
 									size="s"
 									variant="ghost"
@@ -1826,11 +1826,11 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 										value={reversePortInput}
 										onChange={(event) => setReversePortInput(event.currentTarget.value)}
 										aria-label={t("androidEmulator.portForwardLabel")}
-										className="h-28 w-24 rounded-sm border border-border-default bg-control-bg px-8 tr-code-text-small text-text-default focus-visible:focus-ring"
+										className="h-28 w-24 rounded-md border-0 bg-container-elevated-bg px-8 tr-code-text-small text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring"
 									/>
 									<Button
 										type="button"
-										variant="outline"
+										variant="ghost"
 										size="s"
 										iconLeft={RiLinksLine}
 										disabled={isBusy}

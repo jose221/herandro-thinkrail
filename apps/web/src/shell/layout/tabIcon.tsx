@@ -1,4 +1,6 @@
 import {
+	RiAndroidFill,
+	RiAndroidLine,
 	RiApps2Fill,
 	RiApps2Line,
 	RiBookOpenFill,
@@ -36,8 +38,6 @@ import {
 	RiShapesFill,
 	RiShapesLine,
 	RiShieldCheckLine,
-	RiSmartphoneFill,
-	RiSmartphoneLine,
 	RiStackFill,
 	RiStackLine,
 	RiTaskFill,
@@ -102,11 +102,7 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 				case "artifacts":
 					return active ? <RiShapesFill className={cls} /> : <RiShapesLine className={cls} />;
 				case "emulator":
-					return active ? (
-						<RiSmartphoneFill className={cls} />
-					) : (
-						<RiSmartphoneLine className={cls} />
-					);
+					return active ? <RiAndroidFill className={cls} /> : <RiAndroidLine className={cls} />;
 				case "browser":
 					return active ? <RiGlobalFill className={cls} /> : <RiGlobalLine className={cls} />;
 				case "requests":

@@ -6,6 +6,7 @@ export {
 	type SelectedAcpModel,
 } from "./AcpModelPicker";
 export { AcpNewChatDialog } from "./AcpNewChatDialog";
+export { AcpContextRailPane, AcpPlanRailPane, AcpResourcesRailPane } from "./AcpRailPanes";
 export type { AcpStreamingDraft } from "./acpStore";
 export { useAcpStore } from "./acpStore";
 export { initAcpStoreProjection } from "./acpTransport";

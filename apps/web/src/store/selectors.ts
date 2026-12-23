@@ -1307,6 +1307,29 @@ export function selectHistoryTarget(state: {
 	return chat ? { workspaceId, tabId: chat.id, sessionId: chat.sessionId } : null;
 }
 
+export type RailChatTarget = { kind: "pi"; sessionId: string } | { kind: "acp"; sessionId: string };
+
+export function selectRailChatTarget(
+	state: LayoutAttentionState & {
+		tabsByWorkspace: Record<string, EditorTab[]>;
+		activeTabByWorkspace: Record<string, string | null>;
+	},
+	workspaceId: string,
+): RailChatTarget | null {
+	const active = selectAttentionCenterTab(state, workspaceId);
+	if (active?.kind === "resource") return { kind: "pi", sessionId: active.sessionId };
+	if (active?.kind === "acp-chat") return { kind: "acp", sessionId: active.acpSessionId };
+	if (active?.kind === "chat") return { kind: "pi", sessionId: active.sessionId };
+	const piTab = selectWorkspaceChatTab(state, workspaceId);
+	if (piTab) return { kind: "pi", sessionId: piTab.sessionId };
+	const tabs = state.tabsByWorkspace[workspaceId] ?? [];
+	for (let i = tabs.length - 1; i >= 0; i -= 1) {
+		const tab = tabs[i];
+		if (tab?.kind === "acp-chat") return { kind: "acp", sessionId: tab.acpSessionId };
+	}
+	return null;
+}
+
 export function selectRailPlanSessionId(
 	state: LayoutAttentionState & {
 		tabsByWorkspace: Record<string, EditorTab[]>;

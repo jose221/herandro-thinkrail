@@ -109,7 +109,7 @@ const VIEWPORT_ICONS = {
 } as const satisfies Record<Viewport, typeof RiComputerLine>;
 
 const INPUT_CLASS =
-	"min-h-32 min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-8 tr-code-text text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring";
+	"min-h-32 min-w-0 flex-1 rounded-md border-0 bg-container-elevated-bg px-12 tr-code-text text-text-default placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring";
 
 const RECORDING_MAX_MS = 30_000;
 const RECORDING_FPS = 10;
@@ -1338,7 +1338,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 			<video ref={captureVideo} className="hidden" muted playsInline />
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-default border-b px-8 py-4">
+				<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-muted border-b px-8 py-4">
 					<IconButton
 						icon={RiArrowLeftLine}
 						label={t("browser.back")}
@@ -1420,8 +1420,8 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 					) : null}
 				</div>
 
-				<div className="flex min-w-0 flex-wrap items-center gap-8 border-border-default border-b px-8 py-4">
-					<div className="flex shrink-0 items-center gap-2 rounded-sm border border-border-default bg-container-content-bg p-2">
+				<div className="flex min-w-0 flex-wrap items-center gap-8 border-border-muted border-b px-8 py-4">
+					<div className="flex shrink-0 items-center gap-2 rounded-md bg-container-elevated-bg p-2">
 						{(["desktop", "tablet", "mobile"] as const).map((preset) => (
 							<Button
 								key={preset}
@@ -1459,7 +1459,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 				</div>
 
 				{(session?.tabs.length ?? 0) > 0 ? (
-					<div className="flex min-w-0 items-center gap-2 overflow-x-auto border-border-default border-b px-8 py-4">
+					<div className="flex min-w-0 items-center gap-2 overflow-x-auto border-border-muted border-b px-8 py-4">
 						{session?.tabs.map((tab) => (
 							<div
 								key={tab.id}
@@ -1520,7 +1520,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 							<RiGlobalLine className="size-24 text-text-subtle" aria-hidden="true" />
 							<p className="text-text-muted tr-text-ui">{t("browser.suspended")}</p>
 							<Button
-								variant="outline"
+								variant="ghost"
 								size="m"
 								onClick={() => setSuspended(false)}
 								data-testid="browser-resume"
@@ -1537,17 +1537,17 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 							<p className="text-text-muted tr-text-ui">{t("browser.description")}</p>
 							<p className="text-text-muted tr-text-ui">{t("browser.startHint")}</p>
 							{ports.length > 0 ? (
-								<div className="flex max-w-[32rem] flex-wrap items-center justify-center gap-4">
+								<div className="flex max-w-[32rem] flex-wrap items-center justify-center gap-6">
 									{ports.slice(0, 8).map((port) => (
-										<Button
+										<button
 											key={port.port}
-											variant="outline"
-											size="s"
+											type="button"
 											onClick={() => void navigate(port.url)}
-											tooltip={port.process}
+											title={port.process}
+											className="rounded-md bg-container-elevated-bg px-8 py-4 tr-code-text-small text-text-muted transition-colors hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 										>
 											:{port.port} · {port.framework ?? t("browser.portFallback")}
-										</Button>
+										</button>
 									))}
 								</div>
 							) : (
@@ -1569,7 +1569,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 								<div
 									role="dialog"
 									aria-label={t("browser.dialog.title", { type: pageDialog.dialogType })}
-									className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b bg-container-elevated-bg px-12 py-8"
+									className="flex shrink-0 flex-wrap items-center gap-8 border-border-muted border-b bg-container-elevated-bg px-12 py-8"
 								>
 									<span className="tr-text-metadata text-text-default">
 										{t("browser.dialog.title", { type: pageDialog.dialogType })}:{" "}
@@ -1586,7 +1586,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 									) : null}
 									<div className="ml-auto flex items-center gap-4">
 										{pageDialog.dialogType !== "alert" ? (
-											<Button variant="outline" size="s" onClick={() => replyPageDialog(false)}>
+											<Button variant="ghost" size="s" onClick={() => replyPageDialog(false)}>
 												{t("browser.dialog.cancel")}
 											</Button>
 										) : null}
@@ -1597,7 +1597,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 								</div>
 							) : null}
 							{devToolsSupported && engineStatus?.available === false ? (
-								<p className="border-border-default border-b bg-container-content-bg px-12 py-4 text-text-subtle tr-text-metadata">
+								<p className="border-border-muted border-b bg-container-content-bg px-12 py-4 text-text-subtle tr-text-metadata">
 									{engineStatus.error
 										? `${t("browser.engine.fallbackHint")} (${engineStatus.error})`
 										: t("browser.engine.fallbackHint")}
@@ -1649,7 +1649,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 									/>
 								</DevicePreview>
 							) : null}
-							<div className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-t px-12 py-8">
+							<div className="flex shrink-0 flex-wrap items-center gap-8 border-border-muted border-t px-12 py-8">
 								<p className="min-w-0 flex-1 truncate text-text-subtle tr-text-metadata">
 									{viewport === "desktop"
 										? t("browser.frameHint")
@@ -1681,7 +1681,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 									) : (
 										<div className="flex shrink-0 items-center gap-4">
 											<Button
-												variant="outline"
+												variant="ghost"
 												size="s"
 												iconLeft={RiEdit2Line}
 												disabled={capturing || recordingBusy}
@@ -1691,7 +1691,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 												{t("browser.annotate")}
 											</Button>
 											<Button
-												variant="outline"
+												variant="ghost"
 												size="s"
 												iconLeft={RiRecordCircleLine}
 												disabled={capturing || recordingBusy}
@@ -1745,7 +1745,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 				{snapshot || readFailed ? (
 					<section
 						data-testid="browser-inspector"
-						className="max-h-[40%] shrink-0 overflow-auto border-border-default border-t bg-container-elevated-bg p-12"
+						className="max-h-[40%] shrink-0 overflow-auto border-border-muted border-t bg-container-elevated-bg p-12"
 						aria-label={t("browser.inspect")}
 					>
 						<div className="mb-8 flex min-w-0 items-center gap-8">
