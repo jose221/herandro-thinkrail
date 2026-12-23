@@ -1,0 +1,125 @@
+import type {
+	RunDraft,
+	RunEnvironment,
+	RunParamsSchema,
+	RunScope,
+	RunSubScript,
+} from "@thinkrail/contracts";
+
+export interface RunGenerationRequest {
+	title: string;
+	instruction: string;
+	environment: RunEnvironment;
+	scope: RunScope;
+	tag: string;
+	existingDraft?: RunDraft | null;
+	feedback?: string;
+}
+
+export interface ParsedRunGeneration {
+	title: string;
+	summary: string;
+	tag: string;
+	script: string;
+	envText: string;
+	paramsSchema: RunParamsSchema | null;
+	subScripts: RunSubScript[];
+}
+
+export function buildRunGenerationPrompt(request: RunGenerationRequest): string {
+	const baseInstructions = [
+		"You generate reusable, safe, portable POSIX/Bash (.sh) automation scripts for ThinkRail's Ejecuciones (Runs) module.",
+		"Rules:",
+		"1. Return ONLY a single valid JSON object (no prose before or after, no markdown fences if possible).",
+		"2. JSON schema:",
+		'   { "title": string, "summary": string, "tag": string, "script": string, "envText": string, "paramsSchema": { "title"?: string, "description"?: string, "subScriptField"?: string, "fields": [{ "key": string, "title": string, "type": "text"|"textarea"|"number"|"boolean"|"select"|"secret", "placeholder"?: string, "example"?: string, "description"?: string, "defaultValue"?: string|number|boolean|null, "required"?: boolean, "options"?: [{ "label": string, "value": string }] }] } | null, "subScripts": [{ "id": string, "title": string, "description"?: string, "script": string }] }',
+		"3. Start every script with `#!/usr/bin/env bash` and `set -euo pipefail`.",
+		"4. Never hardcode secrets or personal credentials in `script` or `envText`. Leave sensitive keys blank in `envText` with a comment.",
+		'5. Reference `.env` and `paramsSchema` values strictly as environment variables (`"$KEY"`), never by raw string replacement.',
+		"6. If a parameter selects which sub-script to run, declare `subScriptField` in `paramsSchema` and include matching entries in `subScripts` (every sub-script automatically inherits the parent `.env`).",
+		"7. Use `defaultValue: null` for optional fields without a default.",
+		`Target environment: ${request.environment} (${request.environment === "sandbox" ? "isolated Docker sandbox container" : "user's host machine — add extra safety checks"}).`,
+		`Target scope: ${request.scope}.`,
+		`Preferred tag: ${request.tag || "automation"}.`,
+	];
+
+	if (request.existingDraft && request.feedback) {
+		return [
+			...baseInstructions,
+			"",
+			"Refine the existing draft below according to the user's feedback while keeping everything else intact:",
+			`Current title: ${request.existingDraft.title}`,
+			`Current summary: ${request.existingDraft.summary}`,
+			`Current script.sh:\n${request.existingDraft.script}`,
+			`Current .env:\n${request.existingDraft.envText}`,
+			`Current params.json:\n${JSON.stringify(request.existingDraft.paramsSchema, null, 2)}`,
+			`Current subScripts:\n${JSON.stringify(request.existingDraft.subScripts, null, 2)}`,
+			"",
+			`User improvement feedback:\n${request.feedback}`,
+		].join("\n");
+	}
+
+	return [
+		...baseInstructions,
+		"",
+		`Title: ${request.title}`,
+		`User instruction:\n${request.instruction}`,
+	].join("\n");
+}
+
+function extractJsonObject(raw: string): string | null {
+	const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+	const candidate = (fenced?.[1] ?? raw).trim();
+	const start = candidate.indexOf("{");
+	const end = candidate.lastIndexOf("}");
+	if (start === -1 || end === -1 || end <= start) return null;
+	return candidate.slice(start, end + 1);
+}
+
+export function parseRunGenerationResponse(
+	raw: string,
+	fallback: Pick<RunGenerationRequest, "title" | "tag">,
+): ParsedRunGeneration {
+	const jsonText = extractJsonObject(raw);
+	if (!jsonText) {
+		throw new Error("The AI response did not contain a valid JSON definition.");
+	}
+	const parsed = JSON.parse(jsonText) as Partial<ParsedRunGeneration>;
+	const script = typeof parsed.script === "string" ? parsed.script.trim() : "";
+	if (!script) {
+		throw new Error("The AI response did not include a script.sh body.");
+	}
+	const paramsSchema =
+		parsed.paramsSchema &&
+		typeof parsed.paramsSchema === "object" &&
+		Array.isArray(parsed.paramsSchema.fields)
+			? (parsed.paramsSchema as RunParamsSchema)
+			: null;
+	const subScripts = Array.isArray(parsed.subScripts)
+		? parsed.subScripts.filter(
+				(item): item is RunSubScript =>
+					Boolean(item) &&
+					typeof item.id === "string" &&
+					typeof item.title === "string" &&
+					typeof item.script === "string",
+			)
+		: [];
+	return {
+		title:
+			typeof parsed.title === "string" && parsed.title.trim()
+				? parsed.title.trim()
+				: fallback.title,
+		summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "",
+		tag:
+			typeof parsed.tag === "string" && parsed.tag.trim()
+				? parsed.tag.trim()
+				: fallback.tag || "automation",
+		script: script.endsWith("\n") ? script : `${script}\n`,
+		envText:
+			typeof parsed.envText === "string"
+				? parsed.envText
+				: "# Key=value variables (non-sensitive defaults only)\n",
+		paramsSchema,
+		subScripts,
+	};
+}

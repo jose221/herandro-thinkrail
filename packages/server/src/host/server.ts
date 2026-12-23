@@ -34,6 +34,7 @@ import {
 	MCP_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	RUNS_PROTOCOL_VERSION,
 	SANDBOX_TERMINAL_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
@@ -120,6 +121,7 @@ import {
 	setWorkspaceToolsHost,
 	watchUserMcpConfig,
 } from "../agent";
+import { setRunsToolsManager } from "../agent/runsTools";
 import {
 	type AnalyticsOptions,
 	initializeAnalytics,
@@ -207,6 +209,7 @@ import {
 	setProjectPublisher,
 } from "../projects";
 import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "../reviews";
+import { RunsManager } from "../runs";
 import {
 	closeAllSandboxTerminals,
 	hostMatchesAllowlist,
@@ -303,6 +306,7 @@ import {
 	releaseDisabledExtensionQueries,
 	requestErrorReport,
 	requestMethodDiagnostic,
+	setHostRunsManager,
 	setWorkspaceCreationAcp,
 	workspaceCreationHandoff,
 } from "./handlers";
@@ -829,6 +833,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.subscribe(WS_CHANNELS.debugEvent);
 				if (ws.data.protocolVersion >= FILE_EXECUTABLES_PROTOCOL_VERSION)
 					ws.subscribe(WS_CHANNELS.fileExecutablesEvent);
+				if (ws.data.protocolVersion >= RUNS_PROTOCOL_VERSION) {
+					ws.subscribe(WS_CHANNELS.runsOutput);
+					ws.subscribe(WS_CHANNELS.runsState);
+					ws.subscribe(WS_CHANNELS.runsGeneration);
+				}
 				ws.subscribe(WS_CHANNELS.projectUpdated);
 				ws.subscribe(WS_CHANNELS.terminalTabs);
 				if (ws.data.protocolVersion >= SANDBOX_TERMINAL_PROTOCOL_VERSION) {
@@ -1762,6 +1771,30 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setDebugPublisher((event) => {
 		publishScoped(WS_CHANNELS.debugEvent, event, { workspaceId: event.workspaceId });
 	});
+	const runsManager = new RunsManager({
+		resolveWorkspaceCwd: (workspaceId) => {
+			try {
+				return getWorkspace(workspaceId).worktreePath;
+			} catch {
+				return null;
+			}
+		},
+		resolveSandboxContainer: async (workspaceId) => {
+			const env = sandboxManager().environmentForWorkspace(workspaceId);
+			return env?.state === "running" ? sandboxContainerName(env) : null;
+		},
+		onOutput: (event) => {
+			publishScoped(WS_CHANNELS.runsOutput, event);
+		},
+		onState: (execution) => {
+			publishScoped(WS_CHANNELS.runsState, { execution });
+		},
+		onDraft: (draft) => {
+			publishScoped(WS_CHANNELS.runsGeneration, { draft });
+		},
+	});
+	setHostRunsManager(runsManager);
+	setRunsToolsManager(runsManager);
 	setDiagnosticsPublisher((push) => {
 		publishScoped(WS_CHANNELS.editorDiagnostics, push);
 	});

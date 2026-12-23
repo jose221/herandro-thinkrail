@@ -40,6 +40,7 @@ import {
 	RiListCheck3,
 	RiMailUnreadLine,
 	RiNodeTree,
+	RiPlayList2Line,
 	RiPushpinLine,
 	RiQuestionLine,
 	RiResetLeftLine,
@@ -91,6 +92,7 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	context: "workbench.tool.context",
 	resources: "workbench.tool.resources",
 	sandboxTerminal: "workbench.tool.sandboxTerminal",
+	runs: "workbench.tool.runs",
 	ssh: "workbench.tool.ssh",
 };
 
@@ -109,6 +111,7 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	context: RiDonutChartLine,
 	resources: RiStackLine,
 	sandboxTerminal: RiTerminalWindowLine,
+	runs: RiPlayList2Line,
 	ssh: RiServerLine,
 };
 

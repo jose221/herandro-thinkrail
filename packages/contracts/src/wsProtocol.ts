@@ -159,6 +159,14 @@ import type {
 	ReviewCommentStatus,
 	ReviewFixDetails,
 	ReviewSnapshot,
+	RunDefinition,
+	RunDraft,
+	RunEnvironment,
+	RunExecutionRecord,
+	RunListResult,
+	RunParamsSchema,
+	RunScope,
+	RunSubScript,
 	SavedHttpRequest,
 	SearchContext,
 	SearchKind,
@@ -291,7 +299,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 160;
+export const PROTOCOL_VERSION = 161;
+export const RUNS_PROTOCOL_VERSION = 161;
 export const GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION = 160;
 export const ACP_INTERACTION_PROTOCOL_VERSION = 159;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 158;
@@ -1033,6 +1042,17 @@ export const WS_METHODS = {
 	fileExecutablesMatch: "file.executables.match",
 	fileExecutablesRun: "file.executables.run",
 	fileExecutablesStop: "file.executables.stop",
+	runsList: "runs.list",
+	runsGet: "runs.get",
+	runsSave: "runs.save",
+	runsUpdateEnv: "runs.updateEnv",
+	runsDelete: "runs.delete",
+	runsExecute: "runs.execute",
+	runsStop: "runs.stop",
+	runsHistory: "runs.history",
+	runsGenerate: "runs.generate",
+	runsDraftGet: "runs.draft.get",
+	runsDraftDiscard: "runs.draft.discard",
 	fileExecutablesClearOutput: "file.executables.output.clear",
 	fileExecutablesAnalyze: "file.executables.analyze",
 	fileExecutablesAnalyzeStart: "file.executables.analyze.start",
@@ -1053,6 +1073,9 @@ export const WS_CHANNELS = {
 	androidLog: "android.log",
 	androidStatus: "android.status",
 	toolReveal: "tool.reveal",
+	runsOutput: "runs.output",
+	runsState: "runs.state",
+	runsGeneration: "runs.generation",
 	editorDiagnostics: "editor.diagnostics",
 	piEvent: "pi.event",
 	piExtensionUi: "pi.extensionUi",
@@ -2920,6 +2943,81 @@ export interface WsMethodMap {
 	};
 	"acp.session.setConfigOption": {
 		params: { workspaceId: string; sessionId: string; configId: string; value: string };
+		result: Ack;
+	};
+	"runs.list": {
+		params: { projectId: string };
+		result: RunListResult;
+	};
+	"runs.get": {
+		params: { id: string; scope: RunScope; projectId?: string };
+		result: RunDefinition;
+	};
+	"runs.save": {
+		params: {
+			id?: string;
+			title: string;
+			description: string;
+			scope: RunScope;
+			projectId?: string;
+			environment: RunEnvironment;
+			tag: string;
+			script: string;
+			envText?: string;
+			paramsSchema?: RunParamsSchema | null;
+			subScripts?: RunSubScript[];
+		};
+		result: RunDefinition;
+	};
+	"runs.updateEnv": {
+		params: { id: string; scope: RunScope; projectId?: string; envText: string };
+		result: RunDefinition;
+	};
+	"runs.delete": {
+		params: { id: string; scope: RunScope; projectId?: string };
+		result: Ack;
+	};
+	"runs.execute": {
+		params: {
+			id: string;
+			scope: RunScope;
+			projectId?: string;
+			workspaceId: string;
+			subScriptId?: string;
+			params?: Record<string, string | number | boolean | null>;
+		};
+		result: RunExecutionRecord;
+	};
+	"runs.stop": {
+		params: { executionId: string };
+		result: Ack;
+	};
+	"runs.history": {
+		params: { id: string; scope: RunScope; projectId?: string };
+		result: RunExecutionRecord[];
+	};
+	"runs.generate": {
+		params: {
+			projectId: string;
+			workspaceId: string;
+			title: string;
+			instruction: string;
+			environment: RunEnvironment;
+			scope: RunScope;
+			tag: string;
+			model?: string;
+			acpSelection?: AcpModelSelection;
+			draftId?: string;
+			feedback?: string;
+		};
+		result: { draftId: string };
+	};
+	"runs.draft.get": {
+		params: { draftId: string };
+		result: RunDraft | null;
+	};
+	"runs.draft.discard": {
+		params: { draftId: string };
 		result: Ack;
 	};
 }

@@ -27,6 +27,8 @@ import {
 	RiLineChartFill,
 	RiLineChartLine,
 	RiListCheck3,
+	RiPlayList2Fill,
+	RiPlayList2Line,
 	RiPlugFill,
 	RiPlugLine,
 	RiRobot2Fill,
@@ -132,6 +134,8 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 							<RiShieldCheckLine className="absolute -right-2 -bottom-2 size-8 text-feedback-success" />
 						</span>
 					);
+				case "runs":
+					return active ? <RiPlayList2Fill className={cls} /> : <RiPlayList2Line className={cls} />;
 				case "ssh":
 					return active ? <RiServerFill className={cls} /> : <RiServerLine className={cls} />;
 				default:

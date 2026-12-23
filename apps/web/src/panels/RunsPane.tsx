@@ -1,0 +1,1171 @@
+import {
+	RiAddLine,
+	RiCheckLine,
+	RiCloseCircleLine,
+	RiDeleteBinLine,
+	RiEdit2Line,
+	RiFileCopyLine,
+	RiHistoryLine,
+	RiLoader4Line,
+	RiPlayLine,
+	RiPlayList2Line,
+	RiSparkling2Line,
+	RiStopLine,
+} from "@remixicon/react";
+import {
+	RUNS_PROTOCOL_VERSION,
+	type RunDefinition,
+	type RunDraft,
+	type RunEnvironment,
+	type RunExecutionRecord,
+	type RunGenerationEvent,
+	type RunOutputEvent,
+	type RunParamsSchema,
+	type RunScope,
+	type RunStateEvent,
+	type ThinkingLevel,
+	WS_CHANNELS,
+} from "@thinkrail/contracts";
+import { useT } from "@thinkrail/locales/react";
+import { Button, IconButton } from "@thinkrail/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@thinkrail/ui/dialog";
+import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { cn } from "@thinkrail/ui/utils";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SelectedAcpModel } from "@/acp";
+import { useModelPreferences } from "@/chat/useModelPreferences";
+import { toast, useAppStore } from "../store";
+import { errorText, getTransport } from "../transport";
+import { AiModelConfigControl, toAcpModelSelection } from "./AiModelConfigControl";
+import { initialParamValues, RunParamsForm, type RunParamValues } from "./RunParamsForm";
+
+const INPUT_CLASS =
+	"h-32 w-full min-w-0 rounded-md border-0 bg-control-bg px-12 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring";
+
+const CODE_AREA_CLASS =
+	"min-h-192 w-full min-w-0 resize-y rounded-md border-0 bg-container-terminal-bg px-12 py-8 text-text-default tr-code-text-small placeholder:text-text-subtle focus-visible:focus-ring";
+
+const DEFAULT_SCRIPT = '#!/usr/bin/env bash\nset -euo pipefail\n\necho "Hello from Ejecuciones"\n';
+const DEFAULT_ENV = "# KEY=VALUE variables inherited by script.sh and sub-scripts\n";
+
+function parseParamsJson(raw: string): { schema: RunParamsSchema | null; error: boolean } {
+	const trimmed = raw.trim();
+	if (!trimmed) return { schema: null, error: false };
+	try {
+		const parsed = JSON.parse(trimmed) as unknown;
+		if (parsed && typeof parsed === "object" && Array.isArray((parsed as RunParamsSchema).fields)) {
+			return { schema: parsed as RunParamsSchema, error: false };
+		}
+		return { schema: null, error: true };
+	} catch {
+		return { schema: null, error: true };
+	}
+}
+
+function formatDuration(ms?: number): string {
+	if (ms === undefined) return "";
+	if (ms < 1000) return `${ms}ms`;
+	return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function EnvBadge({ environment }: { environment: RunEnvironment }) {
+	const t = useT();
+	const isHost = environment === "host";
+	return (
+		<span
+			className={cn(
+				"inline-flex shrink-0 items-center gap-4 rounded-full px-8 py-2 tr-text-metadata",
+				isHost
+					? "bg-feedback-error-subtle text-feedback-error"
+					: "bg-feedback-success-subtle text-feedback-success",
+			)}
+		>
+			<span
+				aria-hidden
+				className={cn("size-6 rounded-full", isHost ? "bg-feedback-error" : "bg-feedback-success")}
+			/>
+			{isHost ? t("runs.envHost") : t("runs.envSandbox")}
+		</span>
+	);
+}
+
+export function RunsPane({ workspaceId }: { workspaceId: string }) {
+	const t = useT();
+	const protocolVersion = useAppStore((state) => state.protocolVersion);
+	const workspace = useAppStore((state) =>
+		Object.values(state.workspaces)
+			.flat()
+			.find((w) => w.id === workspaceId),
+	);
+	const projectId = workspace?.projectId ?? "global";
+	const supported = protocolVersion !== null && protocolVersion >= RUNS_PROTOCOL_VERSION;
+	const models = useAppStore((state) => state.models);
+	const modelPrefs = useModelPreferences(models);
+
+	const [runs, setRuns] = useState<RunDefinition[]>([]);
+	const [tags, setTags] = useState<string[]>([]);
+	const [scopeFilter, setScopeFilter] = useState<"all" | RunScope>("all");
+	const [tagFilter, setTagFilter] = useState<string>("all");
+
+	// Manual editor modal
+	const [editorOpen, setEditorOpen] = useState(false);
+	const [editorTab, setEditorTab] = useState<"script" | "env" | "params" | "preview">("script");
+	const [editId, setEditId] = useState<string | undefined>(undefined);
+	const [editTitle, setEditTitle] = useState("");
+	const [editDescription, setEditDescription] = useState("");
+	const [editScope, setEditScope] = useState<RunScope>("project");
+	const [editEnvMode, setEditEnvMode] = useState<RunEnvironment>("sandbox");
+	const [editTag, setEditTag] = useState("automation");
+	const [editScript, setEditScript] = useState(DEFAULT_SCRIPT);
+	const [editEnvText, setEditEnvText] = useState(DEFAULT_ENV);
+	const [editParamsText, setEditParamsText] = useState("");
+	const [saving, setSaving] = useState(false);
+
+	// AI create / refine modal
+	const [aiOpen, setAiOpen] = useState(false);
+	const [aiTitle, setAiTitle] = useState("");
+	const [aiInstruction, setAiInstruction] = useState("");
+	const [aiScope, setAiScope] = useState<RunScope>("project");
+	const [aiEnvironment, setAiEnvironment] = useState<RunEnvironment>("sandbox");
+	const [aiTag, setAiTag] = useState("automation");
+	const [aiAcp, setAiAcp] = useState<SelectedAcpModel | null>(null);
+	const [aiModel, setAiModel] = useState<string>("");
+	const [aiLevel, setAiLevel] = useState<ThinkingLevel>("medium");
+	const [aiDraft, setAiDraft] = useState<RunDraft | null>(null);
+	const [aiFeedback, setAiFeedback] = useState("");
+	const [aiTab, setAiTab] = useState<"summary" | "script" | "env" | "params" | "preview">(
+		"summary",
+	);
+
+	// Execute modal
+	const [execRun, setExecRun] = useState<RunDefinition | null>(null);
+	const [execValues, setExecValues] = useState<RunParamValues>({});
+	const [execSubScript, setExecSubScript] = useState<string>("");
+	const [activeExecution, setActiveExecution] = useState<RunExecutionRecord | null>(null);
+	const activeExecutionIdRef = useRef<string | null>(null);
+	const [execOutput, setExecOutput] = useState("");
+	const outputEndRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		activeExecutionIdRef.current = activeExecution?.executionId ?? null;
+	}, [activeExecution]);
+
+	// History modal
+	const [historyRun, setHistoryRun] = useState<RunDefinition | null>(null);
+	const [historyRecords, setHistoryRecords] = useState<RunExecutionRecord[]>([]);
+
+	const refresh = useCallback(async () => {
+		if (!supported) return;
+		try {
+			const res = await getTransport().request("runs.list", { projectId });
+			setRuns(res.runs);
+			setTags(res.tags);
+		} catch (error) {
+			toast.error(errorText(error));
+		}
+	}, [projectId, supported]);
+
+	useEffect(() => {
+		void refresh();
+	}, [refresh]);
+
+	useEffect(() => {
+		if (!supported) return;
+		const transport = getTransport();
+		const unsubOutput = transport.subscribe(WS_CHANNELS.runsOutput, (data) => {
+			const event = data as RunOutputEvent;
+			if (activeExecutionIdRef.current === event.executionId) {
+				setExecOutput((prev) => `${prev}${event.chunk}`);
+			}
+		});
+		const unsubState = transport.subscribe(WS_CHANNELS.runsState, (data) => {
+			const event = data as RunStateEvent;
+			if (activeExecutionIdRef.current === event.execution.executionId) {
+				setActiveExecution(event.execution);
+				if (event.execution.state !== "running") {
+					setExecOutput(event.execution.output);
+				}
+			}
+			if (event.execution.state !== "running") {
+				void refresh();
+			}
+		});
+		const unsubDraft = transport.subscribe(WS_CHANNELS.runsGeneration, (data) => {
+			const event = data as RunGenerationEvent;
+			setAiDraft((current) =>
+				!current || current.draftId === event.draft.draftId ? event.draft : current,
+			);
+		});
+		return () => {
+			unsubOutput();
+			unsubState();
+			unsubDraft();
+		};
+	}, [refresh, supported]);
+
+	useEffect(() => {
+		if (execOutput) {
+			outputEndRef.current?.scrollIntoView({ behavior: "smooth" });
+		}
+	}, [execOutput]);
+
+	const filteredRuns = useMemo(
+		() =>
+			runs.filter(
+				(run) =>
+					(scopeFilter === "all" || run.scope === scopeFilter) &&
+					(tagFilter === "all" || run.tag === tagFilter),
+			),
+		[runs, scopeFilter, tagFilter],
+	);
+
+	const parsedEditParams = useMemo(() => parseParamsJson(editParamsText), [editParamsText]);
+	const [previewValues, setPreviewValues] = useState<RunParamValues>({});
+
+	const openManualCreate = () => {
+		setEditId(undefined);
+		setEditTitle("");
+		setEditDescription("");
+		setEditScope("project");
+		setEditEnvMode("sandbox");
+		setEditTag("automation");
+		setEditScript(DEFAULT_SCRIPT);
+		setEditEnvText(DEFAULT_ENV);
+		setEditParamsText("");
+		setEditorTab("script");
+		setEditorOpen(true);
+	};
+
+	const openEdit = (run: RunDefinition) => {
+		setEditId(run.id);
+		setEditTitle(run.title);
+		setEditDescription(run.description);
+		setEditScope(run.scope);
+		setEditEnvMode(run.environment);
+		setEditTag(run.tag);
+		setEditScript(run.script);
+		setEditEnvText(run.envText);
+		setEditParamsText(run.paramsSchema ? JSON.stringify(run.paramsSchema, null, 2) : "");
+		setEditorTab("script");
+		setEditorOpen(true);
+	};
+
+	const saveManual = async () => {
+		if (!editTitle.trim() || !editScript.trim() || parsedEditParams.error) return;
+		setSaving(true);
+		try {
+			await getTransport().request("runs.save", {
+				...(editId ? { id: editId } : {}),
+				title: editTitle.trim(),
+				description: editDescription.trim(),
+				scope: editScope,
+				...(editScope === "project" ? { projectId } : {}),
+				environment: editEnvMode,
+				tag: editTag.trim() || "automation",
+				script: editScript,
+				envText: editEnvText,
+				paramsSchema: parsedEditParams.schema,
+			});
+			setEditorOpen(false);
+			toast.success(t("runs.saved"));
+			await refresh();
+		} catch (error) {
+			toast.error(errorText(error));
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const deleteRun = async (run: RunDefinition) => {
+		try {
+			await getTransport().request("runs.delete", {
+				id: run.id,
+				scope: run.scope,
+				...(run.projectId ? { projectId: run.projectId } : {}),
+			});
+			toast.success(t("runs.deleted"));
+			await refresh();
+		} catch (error) {
+			toast.error(errorText(error));
+		}
+	};
+
+	const openExecute = (run: RunDefinition) => {
+		setExecRun(run);
+		setExecValues(initialParamValues(run.paramsSchema));
+		setExecSubScript(run.subScripts[0]?.id ?? "");
+		setActiveExecution(null);
+		setExecOutput("");
+	};
+
+	const runNow = async () => {
+		if (!execRun) return;
+		setExecOutput("");
+		try {
+			const record = await getTransport().request("runs.execute", {
+				id: execRun.id,
+				scope: execRun.scope,
+				...(execRun.projectId ? { projectId: execRun.projectId } : {}),
+				workspaceId,
+				...(execSubScript ? { subScriptId: execSubScript } : {}),
+				params: execValues,
+			});
+			activeExecutionIdRef.current = record.executionId;
+			setActiveExecution(record);
+		} catch (error) {
+			toast.error(errorText(error));
+		}
+	};
+
+	const stopActive = async () => {
+		if (!activeExecution) return;
+		try {
+			await getTransport().request("runs.stop", { executionId: activeExecution.executionId });
+		} catch (error) {
+			toast.error(errorText(error));
+		}
+	};
+
+	const openHistory = async (run: RunDefinition) => {
+		setHistoryRun(run);
+		try {
+			const list = await getTransport().request("runs.history", {
+				id: run.id,
+				scope: run.scope,
+				...(run.projectId ? { projectId: run.projectId } : {}),
+			});
+			setHistoryRecords(list);
+		} catch (error) {
+			toast.error(errorText(error));
+		}
+	};
+
+	const triggerAiGenerate = async (feedback?: string) => {
+		if (!aiTitle.trim() && !aiDraft) return;
+		if (!feedback && !aiInstruction.trim()) return;
+		try {
+			const acpSelection = toAcpModelSelection(aiAcp);
+			const res = await getTransport().request("runs.generate", {
+				projectId,
+				workspaceId,
+				title: aiTitle.trim() || aiDraft?.title || "Run",
+				instruction: aiInstruction.trim(),
+				environment: aiEnvironment,
+				scope: aiScope,
+				tag: aiTag.trim() || "automation",
+				...(acpSelection ? { acpSelection } : aiModel ? { model: aiModel } : {}),
+				...(aiDraft ? { draftId: aiDraft.draftId } : {}),
+				...(feedback ? { feedback } : {}),
+			});
+			setAiDraft((current) =>
+				current?.draftId === res.draftId
+					? { ...current, status: "generating" }
+					: {
+							draftId: res.draftId,
+							status: "generating",
+							title: aiTitle.trim(),
+							summary: "",
+							scope: aiScope,
+							...(aiScope === "project" ? { projectId } : {}),
+							environment: aiEnvironment,
+							tag: aiTag.trim() || "automation",
+							script: "",
+							envText: "",
+							paramsSchema: null,
+							subScripts: [],
+							revision: 1,
+							updatedAt: Date.now(),
+						},
+			);
+			setAiFeedback("");
+		} catch (error) {
+			toast.error(errorText(error));
+		}
+	};
+
+	const saveAiDraft = async () => {
+		if (!aiDraft?.script.trim()) return;
+		setSaving(true);
+		try {
+			await getTransport().request("runs.save", {
+				title: aiDraft.title,
+				description: aiDraft.summary,
+				scope: aiDraft.scope,
+				...(aiDraft.scope === "project" ? { projectId } : {}),
+				environment: aiDraft.environment,
+				tag: aiDraft.tag,
+				script: aiDraft.script,
+				envText: aiDraft.envText,
+				paramsSchema: aiDraft.paramsSchema,
+				subScripts: aiDraft.subScripts,
+			});
+			await getTransport().request("runs.draft.discard", { draftId: aiDraft.draftId });
+			setAiDraft(null);
+			setAiOpen(false);
+			toast.success(t("runs.saved"));
+			await refresh();
+		} catch (error) {
+			toast.error(errorText(error));
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	if (!supported) {
+		return (
+			<div className="flex h-full items-center justify-center p-16 text-text-muted tr-text-ui">
+				{t("runs.hostTooOld")}
+			</div>
+		);
+	}
+
+	const selectedModelObj = models.find((m) => `${m.provider}/${m.id}` === aiModel) ?? null;
+
+	return (
+		<div
+			data-testid="runs-pane"
+			className="flex h-full min-h-0 min-w-0 flex-col bg-container-content-bg"
+		>
+			<div className="flex shrink-0 flex-wrap items-center justify-between gap-6 border-border-muted border-b bg-container-content-bg px-12 py-8">
+				<div className="flex min-w-0 flex-wrap items-center gap-6">
+					<div className="flex items-center gap-2 rounded-md bg-container-elevated-bg p-2">
+						<ToggleSegment
+							testid="runs-scope-all"
+							label={t("runs.scopeAll")}
+							active={scopeFilter === "all"}
+							onClick={() => setScopeFilter("all")}
+						/>
+						<ToggleSegment
+							testid="runs-scope-project"
+							label={t("runs.scopeProject")}
+							active={scopeFilter === "project"}
+							onClick={() => setScopeFilter("project")}
+						/>
+						<ToggleSegment
+							testid="runs-scope-global"
+							label={t("runs.scopeGlobal")}
+							active={scopeFilter === "global"}
+							onClick={() => setScopeFilter("global")}
+						/>
+					</div>
+					{tags.length > 0 ? (
+						<div className="flex min-w-0 flex-wrap items-center gap-4">
+							<button
+								type="button"
+								onClick={() => setTagFilter("all")}
+								className={cn(
+									"rounded-full px-8 py-2 tr-text-metadata transition-colors",
+									tagFilter === "all"
+										? "bg-control-bg-selected text-text-default"
+										: "bg-container-elevated-bg text-text-muted hover:text-text-default",
+								)}
+							>
+								{t("runs.tagAll")}
+							</button>
+							{tags.map((tag) => (
+								<button
+									key={tag}
+									type="button"
+									onClick={() => setTagFilter(tag)}
+									className={cn(
+										"rounded-full px-8 py-2 tr-text-metadata transition-colors",
+										tagFilter === tag
+											? "bg-control-bg-selected text-text-default"
+											: "bg-container-elevated-bg text-text-muted hover:text-text-default",
+									)}
+								>
+									{tag}
+								</button>
+							))}
+						</div>
+					) : null}
+				</div>
+				<div className="flex shrink-0 items-center gap-4">
+					<Button
+						type="button"
+						variant="ghost"
+						size="s"
+						iconLeft={RiAddLine}
+						onClick={openManualCreate}
+						data-testid="runs-new-manual"
+					>
+						{t("runs.newManual")}
+					</Button>
+					<Button
+						type="button"
+						variant="primary"
+						size="s"
+						iconLeft={RiSparkling2Line}
+						onClick={() => {
+							setAiOpen(true);
+							if (!aiDraft) {
+								setAiTitle("");
+								setAiInstruction("");
+								setAiScope("project");
+								setAiEnvironment("sandbox");
+								setAiTag("automation");
+							}
+						}}
+						data-testid="runs-new-ai"
+					>
+						{t("runs.newWithAi")}
+					</Button>
+				</div>
+			</div>
+
+			{aiDraft && !aiOpen ? (
+				<button
+					type="button"
+					onClick={() => setAiOpen(true)}
+					className="flex shrink-0 items-center justify-between gap-8 border-border-muted border-b bg-container-elevated-bg px-12 py-6 text-left tr-text-metadata text-text-default hover:bg-control-bg-hovered"
+				>
+					<span className="inline-flex items-center gap-6">
+						{aiDraft.status === "generating" ? (
+							<RiLoader4Line className="size-14 animate-spin text-feedback-info" />
+						) : aiDraft.status === "ready" ? (
+							<RiCheckLine className="size-14 text-feedback-success" />
+						) : (
+							<RiCloseCircleLine className="size-14 text-feedback-error" />
+						)}
+						{aiDraft.title}
+					</span>
+					<span className="text-text-subtle">{aiDraft.status}</span>
+				</button>
+			) : null}
+
+			<div className="min-h-0 flex-1 overflow-auto p-12">
+				{filteredRuns.length === 0 ? (
+					<div className="flex h-full flex-col items-center justify-center gap-8 p-16 text-center">
+						<div className="flex size-40 items-center justify-center rounded-full bg-container-elevated-bg text-text-muted">
+							<RiPlayList2Line className="size-20" aria-hidden />
+						</div>
+						<p className="max-w-md text-text-muted tr-text-ui">{t("runs.empty")}</p>
+					</div>
+				) : (
+					<ul className="flex flex-col gap-8">
+						{filteredRuns.map((run) => (
+							<li
+								key={`${run.scope}:${run.id}`}
+								data-testid="run-card"
+								className="flex flex-col gap-8 rounded-md bg-container-elevated-bg p-12"
+							>
+								<div className="flex flex-wrap items-start justify-between gap-8">
+									<div className="flex min-w-0 flex-1 flex-col gap-4">
+										<div className="flex flex-wrap items-center gap-6">
+											<span className="truncate tr-title-compact text-text-default">
+												{run.title}
+											</span>
+											<EnvBadge environment={run.environment} />
+											<span className="rounded-full bg-control-bg px-8 py-2 tr-text-metadata text-text-muted">
+												{run.scope === "global" ? t("runs.scopeGlobal") : t("runs.scopeProject")}
+											</span>
+											<span className="rounded-full bg-control-bg px-8 py-2 tr-code-text-small text-text-muted">
+												{run.tag}
+											</span>
+											{run.paramsSchema?.fields.length ? (
+												<span className="rounded-full bg-control-bg px-8 py-2 tr-text-metadata text-text-subtle">
+													{t("runs.hasForm")}
+												</span>
+											) : null}
+										</div>
+										{run.description ? (
+											<p className="text-text-muted tr-text-metadata">{run.description}</p>
+										) : null}
+									</div>
+									<div className="flex shrink-0 items-center gap-2">
+										<Button
+											type="button"
+											variant="primary"
+											size="s"
+											iconLeft={RiPlayLine}
+											onClick={() => openExecute(run)}
+											data-testid={`run-execute-${run.id}`}
+										>
+											{t("runs.execute")}
+										</Button>
+										<IconButton
+											size="s"
+											variant="ghost"
+											icon={RiHistoryLine}
+											label={t("runs.history")}
+											tooltip={t("runs.history")}
+											onClick={() => void openHistory(run)}
+										/>
+										<IconButton
+											size="s"
+											variant="ghost"
+											icon={RiEdit2Line}
+											label={t("runs.edit")}
+											tooltip={t("runs.edit")}
+											onClick={() => openEdit(run)}
+										/>
+										<IconButton
+											size="s"
+											variant="ghost"
+											icon={RiDeleteBinLine}
+											label={t("runs.delete")}
+											tooltip={t("runs.delete")}
+											onClick={() => void deleteRun(run)}
+										/>
+									</div>
+								</div>
+								{run.lastRun ? (
+									<div className="flex items-center gap-6 text-text-subtle tr-text-metadata">
+										<span
+											className={cn(
+												run.lastRun.state === "succeeded"
+													? "text-feedback-success"
+													: run.lastRun.state === "failed"
+														? "text-feedback-error"
+														: "text-feedback-info",
+											)}
+										>
+											{run.lastRun.state}
+										</span>
+										{run.lastRun.exitCode !== undefined && run.lastRun.exitCode !== null ? (
+											<span>{`exit ${run.lastRun.exitCode}`}</span>
+										) : null}
+										{run.lastRun.durationMs !== undefined ? (
+											<span>{formatDuration(run.lastRun.durationMs)}</span>
+										) : null}
+									</div>
+								) : null}
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+
+			{/* Manual Editor Dialog */}
+			<Dialog open={editorOpen} onOpenChange={setEditorOpen}>
+				<DialogContent className="max-h-[90dvh] max-w-[44rem] overflow-y-auto">
+					<DialogHeader>
+						<DialogTitle>{editId ? t("runs.edit") : t("runs.newManual")}</DialogTitle>
+					</DialogHeader>
+					<div className="flex min-w-0 flex-col gap-12">
+						<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+							<label className="flex flex-col gap-4">
+								<span className="text-text-muted tr-text-metadata">{t("runs.fieldTitle")}</span>
+								<input
+									value={editTitle}
+									onChange={(e) => setEditTitle(e.currentTarget.value)}
+									className={INPUT_CLASS}
+								/>
+							</label>
+							<label className="flex flex-col gap-4">
+								<span className="text-text-muted tr-text-metadata">{t("runs.tagLabel")}</span>
+								<input
+									value={editTag}
+									list="runs-tags-datalist"
+									placeholder={t("runs.tagPlaceholder")}
+									onChange={(e) => setEditTag(e.currentTarget.value)}
+									className={INPUT_CLASS}
+								/>
+								<datalist id="runs-tags-datalist">
+									{tags.map((tag) => (
+										<option key={tag} value={tag} />
+									))}
+								</datalist>
+							</label>
+						</div>
+						<label className="flex flex-col gap-4">
+							<span className="text-text-muted tr-text-metadata">{t("runs.fieldDescription")}</span>
+							<input
+								value={editDescription}
+								onChange={(e) => setEditDescription(e.currentTarget.value)}
+								className={INPUT_CLASS}
+							/>
+						</label>
+						<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+							<label className="flex flex-col gap-4">
+								<span className="text-text-muted tr-text-metadata">
+									{t("runs.fieldEnvironment")}
+								</span>
+								<select
+									value={editEnvMode}
+									onChange={(e) => setEditEnvMode(e.currentTarget.value as RunEnvironment)}
+									className={cn(INPUT_CLASS, "cursor-pointer")}
+								>
+									<option value="sandbox">{t("runs.envSandbox")}</option>
+									<option value="host">{t("runs.envHost")}</option>
+								</select>
+							</label>
+							<label className="flex flex-col gap-4">
+								<span className="text-text-muted tr-text-metadata">{t("runs.fieldScope")}</span>
+								<select
+									value={editScope}
+									onChange={(e) => setEditScope(e.currentTarget.value as RunScope)}
+									className={cn(INPUT_CLASS, "cursor-pointer")}
+								>
+									<option value="project">{t("runs.scopeProject")}</option>
+									<option value="global">{t("runs.scopeGlobal")}</option>
+								</select>
+							</label>
+						</div>
+
+						<div className="flex flex-wrap gap-4 border-border-muted border-b pb-6">
+							<ToggleSegment
+								testid="runs-edit-tab-script"
+								label={t("runs.tabScript")}
+								active={editorTab === "script"}
+								onClick={() => setEditorTab("script")}
+							/>
+							<ToggleSegment
+								testid="runs-edit-tab-env"
+								label={t("runs.tabEnv")}
+								active={editorTab === "env"}
+								onClick={() => setEditorTab("env")}
+							/>
+							<ToggleSegment
+								testid="runs-edit-tab-params"
+								label={t("runs.tabParams")}
+								active={editorTab === "params"}
+								onClick={() => setEditorTab("params")}
+							/>
+							<ToggleSegment
+								testid="runs-edit-tab-preview"
+								label={t("runs.tabPreview")}
+								active={editorTab === "preview"}
+								onClick={() => {
+									setPreviewValues(initialParamValues(parsedEditParams.schema));
+									setEditorTab("preview");
+								}}
+							/>
+						</div>
+
+						{editorTab === "script" ? (
+							<textarea
+								value={editScript}
+								onChange={(e) => setEditScript(e.currentTarget.value)}
+								rows={10}
+								className={CODE_AREA_CLASS}
+							/>
+						) : editorTab === "env" ? (
+							<div className="flex flex-col gap-6">
+								<p className="text-text-subtle tr-text-metadata">{t("runs.envManualNote")}</p>
+								<textarea
+									value={editEnvText}
+									onChange={(e) => setEditEnvText(e.currentTarget.value)}
+									rows={8}
+									className={CODE_AREA_CLASS}
+								/>
+							</div>
+						) : editorTab === "params" ? (
+							<div className="flex flex-col gap-6">
+								<textarea
+									value={editParamsText}
+									onChange={(e) => setEditParamsText(e.currentTarget.value)}
+									rows={10}
+									placeholder='{"title":"Params","fields":[{"key":"ENV","title":"Environment","type":"select","defaultValue":null,"options":[{"label":"Staging","value":"staging"}]}]}'
+									className={CODE_AREA_CLASS}
+								/>
+								{parsedEditParams.error ? (
+									<p className="text-feedback-error tr-text-metadata">
+										{t("runs.paramsInvalidJson")}
+									</p>
+								) : null}
+							</div>
+						) : parsedEditParams.schema ? (
+							<RunParamsForm
+								schema={parsedEditParams.schema}
+								values={previewValues}
+								onChange={setPreviewValues}
+							/>
+						) : (
+							<p className="text-text-muted tr-text-metadata">{t("runs.paramsInvalidJson")}</p>
+						)}
+					</div>
+					<DialogFooter>
+						<Button variant="ghost" onClick={() => setEditorOpen(false)}>
+							{t("runs.cancel")}
+						</Button>
+						<Button
+							variant="primary"
+							loading={saving}
+							disabled={saving || !editTitle.trim() || !editScript.trim() || parsedEditParams.error}
+							onClick={() => void saveManual()}
+						>
+							{t("runs.save")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			{/* AI Create & Refine Dialog */}
+			<Dialog open={aiOpen} onOpenChange={setAiOpen}>
+				<DialogContent className="max-h-[90dvh] max-w-[46rem] overflow-y-auto">
+					<DialogHeader>
+						<DialogTitle>{t("runs.newWithAi")}</DialogTitle>
+					</DialogHeader>
+					<div className="flex min-w-0 flex-col gap-12">
+						{!aiDraft ? (
+							<>
+								<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+									<label className="flex flex-col gap-4">
+										<span className="text-text-muted tr-text-metadata">{t("runs.fieldTitle")}</span>
+										<input
+											value={aiTitle}
+											onChange={(e) => setAiTitle(e.currentTarget.value)}
+											className={INPUT_CLASS}
+										/>
+									</label>
+									<label className="flex flex-col gap-4">
+										<span className="text-text-muted tr-text-metadata">{t("runs.tagLabel")}</span>
+										<input
+											value={aiTag}
+											list="runs-tags-datalist"
+											placeholder={t("runs.tagPlaceholder")}
+											onChange={(e) => setAiTag(e.currentTarget.value)}
+											className={INPUT_CLASS}
+										/>
+									</label>
+								</div>
+								<label className="flex flex-col gap-4">
+									<span className="text-text-muted tr-text-metadata">
+										{t("runs.fieldInstruction")}
+									</span>
+									<textarea
+										value={aiInstruction}
+										onChange={(e) => setAiInstruction(e.currentTarget.value)}
+										placeholder={t("runs.fieldInstructionPlaceholder")}
+										rows={4}
+										className="w-full min-w-0 resize-y rounded-md border-0 bg-control-bg px-12 py-8 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring"
+									/>
+								</label>
+								<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+									<label className="flex flex-col gap-4">
+										<span className="text-text-muted tr-text-metadata">
+											{t("runs.fieldEnvironment")}
+										</span>
+										<select
+											value={aiEnvironment}
+											onChange={(e) => setAiEnvironment(e.currentTarget.value as RunEnvironment)}
+											className={cn(INPUT_CLASS, "cursor-pointer")}
+										>
+											<option value="sandbox">{t("runs.envSandbox")}</option>
+											<option value="host">{t("runs.envHost")}</option>
+										</select>
+									</label>
+									<label className="flex flex-col gap-4">
+										<span className="text-text-muted tr-text-metadata">{t("runs.fieldScope")}</span>
+										<select
+											value={aiScope}
+											onChange={(e) => setAiScope(e.currentTarget.value as RunScope)}
+											className={cn(INPUT_CLASS, "cursor-pointer")}
+										>
+											<option value="project">{t("runs.scopeProject")}</option>
+											<option value="global">{t("runs.scopeGlobal")}</option>
+										</select>
+									</label>
+								</div>
+								<div className="flex flex-col gap-4">
+									<span className="text-text-muted tr-text-metadata">{t("runs.fieldModel")}</span>
+									<AiModelConfigControl
+										models={models}
+										currentModel={selectedModelObj}
+										level={aiLevel}
+										refreshing={false}
+										onRefresh={() => {}}
+										preferences={modelPrefs}
+										selectedAcp={aiAcp}
+										onSelectNormal={(sel) => {
+											setAiAcp(null);
+											setAiModel(`${sel.model.provider}/${sel.model.id}`);
+											if (sel.level) setAiLevel(sel.level);
+										}}
+										onSelectNormalLevel={setAiLevel}
+										onSelectAcp={setAiAcp}
+										projectId={projectId}
+										workspaceId={workspaceId}
+									/>
+								</div>
+							</>
+						) : (
+							<div className="flex flex-col gap-12">
+								<div className="flex flex-wrap items-center gap-6">
+									<span className="tr-title-compact text-text-default">{aiDraft.title}</span>
+									<EnvBadge environment={aiDraft.environment} />
+									<span className="rounded-full bg-control-bg px-8 py-2 tr-code-text-small text-text-muted">
+										{aiDraft.tag}
+									</span>
+									{aiDraft.status === "generating" ? (
+										<span className="inline-flex items-center gap-4 text-feedback-info tr-text-metadata">
+											<RiLoader4Line className="size-12 animate-spin" />
+											{t("runs.aiGenerating")}
+										</span>
+									) : null}
+								</div>
+								{aiDraft.error ? (
+									<p className="rounded-md bg-feedback-error-subtle px-12 py-8 text-feedback-error tr-text-metadata">
+										{aiDraft.error}
+									</p>
+								) : null}
+								<div className="flex flex-wrap gap-4 border-border-muted border-b pb-6">
+									<ToggleSegment
+										testid="runs-ai-tab-summary"
+										label={t("runs.aiSummary")}
+										active={aiTab === "summary"}
+										onClick={() => setAiTab("summary")}
+									/>
+									<ToggleSegment
+										testid="runs-ai-tab-script"
+										label={t("runs.tabScript")}
+										active={aiTab === "script"}
+										onClick={() => setAiTab("script")}
+									/>
+									<ToggleSegment
+										testid="runs-ai-tab-env"
+										label={t("runs.tabEnv")}
+										active={aiTab === "env"}
+										onClick={() => setAiTab("env")}
+									/>
+									<ToggleSegment
+										testid="runs-ai-tab-params"
+										label={t("runs.tabParams")}
+										active={aiTab === "params"}
+										onClick={() => setAiTab("params")}
+									/>
+									<ToggleSegment
+										testid="runs-ai-tab-preview"
+										label={t("runs.tabPreview")}
+										active={aiTab === "preview"}
+										onClick={() => {
+											setPreviewValues(initialParamValues(aiDraft.paramsSchema));
+											setAiTab("preview");
+										}}
+									/>
+								</div>
+								{aiTab === "summary" ? (
+									<p className="rounded-md bg-container-elevated-bg p-12 text-text-default tr-text-ui">
+										{aiDraft.summary || t("runs.aiGenerating")}
+									</p>
+								) : aiTab === "script" ? (
+									<pre className="max-h-240 overflow-auto rounded-md bg-container-terminal-bg p-12 tr-code-text-small text-text-default">
+										{aiDraft.script}
+									</pre>
+								) : aiTab === "env" ? (
+									<pre className="max-h-240 overflow-auto rounded-md bg-container-terminal-bg p-12 tr-code-text-small text-text-default">
+										{aiDraft.envText}
+									</pre>
+								) : aiTab === "params" ? (
+									<pre className="max-h-240 overflow-auto rounded-md bg-container-terminal-bg p-12 tr-code-text-small text-text-default">
+										{aiDraft.paramsSchema ? JSON.stringify(aiDraft.paramsSchema, null, 2) : "null"}
+									</pre>
+								) : aiDraft.paramsSchema ? (
+									<RunParamsForm
+										schema={aiDraft.paramsSchema}
+										values={previewValues}
+										onChange={setPreviewValues}
+									/>
+								) : null}
+
+								<div className="flex items-center gap-6">
+									<input
+										value={aiFeedback}
+										onChange={(e) => setAiFeedback(e.currentTarget.value)}
+										placeholder={t("runs.aiRefinePlaceholder")}
+										disabled={aiDraft.status === "generating"}
+										className={INPUT_CLASS}
+									/>
+									<Button
+										variant="ghost"
+										iconLeft={RiSparkling2Line}
+										disabled={aiDraft.status === "generating" || !aiFeedback.trim()}
+										onClick={() => void triggerAiGenerate(aiFeedback.trim())}
+									>
+										{t("runs.aiRefine")}
+									</Button>
+								</div>
+							</div>
+						)}
+					</div>
+					<DialogFooter>
+						{aiDraft ? (
+							<Button
+								variant="ghost"
+								onClick={() => {
+									void getTransport()
+										.request("runs.draft.discard", { draftId: aiDraft.draftId })
+										.catch(() => {});
+									setAiDraft(null);
+								}}
+							>
+								{t("runs.cancel")}
+							</Button>
+						) : (
+							<Button variant="ghost" onClick={() => setAiOpen(false)}>
+								{t("runs.cancel")}
+							</Button>
+						)}
+						{!aiDraft ? (
+							<Button
+								variant="primary"
+								iconLeft={RiSparkling2Line}
+								disabled={!aiTitle.trim() || !aiInstruction.trim()}
+								onClick={() => void triggerAiGenerate()}
+							>
+								{t("runs.aiGenerate")}
+							</Button>
+						) : (
+							<Button
+								variant="primary"
+								loading={saving}
+								disabled={saving || aiDraft.status !== "ready" || !aiDraft.script.trim()}
+								onClick={() => void saveAiDraft()}
+							>
+								{t("runs.save")}
+							</Button>
+						)}
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			{/* Execute Dialog */}
+			<Dialog open={Boolean(execRun)} onOpenChange={(open) => !open && setExecRun(null)}>
+				<DialogContent className="max-h-[90dvh] max-w-[44rem] overflow-y-auto">
+					<DialogHeader>
+						<DialogTitle className="flex items-center gap-8">
+							<span>{execRun?.title}</span>
+							{execRun ? <EnvBadge environment={execRun.environment} /> : null}
+						</DialogTitle>
+					</DialogHeader>
+					{execRun ? (
+						<div className="flex min-w-0 flex-col gap-12">
+							{execRun.environment === "host" ? (
+								<p className="rounded-md bg-feedback-error-subtle px-12 py-8 text-feedback-error tr-text-metadata">
+									{t("runs.envHostWarning")}
+								</p>
+							) : null}
+							{execRun.subScripts.length > 0 ? (
+								<label className="flex flex-col gap-4">
+									<span className="text-text-muted tr-text-metadata">
+										{t("runs.subScriptLabel")}
+									</span>
+									<select
+										value={execSubScript}
+										onChange={(e) => setExecSubScript(e.currentTarget.value)}
+										className={cn(INPUT_CLASS, "cursor-pointer")}
+									>
+										<option value="">{execRun.title}</option>
+										{execRun.subScripts.map((sub) => (
+											<option key={sub.id} value={sub.id}>
+												{sub.title}
+											</option>
+										))}
+									</select>
+								</label>
+							) : null}
+							{execRun.paramsSchema ? (
+								<RunParamsForm
+									schema={execRun.paramsSchema}
+									values={execValues}
+									disabled={activeExecution?.state === "running"}
+									onChange={setExecValues}
+								/>
+							) : null}
+							{activeExecution || execOutput ? (
+								<div className="flex flex-col gap-6">
+									<div className="flex items-center justify-between gap-8">
+										<span className="tr-text-eyebrow text-text-muted">{t("runs.outputTitle")}</span>
+										<div className="flex items-center gap-4">
+											{activeExecution ? (
+												<span className="tabular-nums text-text-subtle tr-text-metadata">
+													{`${activeExecution.state}${activeExecution.exitCode !== undefined && activeExecution.exitCode !== null ? ` · exit ${activeExecution.exitCode}` : ""}${activeExecution.durationMs !== undefined ? ` · ${formatDuration(activeExecution.durationMs)}` : ""}`}
+												</span>
+											) : null}
+											<IconButton
+												size="s"
+												variant="ghost"
+												icon={RiFileCopyLine}
+												label={t("common.copy")}
+												tooltip={t("common.copy")}
+												onClick={() => void navigator.clipboard.writeText(execOutput)}
+											/>
+										</div>
+									</div>
+									<pre className="max-h-240 min-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md bg-container-terminal-bg p-12 tr-code-text-small text-text-default">
+										{execOutput || "…"}
+										<div ref={outputEndRef} />
+									</pre>
+								</div>
+							) : null}
+						</div>
+					) : null}
+					<DialogFooter>
+						{activeExecution?.state === "running" ? (
+							<Button variant="ghost" iconLeft={RiStopLine} onClick={() => void stopActive()}>
+								{t("runs.stop")}
+							</Button>
+						) : (
+							<Button variant="ghost" onClick={() => setExecRun(null)}>
+								{t("runs.cancel")}
+							</Button>
+						)}
+						<Button
+							variant="primary"
+							iconLeft={RiPlayLine}
+							disabled={activeExecution?.state === "running"}
+							onClick={() => void runNow()}
+						>
+							{t("runs.execute")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			{/* History Dialog */}
+			<Dialog open={Boolean(historyRun)} onOpenChange={(open) => !open && setHistoryRun(null)}>
+				<DialogContent className="max-h-[90dvh] max-w-[44rem] overflow-y-auto">
+					<DialogHeader>
+						<DialogTitle>{`${t("runs.history")} · ${historyRun?.title ?? ""}`}</DialogTitle>
+					</DialogHeader>
+					<div className="flex flex-col gap-8">
+						{historyRecords.length === 0 ? (
+							<p className="text-text-muted tr-text-ui">{t("runs.noHistory")}</p>
+						) : (
+							historyRecords.map((rec) => (
+								<div
+									key={rec.executionId}
+									className="flex flex-col gap-6 rounded-md bg-container-elevated-bg p-12"
+								>
+									<div className="flex flex-wrap items-center justify-between gap-6 tr-text-metadata">
+										<span
+											className={cn(
+												rec.state === "succeeded"
+													? "text-feedback-success"
+													: rec.state === "failed"
+														? "text-feedback-error"
+														: "text-text-muted",
+											)}
+										>
+											{`${rec.state}${rec.exitCode !== undefined && rec.exitCode !== null ? ` · exit ${rec.exitCode}` : ""}${rec.durationMs !== undefined ? ` · ${formatDuration(rec.durationMs)}` : ""}`}
+										</span>
+										<span className="text-text-subtle">
+											{new Date(rec.startedAt).toLocaleString()}
+										</span>
+									</div>
+									{Object.keys(rec.paramsSummary).length > 0 ? (
+										<pre className="overflow-auto rounded-sm bg-control-bg px-8 py-4 tr-code-text-small text-text-muted">
+											{JSON.stringify(rec.paramsSummary)}
+										</pre>
+									) : null}
+									{rec.output ? (
+										<pre className="max-h-192 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-container-terminal-bg p-8 tr-code-text-small text-text-default">
+											{rec.output}
+										</pre>
+									) : null}
+								</div>
+							))
+						)}
+					</div>
+				</DialogContent>
+			</Dialog>
+		</div>
+	);
+}

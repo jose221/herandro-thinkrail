@@ -93,6 +93,7 @@ export const LAYOUT_TOOLS: readonly LayoutToolId[] = [
 	"context",
 	"resources",
 	"sandboxTerminal",
+	"runs",
 	"ssh",
 ];
 
@@ -112,6 +113,7 @@ export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
 	context: "right",
 	resources: "right",
 	sandboxTerminal: "right",
+	runs: "right",
 	ssh: "right",
 };
 
@@ -131,6 +133,7 @@ const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
 	context: "Context",
 	resources: "Resources",
 	sandboxTerminal: "Sandbox Terminal",
+	runs: "Runs",
 	ssh: "SSH & Tunnels",
 };
 
@@ -150,6 +153,7 @@ const LAYOUT_TOOL_NAME_KEYS = {
 	context: "workbench.tool.context",
 	resources: "workbench.tool.resources",
 	sandboxTerminal: "workbench.tool.sandboxTerminal",
+	runs: "workbench.tool.runs",
 	ssh: "workbench.tool.ssh",
 } as const satisfies Record<LayoutToolId, MessageKey>;
 

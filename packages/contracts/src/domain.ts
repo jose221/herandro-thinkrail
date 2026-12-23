@@ -1809,6 +1809,7 @@ export type LayoutToolId =
 	| "context"
 	| "resources"
 	| "sandboxTerminal"
+	| "runs"
 	| "ssh";
 
 export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
@@ -1827,6 +1828,7 @@ export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"context",
 	"resources",
 	"sandboxTerminal",
+	"runs",
 	"ssh",
 ];
 
@@ -4525,4 +4527,113 @@ export interface GitCommitChecks {
 	sha: string;
 	state: GitCommitCheckState;
 	checks: GitCommitCheck[];
+}
+
+export type RunScope = "project" | "global";
+export type RunEnvironment = "sandbox" | "host";
+export type RunParamType = "text" | "textarea" | "number" | "boolean" | "select" | "secret";
+export type RunExecutionState = "running" | "succeeded" | "failed" | "stopped";
+
+export interface RunParamOption {
+	label: string;
+	value: string;
+}
+
+export interface RunParamField {
+	key: string;
+	title: string;
+	type: RunParamType;
+	placeholder?: string;
+	example?: string;
+	description?: string;
+	defaultValue?: string | number | boolean | null;
+	required?: boolean;
+	options?: RunParamOption[];
+}
+
+export interface RunSubScript {
+	id: string;
+	title: string;
+	description?: string;
+	script: string;
+}
+
+export interface RunParamsSchema {
+	title?: string;
+	description?: string;
+	subScriptField?: string;
+	fields: RunParamField[];
+}
+
+export interface RunExecutionRecord {
+	executionId: string;
+	runId: string;
+	state: RunExecutionState;
+	exitCode?: number | null;
+	startedAt: number;
+	finishedAt?: number;
+	durationMs?: number;
+	environment: RunEnvironment;
+	subScriptId?: string;
+	paramsSummary: Record<string, string>;
+	output: string;
+	outputTruncated?: boolean;
+}
+
+export interface RunDefinition {
+	id: string;
+	title: string;
+	description: string;
+	scope: RunScope;
+	projectId?: string;
+	environment: RunEnvironment;
+	tag: string;
+	script: string;
+	envText: string;
+	paramsSchema: RunParamsSchema | null;
+	subScripts: RunSubScript[];
+	createdAt: number;
+	updatedAt: number;
+	lastRun?: Pick<
+		RunExecutionRecord,
+		"executionId" | "state" | "exitCode" | "startedAt" | "durationMs"
+	>;
+}
+
+export interface RunListResult {
+	runs: RunDefinition[];
+	tags: string[];
+}
+
+export interface RunDraft {
+	draftId: string;
+	status: "generating" | "ready" | "failed";
+	title: string;
+	summary: string;
+	scope: RunScope;
+	projectId?: string;
+	environment: RunEnvironment;
+	tag: string;
+	script: string;
+	envText: string;
+	paramsSchema: RunParamsSchema | null;
+	subScripts: RunSubScript[];
+	error?: string;
+	revision: number;
+	updatedAt: number;
+}
+
+export interface RunOutputEvent {
+	executionId: string;
+	runId: string;
+	stream: "stdout" | "stderr";
+	chunk: string;
+}
+
+export interface RunStateEvent {
+	execution: RunExecutionRecord;
+}
+
+export interface RunGenerationEvent {
+	draft: RunDraft;
 }

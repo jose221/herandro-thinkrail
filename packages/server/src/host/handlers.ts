@@ -1,4 +1,25 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import {
+	buildRunGenerationPrompt,
+	defaultRunsStore,
+	parseRunGenerationResponse,
+	RunsManager,
+} from "../runs";
+
+let hostRunsManager: RunsManager | null = null;
+
+export function setHostRunsManager(manager: RunsManager): void {
+	hostRunsManager = manager;
+}
+
+function getHostRunsManager(): RunsManager {
+	if (!hostRunsManager) {
+		hostRunsManager = new RunsManager({ store: defaultRunsStore() });
+	}
+	return hostRunsManager;
+}
+
 import type {
 	Ack,
 	AcpModelSelection,
@@ -37,6 +58,7 @@ import {
 	PROVIDER_CONFIG_OPEN_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_PROTOCOL_VERSION,
 	PROVIDER_MODELS_PROTOCOL_VERSION,
+	RUNS_PROTOCOL_VERSION,
 	SANDBOX_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKSPACE_TOOLS_PROTOCOL_VERSION,
@@ -2877,6 +2899,132 @@ const handlers: WsHandlers = {
 			params.configId,
 			params.value,
 		),
+	"runs.list": (params) => getHostRunsManager().store.list(params.projectId),
+	"runs.get": (params) => {
+		const def = getHostRunsManager().store.get(params.id, params.scope, params.projectId);
+		if (!def) throw new Error("Run not found.");
+		return def;
+	},
+	"runs.save": (params) => getHostRunsManager().store.save(params),
+	"runs.updateEnv": (params) =>
+		getHostRunsManager().store.updateEnv(params.id, params.scope, params.envText, params.projectId),
+	"runs.delete": (params) => {
+		getHostRunsManager().store.delete(params.id, params.scope, params.projectId);
+		return { ok: true };
+	},
+	"runs.execute": (params) => getHostRunsManager().execute(params),
+	"runs.stop": (params) => {
+		getHostRunsManager().stop(params.executionId);
+		return { ok: true };
+	},
+	"runs.history": (params) =>
+		getHostRunsManager().store.history(params.id, params.scope, params.projectId),
+	"runs.draft.get": (params) => getHostRunsManager().getDraft(params.draftId),
+	"runs.draft.discard": (params) => {
+		getHostRunsManager().discardDraft(params.draftId);
+		return { ok: true };
+	},
+	"runs.generate": async (params, ctx) => {
+		const manager = getHostRunsManager();
+		const existingDraft = params.draftId ? manager.getDraft(params.draftId) : null;
+		const draftId = existingDraft?.draftId ?? randomUUID();
+		const nextRevision = (existingDraft?.revision ?? 0) + 1;
+		manager.setDraft({
+			draftId,
+			status: "generating",
+			title: existingDraft?.title ?? params.title,
+			summary: existingDraft?.summary ?? "",
+			scope: params.scope,
+			...(params.scope === "project" ? { projectId: params.projectId } : {}),
+			environment: params.environment,
+			tag: params.tag || existingDraft?.tag || "automation",
+			script: existingDraft?.script ?? "",
+			envText: existingDraft?.envText ?? "",
+			paramsSchema: existingDraft?.paramsSchema ?? null,
+			subScripts: existingDraft?.subScripts ?? [],
+			revision: nextRevision,
+			updatedAt: Date.now(),
+		});
+
+		const prompt = buildRunGenerationPrompt({
+			title: params.title,
+			instruction: params.instruction,
+			environment: params.environment,
+			scope: params.scope,
+			tag: params.tag,
+			existingDraft,
+			...(params.feedback ? { feedback: params.feedback } : {}),
+		});
+
+		void (async () => {
+			try {
+				let raw: string | null = null;
+				const acpTarget =
+					params.acpSelection ?? (!params.model ? resolveFallbackAcpTarget() : undefined);
+				if (acpTarget && ctx.acp) {
+					raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+						clientId: acpTarget.clientId,
+						model: acpTarget.model,
+						effort: acpTarget.effort,
+						prompt,
+					});
+				} else {
+					const fallbackAcp = resolveFallbackAcpTarget();
+					if (fallbackAcp && ctx.acp) {
+						raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+							clientId: fallbackAcp.clientId,
+							model: fallbackAcp.model,
+							effort: fallbackAcp.effort,
+							prompt,
+						});
+					} else {
+						throw new Error("Configure an ACP client or model to generate runs with AI.");
+					}
+				}
+				if (!raw) throw new Error("The AI model returned an empty response.");
+				const parsed = parseRunGenerationResponse(raw, {
+					title: params.title,
+					tag: params.tag,
+				});
+				manager.setDraft({
+					draftId,
+					status: "ready",
+					title: parsed.title,
+					summary: parsed.summary,
+					scope: params.scope,
+					...(params.scope === "project" ? { projectId: params.projectId } : {}),
+					environment: params.environment,
+					tag: parsed.tag,
+					script: parsed.script,
+					envText: parsed.envText,
+					paramsSchema: parsed.paramsSchema,
+					subScripts: parsed.subScripts,
+					revision: nextRevision,
+					updatedAt: Date.now(),
+				});
+			} catch (error) {
+				manager.setDraft({
+					draftId,
+					status: "failed",
+					title: existingDraft?.title ?? params.title,
+					summary: existingDraft?.summary ?? "",
+					scope: params.scope,
+					...(params.scope === "project" ? { projectId: params.projectId } : {}),
+					environment: params.environment,
+					tag: params.tag || existingDraft?.tag || "automation",
+					script: existingDraft?.script ?? "",
+					envText: existingDraft?.envText ?? "",
+					paramsSchema: existingDraft?.paramsSchema ?? null,
+					subScripts: existingDraft?.subScripts ?? [],
+					error: error instanceof Error ? error.message : String(error),
+					revision: nextRevision,
+					updatedAt: Date.now(),
+				});
+			}
+		})();
+
+		return { draftId };
+	},
 	"session.resources": (params) => {
 		const p = resourceParams(params, ["workspaceId", "sessionId"]);
 		return getSessionResources(p.workspaceId, p.sessionId, resourceCwd(p.workspaceId));
@@ -3481,6 +3629,13 @@ export async function handleRequest(
 		ctx.protocolVersion < FILE_EXECUTABLES_PROTOCOL_VERSION
 	) {
 		throw new Error("File executables require a newer host protocol.");
+	}
+	if (
+		method.startsWith("runs.") &&
+		ctx.protocolVersion !== undefined &&
+		ctx.protocolVersion < RUNS_PROTOCOL_VERSION
+	) {
+		throw new Error("Runs require a newer host protocol.");
 	}
 	refuseRepositoryOnlyForChats(method, params);
 	if (CHAT_RESOURCE_DOORS.has(method)) {

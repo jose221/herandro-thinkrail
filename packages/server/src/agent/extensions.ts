@@ -57,6 +57,7 @@ import {
 	recordLoadedExtensions,
 	setDisabledPackagesResolver,
 } from "./packages";
+import { runsToolsExtension } from "./runsTools";
 import { thinkrailToolsExtension } from "./thinkrailTools";
 
 export { disabledPackages, setDisabledPackagesResolver };
@@ -615,6 +616,7 @@ export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	androidEmulatorToolsExtension,
 	browserToolsExtension,
 	debugToolsExtension,
+	runsToolsExtension,
 	executableToolsExtension,
 	httpRequestToolsExtension,
 	memoryToolsExtension,
