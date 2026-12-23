@@ -683,6 +683,49 @@ test("a selected resource tab mirrors into the legacy selection, so the active e
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("local-scout");
 });
 
+test("selectAttentionCenterResourceCacheKey resolves ACP chat tabs", () => {
+	const acpTab = {
+		kind: "acp-chat" as const,
+		id: "acp-cache-1",
+		workspaceId: "ws",
+		name: "Antigravity",
+		acpSessionId: "acp_1",
+	};
+	const layout: WorkspaceLayoutDocument = {
+		version: 2,
+		center: {
+			kind: "group",
+			id: "center",
+			tabs: [
+				{
+					kind: "acp-chat",
+					id: "placed-acp",
+					name: "Antigravity",
+					acpSessionId: "acp_1",
+				},
+			],
+		},
+		left: { visible: false, width: 0.2, groups: [] },
+		right: { visible: false, width: 0.2, groups: [] },
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	};
+	const state = {
+		layoutDocumentsByWorkspace: { ws: layout },
+		layoutAttentionByWorkspace: {
+			ws: {
+				selectedByGroup: { center: "placed-acp" },
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: { center: 0 },
+			},
+		},
+		tabsByWorkspace: { ws: [acpTab] },
+		terminalsByWorkspace: {},
+	};
+	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("acp-cache-1");
+});
+
 test("active workspace selectors resolve the workspace and its owning project", () => {
 	const state = { activeWorkspaceId: "w2", workspaces };
 

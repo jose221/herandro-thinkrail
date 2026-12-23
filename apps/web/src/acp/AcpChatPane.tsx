@@ -2,18 +2,21 @@ import {
 	RiArrowDownLine,
 	RiArrowDownSLine,
 	RiArrowRightSLine,
+	RiArrowUpLine,
 	RiBrainLine,
 	RiCheckLine,
 	RiCloseLine,
+	RiCornerDownLeftLine,
 	RiDeleteBinLine,
 	RiErrorWarningLine,
 	RiImageAddLine,
 	RiLoader4Line,
+	RiPencilLine,
 	RiPlayLine,
 	RiRobot2Line,
-	RiSendPlane2Line,
 	RiSparkling2Line,
 	RiStackLine,
+	RiStopFill,
 	RiStopLine,
 } from "@remixicon/react";
 import type {
@@ -42,6 +45,7 @@ import { inputClass, textareaClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { Textarea } from "@thinkrail/ui/textarea";
+import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import {
 	type KeyboardEvent,
@@ -65,7 +69,14 @@ import {
 } from "../prompt/SlashCommandCompletion";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
-import { useAcpStore } from "./acpStore";
+import { AcpHeaderTelemetry } from "./AcpHeaderQuota";
+import {
+	type AcpQueuedMessage,
+	type AcpQueueLane,
+	type AcpSessionQueueState,
+	EMPTY_ACP_QUEUE,
+	useAcpStore,
+} from "./acpStore";
 import { acpSessionStateKey as statusKey } from "./sessionState";
 import {
 	type AcpPromptImagesController,
@@ -133,10 +144,6 @@ function ImageList({ images }: { images: AcpTranscriptEntry["images"] }) {
 
 function formatCharCount(length: number): string {
 	return length >= 1000 ? `${(length / 1000).toFixed(1)}k` : String(length);
-}
-
-function formatCompactCount(n: number): string {
-	return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
 
 function toSlashCommandItems(commands: AcpAvailableCommand[]): SlashCommandItem[] {
@@ -877,6 +884,125 @@ async function dispatchAcpPrompt(params: {
 	});
 }
 
+type AcpSubmitBehavior = "send" | "steer" | "followUp" | "interrupt";
+
+const ACP_SEND_PILL = "flex h-28 shrink-0 items-stretch rounded-full transition-colors";
+const ACP_SEND_PILL_ARMED = "bg-control-primary-bg text-control-primary-text";
+const ACP_SEND_PILL_INERT = "bg-control-bg-selected text-control-disabled-text";
+const ACP_SEND_SEGMENT =
+	"flex items-center gap-4 transition-colors focus-visible:focus-ring disabled:pointer-events-none";
+const ACP_SEND_MAIN = cn(
+	ACP_SEND_SEGMENT,
+	"rounded-full pl-12 @max-md:w-28 @max-md:justify-center @max-md:px-0",
+);
+const ACP_SEND_MORE = cn(ACP_SEND_SEGMENT, "rounded-r-full pr-8 pl-2");
+const ACP_KEYCAP =
+	"flex h-16 min-w-16 items-center justify-center rounded-xs bg-on-primary-soft px-2";
+
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+
+const ACP_STREAMING_SEND_MODES = [
+	{
+		behavior: "steer" as const,
+		name: "chat.composer.mode.steer" as const,
+		meaning: "chat.composer.mode.steerMeaning" as const,
+		shortcut: "Enter",
+		testid: "acp-send-mode-steer",
+	},
+	{
+		behavior: "followUp" as const,
+		name: "chat.composer.mode.queue" as const,
+		meaning: "chat.composer.mode.queueMeaning" as const,
+		shortcut: IS_MAC ? "⌘Enter" : "Ctrl+Enter",
+		testid: "acp-send-mode-queue",
+	},
+	{
+		behavior: "interrupt" as const,
+		name: "chat.composer.mode.interrupt" as const,
+		meaning: "chat.composer.mode.interruptMeaning" as const,
+		shortcut: IS_MAC ? "⇧⌘Enter" : "Ctrl+Shift+Enter",
+		testid: "acp-send-mode-interrupt",
+	},
+];
+
+function AcpQueueCard({
+	queue,
+	held = false,
+	onEdit,
+	onRemove,
+}: {
+	queue: AcpSessionQueueState;
+	held?: boolean;
+	onEdit: (lane: AcpQueueLane, id: string) => void;
+	onRemove: (lane: AcpQueueLane, id: string) => void;
+}) {
+	const t = useT();
+	const items = [
+		...queue.steering.map((item) => ({
+			...item,
+			lane: "steering" as const,
+			label: t("chat.queue.steering"),
+			hint: t("chat.queue.steeringHint"),
+		})),
+		...queue.followUp.map((item) => ({
+			...item,
+			lane: "followUp" as const,
+			label: t("chat.queue.followUp"),
+			hint: t("chat.queue.followUpHint"),
+		})),
+	];
+	if (items.length === 0) return null;
+	return (
+		<div
+			data-testid="acp-queue-card"
+			data-held={held || undefined}
+			className="mb-4 flex min-w-0 flex-col gap-2 text-text-muted tr-text-metadata"
+		>
+			<div className="flex min-h-panel-row items-center gap-8 px-8">
+				<RiCornerDownLeftLine className="size-14 shrink-0" />
+				<span className="text-text-default">{t("chat.queue.title")}</span>
+				<span>{t("chat.queue.count", { count: items.length })}</span>
+			</div>
+			{items.map((item) => {
+				const displayText = item.text || `(${item.images.length} img)`;
+				return (
+					<div
+						key={`${item.lane}:${item.id}`}
+						data-testid="acp-queue-item"
+						data-kind={item.lane}
+						title={`${displayText} — ${item.hint}`}
+						className="flex w-full items-center gap-8 px-8"
+					>
+						<span className="min-w-0 flex-1 truncate">
+							<span className="text-text-default">{item.label}:</span> {displayText}
+						</span>
+						<IconButton
+							icon={RiPencilLine}
+							size="s"
+							data-testid="acp-queue-item-edit"
+							label={t("chat.queue.edit", { text: displayText })}
+							tooltip={t("common.edit")}
+							disabled={held}
+							onClick={() => onEdit(item.lane, item.id)}
+							className="shrink-0"
+						/>
+						<IconButton
+							icon={RiCloseLine}
+							size="s"
+							data-testid="acp-queue-item-remove"
+							label={t("chat.queue.remove", { text: displayText })}
+							tooltip={t("common.remove")}
+							disabled={held}
+							onClick={() => onRemove(item.lane, item.id)}
+							className="shrink-0"
+						/>
+					</div>
+				);
+			})}
+		</div>
+	);
+}
+
 export function AcpChatPane({
 	workspaceId,
 	sessionId,
@@ -893,6 +1019,7 @@ export function AcpChatPane({
 	const snapshot = useAcpStore((state) => state.snapshotsBySession[sessionId]);
 	const snapshotGeneration = useAcpStore((state) => state.snapshotGenerationBySession[sessionId]);
 	const draft = useAcpStore((state) => state.draftsBySession[sessionId]);
+	const queue = useAcpStore((state) => state.queueBySession[sessionId] ?? EMPTY_ACP_QUEUE);
 	const attachments = useAcpImages();
 	const imageInputRef = useRef<HTMLInputElement>(null);
 	const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -915,8 +1042,10 @@ export function AcpChatPane({
 	const [loading, setLoading] = useState(false);
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [sending, setSending] = useState(false);
+	const [sendMenuOpen, setSendMenuOpen] = useState(false);
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [deleting, setDeleting] = useState(false);
+	const drainingRef = useRef(false);
 	const slashCommands = useMemo(
 		() => toSlashCommandItems(snapshot?.availableCommands ?? []),
 		[snapshot?.availableCommands],
@@ -996,13 +1125,14 @@ export function AcpChatPane({
 	const isInterrupted = snapshot?.summary.state === "interrupted";
 	const canResumeOnSend = isInterrupted && Boolean(snapshot?.summary.resumable);
 	const canType = supported && (!isInterrupted || Boolean(snapshot?.summary.resumable));
-	const isBlocked =
-		isRunning ||
+	const isHardBlocked =
 		(isInterrupted && !snapshot?.summary.resumable) ||
 		snapshot?.permission !== null ||
 		snapshot?.interaction !== null ||
 		sending ||
 		attachments.pending > 0;
+	const canSend = supported && !isHardBlocked && hasContent;
+	const queuedCount = queue.steering.length + queue.followUp.length;
 	const isEmpty =
 		!!snapshot &&
 		snapshot.messages.length === 0 &&
@@ -1069,29 +1199,101 @@ export function AcpChatPane({
 		toast.error(t("acp.chat.actionFailed"));
 	};
 
-	const send = () => {
+	const sendNow = useCallback(
+		(
+			message: string,
+			images: AcpQueuedMessage["images"],
+			options?: { restoreOnError?: boolean; clearComposerOnSuccess?: boolean },
+		) => {
+			setSending(true);
+			void dispatchAcpPrompt({
+				workspaceId,
+				sessionId,
+				connectionGeneration,
+				resumeFirst: canResumeOnSend,
+				text: message,
+				images,
+			})
+				.then(() => {
+					if (options?.clearComposerOnSuccess) {
+						setText("");
+						attachments.reset();
+					}
+					scrollToBottom("smooth");
+				})
+				.catch((error: unknown) => {
+					toast.error(errorText(error), t("acp.chat.actionFailed"));
+					if (options?.restoreOnError) {
+						if (message) {
+							setText((current) => [message, current].filter((part) => part.trim()).join("\n\n"));
+						}
+						images.forEach((image, index) => {
+							attachments.addImageContent(`queued-image-${index + 1}`, image);
+						});
+					}
+				})
+				.finally(() => {
+					drainingRef.current = false;
+					setSending(false);
+				});
+		},
+		[attachments, canResumeOnSend, connectionGeneration, scrollToBottom, sessionId, t, workspaceId],
+	);
+
+	const submit = (behavior: AcpSubmitBehavior = isRunning ? "steer" : "send") => {
 		const message = text.trim();
-		if (!snapshot || !hasContent || isBlocked) return;
+		if (!snapshot || !hasContent || isHardBlocked) return;
 		const images = attachments.images.map((image) => image.content);
-		setSending(true);
-		void dispatchAcpPrompt({
-			workspaceId,
-			sessionId,
-			connectionGeneration,
-			resumeFirst: canResumeOnSend,
+		if (behavior === "send" && !isRunning) {
+			sendNow(message, images, { clearComposerOnSuccess: true });
+			return;
+		}
+		const queuedItem: AcpQueuedMessage = {
+			id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 			text: message,
 			images,
-		})
-			.then(() => {
-				setText("");
-				attachments.reset();
-				scrollToBottom("smooth");
-			})
-			.catch((error: unknown) => {
-				toast.error(errorText(error), t("acp.chat.actionFailed"));
-			})
-			.finally(() => setSending(false));
+		};
+		if (behavior === "interrupt") {
+			useAcpStore.getState().enqueueMessageFront(sessionId, "steering", queuedItem);
+			setText("");
+			attachments.reset();
+			void getTransport()
+				.request("acp.session.cancel", { workspaceId, sessionId })
+				.catch(actionFailed);
+			return;
+		}
+		const lane: AcpQueueLane = behavior === "followUp" ? "followUp" : "steering";
+		useAcpStore.getState().enqueueMessage(sessionId, lane, queuedItem);
+		setText("");
+		attachments.reset();
 	};
+
+	const editQueuedItem = (lane: AcpQueueLane, id: string) => {
+		const removed = useAcpStore.getState().removeQueuedMessage(sessionId, lane, id);
+		if (!removed) return;
+		if (removed.text) {
+			setText((current) => [removed.text, current].filter((part) => part.trim()).join("\n\n"));
+		}
+		removed.images.forEach((image, index) => {
+			attachments.addImageContent(`queued-image-${index + 1}`, image);
+		});
+		requestAnimationFrame(() => promptRef.current?.focus());
+	};
+
+	const removeQueuedItem = (lane: AcpQueueLane, id: string) => {
+		useAcpStore.getState().removeQueuedMessage(sessionId, lane, id);
+	};
+
+	useEffect(() => {
+		if (!supported || !snapshot) return;
+		if (snapshot.summary.state !== "idle") return;
+		if (snapshot.permission !== null || snapshot.interaction !== null) return;
+		if (sending || drainingRef.current || queuedCount === 0) return;
+		const nextItem = useAcpStore.getState().shiftNextQueuedMessage(sessionId);
+		if (!nextItem) return;
+		drainingRef.current = true;
+		sendNow(nextItem.text, nextItem.images, { restoreOnError: true });
+	}, [queuedCount, sendNow, sending, sessionId, snapshot, supported]);
 
 	const cancel = async () => {
 		try {
@@ -1186,9 +1388,21 @@ export function AcpChatPane({
 		if (!event.metaKey && !event.ctrlKey && !event.altKey && slashCompletion.handleKeyDown(event)) {
 			return;
 		}
-		if (event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) return;
-		event.preventDefault();
-		void send();
+		if (event.key !== "Enter") return;
+		if ((event.metaKey || event.ctrlKey) && event.shiftKey) {
+			event.preventDefault();
+			submit(isRunning ? "interrupt" : "send");
+			return;
+		}
+		if (event.metaKey || event.ctrlKey) {
+			event.preventDefault();
+			submit(isRunning ? "followUp" : "send");
+			return;
+		}
+		if (!event.shiftKey && !event.altKey) {
+			event.preventDefault();
+			submit(isRunning ? "steer" : "send");
+		}
 	};
 
 	const imageHandlers = acpImagePasteDropHandlers(attachments);
@@ -1262,20 +1476,18 @@ export function AcpChatPane({
 						</span>
 					</div>
 					<div className="flex shrink-0 items-center gap-6">
-						{snapshot?.usage ? (
-							<span className="hidden text-text-muted tr-text-metadata sm:inline">
-								{snapshot.usage.cost
-									? t("acp.chat.usageCost", {
-											used: formatCompactCount(snapshot.usage.used),
-											size: formatCompactCount(snapshot.usage.size),
-											cost: `${snapshot.usage.cost.amount.toLocaleString()} ${snapshot.usage.cost.currency}`,
-										})
-									: t("acp.chat.usage", {
-											used: formatCompactCount(snapshot.usage.used),
-											size: formatCompactCount(snapshot.usage.size),
-										})}
-							</span>
-						) : null}
+						<AcpHeaderTelemetry
+							clientId={snapshot?.summary.clientId}
+							generation={connectionGeneration}
+							enabled={supported && Boolean(snapshot)}
+							isRunning={isRunning}
+							usage={snapshot?.usage}
+							activeModelHint={
+								modelOptions[0]
+									? `${modelOptions[0].currentValue} ${modelOptions[0].options.find((choice) => choice.value === modelOptions[0]?.currentValue)?.name ?? ""}`
+									: undefined
+							}
+						/>
 						{snapshot?.summary.resumable ? (
 							<Button
 								type="button"
@@ -1510,10 +1722,16 @@ export function AcpChatPane({
 									className="absolute bottom-full left-12 z-10 mb-4"
 								/>
 							) : null}
+							<AcpQueueCard
+								queue={queue}
+								held={Boolean(snapshot.permission || snapshot.interaction)}
+								onEdit={editQueuedItem}
+								onRemove={removeQueuedItem}
+							/>
 							<form
 								onSubmit={(event) => {
 									event.preventDefault();
-									void send();
+									submit(isRunning ? "steer" : "send");
 								}}
 								className="flex min-w-0 flex-col gap-4 rounded-lg border border-control-border-default bg-control-bg bg-clip-padding p-4 focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring"
 							>
@@ -1547,7 +1765,11 @@ export function AcpChatPane({
 									maxLength={100_000}
 									disabled={!canType}
 									aria-description={t("acp.chat.promptHint")}
-									placeholder={t("acp.chat.promptPlaceholder")}
+									placeholder={
+										isRunning
+											? t("chat.composer.placeholderStreaming")
+											: t("acp.chat.promptPlaceholder")
+									}
 									className="max-h-192 min-h-32 w-full min-w-0 resize-none border-0 bg-transparent px-8 py-6 shadow-none focus-visible:ring-0 tr-text-ui"
 								/>
 								<div className="flex min-w-0 items-center justify-between gap-8 px-4 pt-2">
@@ -1626,16 +1848,105 @@ export function AcpChatPane({
 											disabled={!canType}
 											data-testid="acp-attach-image"
 										/>
-										<Button
-											type="submit"
-											variant="primary"
-											size="s"
-											aria-description={t("acp.chat.promptHint")}
-											iconLeft={RiSendPlane2Line}
-											disabled={!supported || isBlocked || !hasContent}
+										{isRunning ? (
+											<Button
+												type="button"
+												variant="ghost"
+												size="m"
+												iconLeft={RiStopFill}
+												data-testid="acp-abort"
+												aria-label={t("chat.composer.stop")}
+												tooltip={t("chat.composer.stop")}
+												onMouseDown={(event) => event.preventDefault()}
+												onClick={() => void cancel()}
+												className="shrink-0 @max-md:w-24 @max-md:px-0"
+											>
+												<span className="@max-md:hidden">{t("chat.composer.stop")}</span>
+											</Button>
+										) : null}
+										<div
+											data-testid="acp-send-pill"
+											data-armed={canSend}
+											className={cn(
+												ACP_SEND_PILL,
+												canSend ? ACP_SEND_PILL_ARMED : ACP_SEND_PILL_INERT,
+											)}
 										>
-											{sending ? t("acp.chat.sending") : t("acp.chat.send")}
-										</Button>
+											<button
+												type="submit"
+												data-testid="acp-send"
+												aria-label={isRunning ? t("chat.composer.steer") : t("chat.composer.send")}
+												disabled={!canSend}
+												className={cn(
+													ACP_SEND_MAIN,
+													"tr-text-action hover:bg-control-primary-bg-hovered",
+													isRunning ? "rounded-r-none pr-4" : "pr-12",
+												)}
+											>
+												<RiArrowUpLine className="size-16 @md:hidden" />
+												<span className="@max-md:hidden">
+													{sending
+														? t("acp.chat.sending")
+														: isRunning
+															? t("chat.composer.steer")
+															: t("chat.composer.send")}
+												</span>
+												<kbd aria-hidden className={cn(ACP_KEYCAP, "@max-md:hidden")}>
+													<RiCornerDownLeftLine className="size-12" />
+												</kbd>
+											</button>
+											{isRunning ? (
+												<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
+													<IconTooltip label={t("chat.composer.sendOptions")} wrapTrigger>
+														<PopoverTrigger asChild>
+															<button
+																type="button"
+																data-testid="acp-send-menu"
+																aria-label={t("chat.composer.sendOptions")}
+																className={cn(
+																	ACP_SEND_MORE,
+																	canSend
+																		? "hover:bg-control-primary-bg-hovered"
+																		: "hover:text-text-default",
+																)}
+															>
+																<RiArrowDownSLine className="size-14" />
+															</button>
+														</PopoverTrigger>
+													</IconTooltip>
+													<PopoverContent side="top" align="end" className="w-320 p-4">
+														<div className="flex flex-col gap-2">
+															{ACP_STREAMING_SEND_MODES.map((mode) => (
+																<button
+																	key={mode.behavior}
+																	type="button"
+																	data-testid={mode.testid}
+																	disabled={!canSend}
+																	onClick={() => {
+																		setSendMenuOpen(false);
+																		submit(mode.behavior);
+																		promptRef.current?.focus({ preventScroll: true });
+																	}}
+																	className="group flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:pointer-events-none"
+																>
+																	<span className="flex w-full items-baseline justify-between gap-8">
+																		<span className="text-text-default tr-text-ui group-disabled:text-control-disabled-text">
+																			{t(mode.name)}
+																		</span>
+																		<span className="shrink-0 text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
+																			{mode.shortcut}
+																		</span>
+																	</span>
+																	<span className="text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
+																		{t(mode.meaning)}
+																	</span>
+																</button>
+															))}
+														</div>
+													</PopoverContent>
+												</Popover>
+											) : null}
+										</div>
 									</div>
 								</div>
 							</form>

@@ -243,6 +243,26 @@ test("workspace removal clears only that workspace's ACP sessions", () => {
 	expect(useAcpStore.getState().sessionsByWorkspace["ws-1"]).toBeUndefined();
 });
 
+test("ACP queue preserves steering-then-followUp priority and clears on removal", () => {
+	const store = useAcpStore.getState();
+	store.setConnectionGeneration(4);
+	store.installSnapshot(snapshot(), 4);
+
+	store.enqueueMessage(summary.id, "followUp", { id: "f1", text: "after", images: [] });
+	store.enqueueMessage(summary.id, "steering", { id: "s1", text: "steer 1", images: [] });
+	store.enqueueMessageFront(summary.id, "steering", { id: "s0", text: "interrupt", images: [] });
+
+	expect(store.shiftNextQueuedMessage(summary.id)?.id).toBe("s0");
+	expect(store.removeQueuedMessage(summary.id, "steering", "s1")?.text).toBe("steer 1");
+	expect(store.shiftNextQueuedMessage(summary.id)?.id).toBe("f1");
+	expect(store.shiftNextQueuedMessage(summary.id)).toBeNull();
+	expect(useAcpStore.getState().queueBySession[summary.id]).toBeUndefined();
+
+	store.enqueueMessage(summary.id, "followUp", { id: "f2", text: "cleanup", images: [] });
+	store.removeWorkspace("ws-1");
+	expect(useAcpStore.getState().queueBySession[summary.id]).toBeUndefined();
+});
+
 test("applies ACP interaction events and clears them on cancel", () => {
 	const store = useAcpStore.getState();
 	store.setConnectionGeneration(4);

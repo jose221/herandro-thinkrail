@@ -1143,6 +1143,7 @@ export function selectAttentionCenterResourceCacheKey(
 			case "diff":
 			case "changes":
 			case "chat":
+			case "acp-chat":
 			case "resource":
 				return tab.kind === selected.kind && layoutResourceIdentity(tab) === identity;
 			case "doc":

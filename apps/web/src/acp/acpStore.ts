@@ -1,5 +1,25 @@
-import type { AcpSessionEvent, AcpSessionSnapshot, AcpSessionSummary } from "@thinkrail/contracts";
+import type {
+	AcpSessionEvent,
+	AcpSessionSnapshot,
+	AcpSessionSummary,
+	ImageContent,
+} from "@thinkrail/contracts";
 import { create } from "zustand";
+
+export type AcpQueueLane = "steering" | "followUp";
+
+export interface AcpQueuedMessage {
+	id: string;
+	text: string;
+	images: ImageContent[];
+}
+
+export interface AcpSessionQueueState {
+	steering: AcpQueuedMessage[];
+	followUp: AcpQueuedMessage[];
+}
+
+export const EMPTY_ACP_QUEUE: AcpSessionQueueState = { steering: [], followUp: [] };
 
 export interface AcpStreamingDraft {
 	assistantText: string;
@@ -19,6 +39,7 @@ interface AcpStoreState {
 	hydratingGenerationBySession: Record<string, number>;
 	pendingEventsBySession: Record<string, AcpSessionEvent[]>;
 	draftsBySession: Record<string, AcpStreamingDraft>;
+	queueBySession: Record<string, AcpSessionQueueState>;
 	setConnectionGeneration: (generation: number) => void;
 	beginSnapshotHydration: (sessionId: string, generation: number) => void;
 	cancelSnapshotHydration: (sessionId: string, generation: number) => void;
@@ -27,6 +48,15 @@ interface AcpStoreState {
 	applyEvent: (event: AcpSessionEvent, generation: number) => void;
 	applyMessageDeltas: (events: AcpMessageDeltaEvent[], generation: number) => void;
 	invalidateSnapshot: (sessionId: string) => void;
+	enqueueMessage: (sessionId: string, lane: AcpQueueLane, message: AcpQueuedMessage) => void;
+	enqueueMessageFront: (sessionId: string, lane: AcpQueueLane, message: AcpQueuedMessage) => void;
+	removeQueuedMessage: (
+		sessionId: string,
+		lane: AcpQueueLane,
+		id: string,
+	) => AcpQueuedMessage | null;
+	shiftNextQueuedMessage: (sessionId: string) => AcpQueuedMessage | null;
+	clearQueue: (sessionId: string) => void;
 	removeSession: (workspaceId: string, sessionId: string) => void;
 	removeWorkspace: (workspaceId: string) => void;
 	clear: () => void;
@@ -39,6 +69,7 @@ type SessionStateSlices = Pick<
 	| "hydratingGenerationBySession"
 	| "pendingEventsBySession"
 	| "draftsBySession"
+	| "queueBySession"
 >;
 
 const emptyDraft = (): AcpStreamingDraft => ({
@@ -73,6 +104,7 @@ function withoutSessionState(
 		hydratingGenerationBySession: retain(state.hydratingGenerationBySession),
 		pendingEventsBySession: retain(state.pendingEventsBySession),
 		draftsBySession: retain(state.draftsBySession),
+		queueBySession: retain(state.queueBySession),
 	};
 }
 
@@ -84,6 +116,7 @@ export const useAcpStore = create<AcpStoreState>((set, get) => ({
 	hydratingGenerationBySession: {},
 	pendingEventsBySession: {},
 	draftsBySession: {},
+	queueBySession: {},
 	setConnectionGeneration: (generation) =>
 		set((state) =>
 			state.connectionGeneration === generation
@@ -397,6 +430,74 @@ export const useAcpStore = create<AcpStoreState>((set, get) => ({
 				[sessionId]: -1,
 			},
 		})),
+	enqueueMessage: (sessionId, lane, message) =>
+		set((state) => {
+			const current = state.queueBySession[sessionId] ?? EMPTY_ACP_QUEUE;
+			return {
+				queueBySession: {
+					...state.queueBySession,
+					[sessionId]: {
+						...current,
+						[lane]: [...current[lane], message],
+					},
+				},
+			};
+		}),
+	enqueueMessageFront: (sessionId, lane, message) =>
+		set((state) => {
+			const current = state.queueBySession[sessionId] ?? EMPTY_ACP_QUEUE;
+			return {
+				queueBySession: {
+					...state.queueBySession,
+					[sessionId]: {
+						...current,
+						[lane]: [message, ...current[lane]],
+					},
+				},
+			};
+		}),
+	removeQueuedMessage: (sessionId, lane, id) => {
+		const current = get().queueBySession[sessionId];
+		if (!current) return null;
+		const index = current[lane].findIndex((item) => item.id === id);
+		if (index === -1) return null;
+		const removed = current[lane][index] ?? null;
+		set((state) => {
+			const queue = state.queueBySession[sessionId];
+			if (!queue) return state;
+			const nextLane = queue[lane].filter((item) => item.id !== id);
+			const nextQueue = { ...queue, [lane]: nextLane };
+			if (nextQueue.steering.length === 0 && nextQueue.followUp.length === 0) {
+				const next = { ...state.queueBySession };
+				delete next[sessionId];
+				return { queueBySession: next };
+			}
+			return {
+				queueBySession: {
+					...state.queueBySession,
+					[sessionId]: nextQueue,
+				},
+			};
+		});
+		return removed;
+	},
+	shiftNextQueuedMessage: (sessionId) => {
+		const current = get().queueBySession[sessionId];
+		if (!current) return null;
+		const lane: AcpQueueLane | null =
+			current.steering.length > 0 ? "steering" : current.followUp.length > 0 ? "followUp" : null;
+		if (!lane) return null;
+		const nextItem = current[lane][0] ?? null;
+		if (!nextItem) return null;
+		return get().removeQueuedMessage(sessionId, lane, nextItem.id);
+	},
+	clearQueue: (sessionId) =>
+		set((state) => {
+			if (!state.queueBySession[sessionId]) return state;
+			const next = { ...state.queueBySession };
+			delete next[sessionId];
+			return { queueBySession: next };
+		}),
 	removeSession: (workspaceId, sessionId) =>
 		set((state) => ({
 			...withoutSessionState(state, new Set([sessionId])),
@@ -427,5 +528,6 @@ export const useAcpStore = create<AcpStoreState>((set, get) => ({
 			hydratingGenerationBySession: {},
 			pendingEventsBySession: {},
 			draftsBySession: {},
+			queueBySession: {},
 		}),
 }));
