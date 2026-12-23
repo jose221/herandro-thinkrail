@@ -142,10 +142,13 @@ Green gates are necessary but not sufficient:
 
 ## Fork upstream sync & release versioning
 
-- **Mandatory before pushing to `main`:** Run `bun scripts/sync-upstream.ts` to check if `upstream`
-  (`JetBrains/thinkrail`) has new commits. If upstream is ahead, sync and resolve any conflicts using
-  the `sync-upstream` skill (`.agents/skills/sync-upstream/SKILL.md`), preserving fork-owned features
-  and verifying `typecheck`, `lint`, `check:boundaries`, and affected tests before pushing.
+- **Mandatory at the start of work and before pushing to `main`:** Run `bun scripts/sync-upstream.ts`
+  to check if `upstream` (`JetBrains/thinkrail`) has new commits. If upstream is ahead, report what is
+  new and sync compatible changes using the `sync-upstream` skill
+  (`.agents/skills/sync-upstream/SKILL.md`), preserving fork-owned features (GitHub release/update URLs,
+  CI workflow, locales, Android/Browser/Debug/SSH panels). Skip upstream-only JetBrains infra/signing
+  commits unless explicitly requested, and verify `typecheck`, `lint`, `check:boundaries`, and affected
+  tests before pushing.
 - **Always version with tags:** Every release pushed to `main` must bump `version` in
   `packages/shared/src/version.ts` and be tagged with `v<version>` (either locally or via
   `.github/workflows/release-desktop.yml`) so desktop auto-updates and GitHub Releases stay aligned.
