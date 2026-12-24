@@ -8,6 +8,7 @@ import {
 	RiCloseLine,
 	RiCodeSSlashLine,
 	RiDeleteBinLine,
+	RiMarkPenLine,
 	RiPauseLine,
 	RiPlayLine,
 	RiRestartLine,
@@ -33,6 +34,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fileName } from "../lib";
 import { EMPTY_WORKSPACE_DEBUG_STATE, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
+import { DebugConsoleHighlightsDialog } from "./DebugConsoleHighlightsDialog";
 import {
 	launchWorkspaceRunOrDebug,
 	loadWorkspaceDebug,
@@ -41,6 +43,16 @@ import {
 	supportsDebug,
 	syncWorkspaceBreakpoints,
 } from "./debugActions";
+import {
+	ansiStyleClasses,
+	type ConsoleHighlightPrefs,
+	highlightConsoleLine,
+	highlightLineClasses,
+	highlightMatchClasses,
+	loadConsoleHighlightPrefs,
+	parseAnsiSegments,
+	saveConsoleHighlightPrefs,
+} from "./debugConsoleHighlight";
 import { openFileAtLine } from "./openTabs";
 
 type InspectorTab = "variables" | "watch" | "console";
@@ -225,6 +237,15 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 		(s) => s.debugByWorkspace[workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE,
 	);
 	const [inspectorTab, setInspectorTab] = useState<InspectorTab>("console");
+	const [highlightPrefs, setHighlightPrefs] = useState<ConsoleHighlightPrefs>(() =>
+		loadConsoleHighlightPrefs(),
+	);
+	const [highlightsOpen, setHighlightsOpen] = useState(false);
+
+	const updateHighlightPrefs = useCallback((next: ConsoleHighlightPrefs) => {
+		setHighlightPrefs(next);
+		saveConsoleHighlightPrefs(next);
+	}, []);
 	const [frames, setFrames] = useState<DebugStackFrame[]>([]);
 	const [selectedFrameId, setSelectedFrameId] = useState<number | null>(null);
 	const [scopes, setScopes] = useState<DebugScope[]>([]);
@@ -851,20 +872,31 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 										active={inspectorTab === "console"}
 										onClick={() => setInspectorTab("console")}
 									/>
-									{inspectorTab === "console" &&
-									(debugState.output.length > 0 || replLog.length > 0) ? (
-										<div className="ml-auto">
+									{inspectorTab === "console" ? (
+										<div className="ml-auto flex items-center gap-2">
 											<IconButton
 												size="s"
 												variant="ghost"
-												icon={RiDeleteBinLine}
-												label={t("debug.clearConsole")}
-												tooltip={t("debug.clearConsole")}
-												onClick={() => {
-													useAppStore.getState().clearDebugOutput(workspaceId);
-													setReplLog([]);
-												}}
+												selected={highlightsOpen || highlightPrefs.enabled}
+												icon={RiMarkPenLine}
+												label={t("debug.highlights.button")}
+												tooltip={t("debug.highlights.button")}
+												data-testid="debug-highlights-toggle"
+												onClick={() => setHighlightsOpen(true)}
 											/>
+											{debugState.output.length > 0 || replLog.length > 0 ? (
+												<IconButton
+													size="s"
+													variant="ghost"
+													icon={RiDeleteBinLine}
+													label={t("debug.clearConsole")}
+													tooltip={t("debug.clearConsole")}
+													onClick={() => {
+														useAppStore.getState().clearDebugOutput(workspaceId);
+														setReplLog([]);
+													}}
+												/>
+											) : null}
 										</div>
 									) : null}
 								</div>
@@ -959,34 +991,74 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 
 								{inspectorTab === "console" ? (
 									<div className="flex min-h-0 flex-1 flex-col">
-										<div className="min-h-0 flex-1 overflow-y-auto p-8 tr-code-text-small">
+										<div className="min-h-0 flex-1 overflow-y-auto p-6 tr-code-text-small">
 											{debugState.output.length === 0 && replLog.length === 0 ? (
-												<p className="tr-text-metadata text-text-subtle">{t("debug.noOutput")}</p>
+												<p className="px-4 tr-text-metadata text-text-subtle">
+													{t("debug.noOutput")}
+												</p>
 											) : (
 												<div className="flex flex-col gap-2">
-													{debugState.output.map((entry) => (
-														<pre
-															key={entry.id}
-															className={cn(
-																"whitespace-pre-wrap break-words tr-code-text-small",
+													{debugState.output.map((entry) => {
+														const lines = entry.text.split("\n");
+														return lines.map((line, idx) => {
+															const highlighted = highlightConsoleLine(
+																line,
+																highlightPrefs.rules,
+																highlightPrefs.enabled,
+															);
+															const baseColor =
 																entry.category === "stderr"
 																	? "text-feedback-error"
 																	: entry.category === "system"
 																		? "text-text-subtle"
-																		: "text-text-default",
-															)}
-														>
-															{entry.text}
-														</pre>
-													))}
-													{replLog.map((item) => (
-														<div key={item.id} className="border-border-muted border-t pt-2">
-															<div className="text-series-1">{`> ${item.expr}`}</div>
-															<pre className="whitespace-pre-wrap break-words tr-code-text-small text-text-default">
-																{item.result}
-															</pre>
-														</div>
-													))}
+																		: "text-text-default";
+															return (
+																<pre
+																	key={`${entry.id}-${idx}`}
+																	className={cn(
+																		"whitespace-pre-wrap break-words rounded-xs px-4 py-2 tr-code-text-small transition-colors hover:bg-control-bg-hovered",
+																		highlighted.lineRule
+																			? highlightLineClasses(highlighted.lineRule)
+																			: baseColor,
+																	)}
+																>
+																	{highlighted.segments.map((seg, segIdx) => {
+																		const classes = cn(
+																			ansiStyleClasses(seg.ansi),
+																			seg.highlight ? highlightMatchClasses(seg.highlight) : "",
+																		);
+																		return classes ? (
+																			<span key={segIdx} className={classes}>
+																				{seg.text}
+																			</span>
+																		) : (
+																			seg.text
+																		);
+																	})}
+																</pre>
+															);
+														});
+													})}
+													{replLog.map((item) => {
+														const parsed = parseAnsiSegments(item.result);
+														return (
+															<div key={item.id} className="mt-2 border-border-muted border-t pt-2">
+																<div className="px-4 text-series-1">{`> ${item.expr}`}</div>
+																<pre className="whitespace-pre-wrap break-words px-4 tr-code-text-small text-text-default">
+																	{parsed.map((seg, segIdx) => {
+																		const classes = ansiStyleClasses(seg.ansi);
+																		return classes ? (
+																			<span key={segIdx} className={classes}>
+																				{seg.text}
+																			</span>
+																		) : (
+																			seg.text
+																		);
+																	})}
+																</pre>
+															</div>
+														);
+													})}
 												</div>
 											)}
 										</div>
@@ -1015,6 +1087,12 @@ export function DebugPane({ workspaceId }: { workspaceId: string }) {
 					</div>
 				</ResizablePanel>
 			</ResizablePanelGroup>
+			<DebugConsoleHighlightsDialog
+				open={highlightsOpen}
+				onOpenChange={setHighlightsOpen}
+				prefs={highlightPrefs}
+				onChange={updateHighlightPrefs}
+			/>
 		</div>
 	);
 }
