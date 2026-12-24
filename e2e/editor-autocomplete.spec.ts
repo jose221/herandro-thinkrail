@@ -63,4 +63,13 @@ public class QuoteMapper
 	await expect(suggestWidget).toBeVisible({ timeout: 5000 });
 	await expect(suggestWidget).toContainText("RoomId");
 	await expect(suggestWidget).toContainText("Price");
+
+	// Dismiss autocomplete and trigger hover on `firstRoom` -> shows inferred type Room + attributes
+	await page.keyboard.press("Escape");
+	const firstRoomToken = page.locator(".monaco-editor .view-lines").getByText("firstRoom").first();
+	await firstRoomToken.hover();
+	const hoverWidget = page.locator(".monaco-editor .monaco-hover").first();
+	await expect(hoverWidget).toBeVisible({ timeout: 5000 });
+	await expect(hoverWidget).toContainText("Room");
+	await expect(hoverWidget).toContainText("RoomId");
 });

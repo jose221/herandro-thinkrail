@@ -156,9 +156,13 @@ function attachModifierClick(code: ResourceCodeHost, deps: CodeNavigationDeps): 
 	monaco.editor.onDidCreateEditor((editor) => {
 		if (!("addAction" in editor)) return;
 		const standalone = editor as monaco.editor.IStandaloneCodeEditor;
+		const isMac =
+			typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
 		editor.onMouseDown((event) => {
 			const press = event.event;
-			if (!press.metaKey && !press.ctrlKey) return;
+			if (!press.leftButton) return;
+			const hasModifier = press.metaKey || press.ctrlKey || (!isMac && press.altKey);
+			if (!hasModifier) return;
 			if (event.target.type !== monaco.editor.MouseTargetType.CONTENT_TEXT) return;
 			if (!event.target.position) return;
 			press.preventDefault();
@@ -391,7 +395,7 @@ export function registerCodeNavigation(code: ResourceCodeHost, deps: CodeNavigat
 					}
 					if (!result?.markdown.trim()) return null;
 					const parts = [sanitizeExtensionMarkdown(result.markdown)];
-					if (result.location && result.location.path !== target.path) {
+					if (result.location) {
 						parts.push("", "---", openLocationLink(target.workspaceId, result.location));
 					}
 					return {

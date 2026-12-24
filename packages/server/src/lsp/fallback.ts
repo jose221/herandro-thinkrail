@@ -383,7 +383,7 @@ const ELEMENT_EXTRACTORS = new Set([
 
 const VALUE_EXTRACTORS = new Set(["GetValueOrDefault", "getOrDefault"]);
 
-function splitChainWithCalls(expr: string): { name: string; isCall: boolean }[] {
+export function splitChainWithCalls(expr: string): { name: string; isCall: boolean }[] {
 	return expr
 		.split(/(?:\?\.|\.|->|\?->|::)/)
 		.map((raw) => raw.trim().replace(/^\$/, ""))
@@ -862,12 +862,12 @@ export function analyzeLocalScope(
 	return { enclosingType, locals };
 }
 
-interface ResolvedType {
+export interface ResolvedType {
 	typeName?: string;
 	rawType?: string;
 }
 
-function resolveBindingType(
+export function resolveBindingType(
 	binding: LocalBinding,
 	scope: ScopeSnapshot,
 	cache: Awaited<ReturnType<typeof loadWorkspaceTypeCache>>,
@@ -934,7 +934,7 @@ function resolveBindingType(
 	return null;
 }
 
-function resolveStepUnwrap(current: ResolvedType, step: ChainStep): ResolvedType | null {
+export function resolveStepUnwrap(current: ResolvedType, step: ChainStep): ResolvedType | null {
 	if (!step.isCall) return null;
 	if (ELEMENT_EXTRACTORS.has(step.name)) {
 		const elem = unwrapCollectionElementType(current.rawType ?? current.typeName);
@@ -1072,7 +1072,7 @@ function makeSortText(bucket: string, score: number, rank: number, label: string
 	return `${bucket}_${score}_${String(Math.min(rank, 9999)).padStart(4, "0")}_${label.toLowerCase()}`;
 }
 
-function memberKindLabel(kind: number): string {
+export function memberKindLabel(kind: number): string {
 	switch (kind) {
 		case KIND.Method:
 			return "Method";

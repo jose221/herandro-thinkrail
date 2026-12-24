@@ -16,6 +16,7 @@ import { fallbackDiagnostics } from "./diagnosticsFallback";
 import { fallbackCompletions } from "./fallback";
 import { hoverToMarkdown, toHoverRange, toIdeLocations, wordAtPosition } from "./navigation";
 import { semanticFallbackDiagnostics } from "./semanticDiagnostics";
+import { resolveSymbolDefinition, resolveSymbolHover } from "./symbolInfo";
 import { treeSitterDiagnostics } from "./treeSitterDiagnostics";
 
 const IDLE_TTL_MS = 5 * 60_000;
@@ -1286,9 +1287,20 @@ export async function diagnoseEditorCode(input: {
 export async function findEditorDefinition(input: NavigationInput): Promise<IdeLocations> {
 	const symbol = indexedSymbol(input);
 	if (!symbol) return { locations: [], source: "index" };
-	return navigate("textDocument/definition", input, () =>
-		findWorkspaceDefinition(input.workspaceRoot, symbol, input.path),
-	);
+	const spec = resolveLanguageSpec(input.path);
+	const languageId = spec?.languageId ?? "plaintext";
+	return navigate("textDocument/definition", input, async () => {
+		const smart = await resolveSymbolDefinition({
+			workspaceRoot: input.workspaceRoot,
+			languageId,
+			path: input.path,
+			text: input.text,
+			line: input.line - 1,
+			character: input.column - 1,
+		});
+		if (smart.length > 0) return smart;
+		return findWorkspaceDefinition(input.workspaceRoot, symbol, input.path);
+	});
 }
 
 export async function findEditorReferences(
@@ -1339,6 +1351,8 @@ export async function findEditorImplementations(input: NavigationInput): Promise
 export async function editorHover(input: NavigationInput): Promise<IdeHover | null> {
 	const symbol = indexedSymbol(input);
 	if (!symbol) return null;
+	const spec = resolveLanguageSpec(input.path);
+	const languageId = spec?.languageId ?? "plaintext";
 	try {
 		const raw = await withDocument(input, (proc, uri) =>
 			proc.navigate("textDocument/hover", {
@@ -1359,6 +1373,15 @@ export async function editorHover(input: NavigationInput): Promise<IdeHover | nu
 			};
 		}
 	} catch {}
+	const rich = await resolveSymbolHover({
+		workspaceRoot: input.workspaceRoot,
+		languageId,
+		path: input.path,
+		text: input.text,
+		line: input.line - 1,
+		character: input.column - 1,
+	});
+	if (rich) return rich;
 	return indexHover(input, symbol);
 }
 

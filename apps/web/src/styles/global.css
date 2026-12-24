@@ -136,11 +136,17 @@ body {
 }
 #root .monaco-editor .monaco-hover {
 	overflow: hidden;
+	background-color: var(--container-elevated-bg);
+	border: 1px solid var(--border-default);
 	border-radius: var(--radius-md);
+	color: var(--text-default);
 	box-shadow: 0 12px 32px var(--widget-shadow);
 }
 #root .monaco-editor .monaco-hover .monaco-hover-content {
 	padding: var(--space-8) var(--space-12);
+}
+#root .monaco-editor .monaco-hover .monaco-hover-content a {
+	color: var(--text-link);
 }
 #root .monaco-editor .monaco-menu {
 	overflow: hidden;

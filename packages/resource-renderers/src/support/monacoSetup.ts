@@ -177,6 +177,7 @@ export function fileEditorOptions(
 		overviewRulerLanes: 2,
 		overviewRulerBorder: false,
 		hideCursorInOverviewRuler: true,
+		hover: { enabled: "on", delay: 220, sticky: true, above: false },
 		...(editable
 			? {
 					quickSuggestions: { other: "on", comments: "off", strings: "on" },
