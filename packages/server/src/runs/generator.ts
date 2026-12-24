@@ -2,6 +2,7 @@ import type {
 	RunDraft,
 	RunEnvironment,
 	RunParamsSchema,
+	RunReportConfig,
 	RunScope,
 	RunSubScript,
 } from "@thinkrail/contracts";
@@ -24,6 +25,7 @@ export interface ParsedRunGeneration {
 	envText: string;
 	paramsSchema: RunParamsSchema | null;
 	subScripts: RunSubScript[];
+	reportConfig?: RunReportConfig | null;
 }
 
 export class RunGenerationParseError extends Error {
@@ -43,7 +45,8 @@ export function buildRunGenerationPrompt(request: RunGenerationRequest): string 
 		"Rules:",
 		"1. After finishing any inspection, return ONLY a single valid JSON object in your final message (no prose before or after, no markdown fences if possible).",
 		"2. JSON schema:",
-		'   { "title": string, "summary": string, "tag": string, "script": string, "envText": string, "paramsSchema": { "title"?: string, "description"?: string, "subScriptField"?: string, "fields": [{ "key": string, "title": string, "type": "text"|"textarea"|"number"|"boolean"|"select"|"autocomplete"|"multiselect"|"pairs"|"secret", "placeholder"?: string, "example"?: string, "description"?: string, "defaultValue"?: string|number|boolean|null, "required"?: boolean, "options"?: [{ "label": string, "value": string }], "searchable"?: boolean, "separator"?: string, "visibleWhen"?: { "field": string, "equals"?: any, "notEquals"?: any, "in"?: any[], "notIn"?: any[], "notEmpty"?: boolean } | Condition[], "pairs"?: { "fromLabel"?: string, "toLabel"?: string, "fromPlaceholder"?: string, "toPlaceholder"?: string, "fromOptions"?: Option[], "toOptions"?: Option[], "displaySeparator"?: string, "allowMultiple"?: boolean, "maxItems"?: number, "outputFormat"?: "json"|"delimited", "pairSeparator"?: string, "itemSeparator"?: string } }] } | null, "subScripts": [{ "id": string, "title": string, "description"?: string, "script": string }] }',
+		'   { "title": string, "summary": string, "tag": string, "script": string, "envText": string, "paramsSchema": { "title"?: string, "description"?: string, "subScriptField"?: string, "fields": [{ "key": string, "title": string, "type": "text"|"textarea"|"number"|"boolean"|"select"|"autocomplete"|"multiselect"|"pairs"|"secret", "placeholder"?: string, "example"?: string, "description"?: string, "defaultValue"?: string|number|boolean|null, "required"?: boolean, "options"?: [{ "label": string, "value": string }], "searchable"?: boolean, "separator"?: string, "visibleWhen"?: { "field": string, "equals"?: any, "notEquals"?: any, "in"?: any[], "notIn"?: any[], "notEmpty"?: boolean } | Condition[], "pairs"?: { "fromLabel"?: string, "toLabel"?: string, "fromPlaceholder"?: string, "toPlaceholder"?: string, "fromOptions"?: Option[], "toOptions"?: Option[], "displaySeparator"?: string, "allowMultiple"?: boolean, "maxItems"?: number, "outputFormat"?: "json"|"delimited", "pairSeparator"?: string, "itemSeparator"?: string } }] } | null, "subScripts": [{ "id": string, "title": string, "description"?: string, "script": string }], "reportConfig"?: { "enabled": boolean, "depth": "quick"|"advanced", "mode": "static"|"ai", "format": "inline"|"file", "sourceFile"?: string, "aiPrompt"?: string } | null }',
+		"   - If the user asks for a report, set `reportConfig` with a concise, direct-to-the-point `aiPrompt` (no long text; mention a compact Mermaid diagram only for `advanced` when helpful).",
 		"   - Use `visibleWhen` for conditional fields (hidden fields are not validated or exported).",
 		"   - Use `autocomplete` (single) or `multiselect` (multiple, comma-separated by default) for searchable option lists.",
 		"   - Use `pairs` for origin→destination or key→value combinations (outputs JSON array or delimited pairs).",
@@ -129,6 +132,22 @@ export function parseRunGenerationResponse(
 					typeof item.script === "string",
 			)
 		: [];
+	const rawReport = parsed.reportConfig;
+	const reportConfig: RunReportConfig | null =
+		rawReport && typeof rawReport === "object" && typeof rawReport.enabled === "boolean"
+			? {
+					enabled: rawReport.enabled,
+					depth: rawReport.depth === "advanced" ? "advanced" : "quick",
+					mode: rawReport.mode === "ai" ? "ai" : "static",
+					format: rawReport.format === "file" ? "file" : "inline",
+					...(typeof rawReport.sourceFile === "string" && rawReport.sourceFile.trim()
+						? { sourceFile: rawReport.sourceFile.trim() }
+						: {}),
+					...(typeof rawReport.aiPrompt === "string" && rawReport.aiPrompt.trim()
+						? { aiPrompt: rawReport.aiPrompt.trim() }
+						: {}),
+				}
+			: null;
 	return {
 		title:
 			typeof parsed.title === "string" && parsed.title.trim()
@@ -146,5 +165,6 @@ export function parseRunGenerationResponse(
 				: "# Key=value variables (non-sensitive defaults only)\n",
 		paramsSchema,
 		subScripts,
+		...(reportConfig ? { reportConfig } : {}),
 	};
 }

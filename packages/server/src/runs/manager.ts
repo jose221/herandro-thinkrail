@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import {
 	isRunParamVisible,
 	type RunDefinition,
@@ -7,6 +8,7 @@ import {
 	type RunExecutionRecord,
 	type RunOutputEvent,
 	type RunParamsSchema,
+	type RunReportConfig,
 	type RunScope,
 } from "@thinkrail/contracts";
 import { logger } from "../log";
@@ -21,6 +23,106 @@ export interface RunsManagerOptions {
 	onState?: (record: RunExecutionRecord) => void;
 	onDraft?: (draft: RunDraft) => void;
 	resolveSandboxContainer?: (workspaceId: string) => Promise<string | null>;
+	generateReport?: (input: {
+		workspaceId: string;
+		cwd: string;
+		prompt: string;
+		run: RunDefinition;
+		record: RunExecutionRecord;
+	}) => Promise<string>;
+}
+
+function formatMs(ms?: number): string {
+	if (ms === undefined) return "—";
+	return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+function tailLines(text: string, maxLines = 45): string {
+	const lines = text.trimEnd().split(/\r?\n/);
+	if (lines.length <= maxLines) return lines.join("\n");
+	return `...\n${lines.slice(-maxLines).join("\n")}`;
+}
+
+export function buildStaticRunReport(
+	run: RunDefinition,
+	record: RunExecutionRecord,
+	cwd: string,
+	config: RunReportConfig,
+): string {
+	if (config.sourceFile?.trim()) {
+		const root = resolve(cwd);
+		const target = resolve(root, config.sourceFile.trim());
+		if ((target === root || target.startsWith(`${root}${sep}`)) && existsSync(target)) {
+			try {
+				return readFileSync(target, "utf8").slice(0, RUN_OUTPUT_LIMIT_BYTES);
+			} catch {}
+		}
+	}
+	const rows = [
+		`| Campo | Valor |`,
+		`| --- | --- |`,
+		`| Estado | **${record.state}** |`,
+		`| Exit code | \`${record.exitCode ?? "—"}\` |`,
+		`| Duración | ${formatMs(record.durationMs)} |`,
+		`| Entorno | \`${record.environment}\` |`,
+		...(record.subScriptId ? [`| Sub-script | \`${record.subScriptId}\` |`] : []),
+	];
+	const parts: string[] = [`## ${run.title} — ${record.state}`, "", ...rows];
+	const paramEntries = Object.entries(record.paramsSummary);
+	if (paramEntries.length > 0) {
+		parts.push("", "### Parámetros", ...paramEntries.map(([k, v]) => `- \`${k}\`: \`${v}\``));
+	}
+	if (config.depth === "advanced") {
+		const outcomeLabel = record.state === "succeeded" ? "OK" : record.state;
+		parts.push(
+			"",
+			"```mermaid",
+			"flowchart LR",
+			`  Start["Inicio"] --> Env["${record.environment}"] --> End["${outcomeLabel} (${formatMs(record.durationMs)})"]`,
+			"```",
+		);
+	}
+	if (record.output.trim()) {
+		parts.push(
+			"",
+			"### Salida",
+			"```text",
+			tailLines(record.output, config.depth === "advanced" ? 80 : 35),
+			"```",
+		);
+	}
+	return `${parts.join("\n")}\n`;
+}
+
+export function buildReportAiPrompt(
+	run: RunDefinition,
+	record: RunExecutionRecord,
+	config: RunReportConfig,
+): string {
+	const styleRule =
+		config.depth === "advanced"
+			? "Write a focused, concise Markdown report (executive headline, compact results table, 1 small Mermaid diagram ONLY if it clarifies flow/results, and short action items). Avoid filler or long prose."
+			: "Write a very short, direct-to-the-point Markdown report (max ~15 lines: status headline, compact key bullets or mini table, no filler text).";
+	const custom = config.aiPrompt?.trim()
+		? `\nAdditional report instructions:\n${config.aiPrompt.trim()}\n`
+		: "";
+	return [
+		"You summarize ThinkRail script execution results as clean, minimal Markdown.",
+		"Return ONLY the Markdown report (no extra preamble).",
+		styleRule,
+		custom,
+		`Run title: ${run.title}`,
+		`Environment: ${record.environment}`,
+		`State: ${record.state}`,
+		`Exit code: ${record.exitCode ?? "unknown"}`,
+		`Duration: ${formatMs(record.durationMs)}`,
+		...(Object.keys(record.paramsSummary).length > 0
+			? [`Params (masked): ${JSON.stringify(record.paramsSummary)}`]
+			: []),
+		"",
+		"Execution output:",
+		tailLines(record.output || "(empty output)", 160),
+	].join("\n");
 }
 
 export function validateRunParams(
@@ -194,7 +296,7 @@ export class RunsManager {
 				stdout: "pipe",
 				stderr: "pipe",
 			});
-			this.trackProcess(proc, record, def.scope, def.projectId);
+			this.trackProcess(proc, record, def, input.workspaceId, cwd);
 			return record;
 		}
 
@@ -207,16 +309,64 @@ export class RunsManager {
 			stdout: "pipe",
 			stderr: "pipe",
 		});
-		this.trackProcess(proc, record, def.scope, def.projectId);
+		this.trackProcess(proc, record, def, input.workspaceId, cwd);
 		return record;
+	}
+
+	private finalizeReport(
+		def: RunDefinition,
+		record: RunExecutionRecord,
+		workspaceId: string,
+		cwd: string,
+	): void {
+		const config = def.reportConfig;
+		if (!config?.enabled) return;
+		const persistMarkdown = (markdown: string) => {
+			const bounded = markdown.trim().slice(0, RUN_OUTPUT_LIMIT_BYTES);
+			record.reportMarkdown = bounded;
+			record.reportStatus = "ready";
+			if (config.format === "file") {
+				record.reportPath = this.store.saveExecutionReport(
+					def.id,
+					def.scope,
+					record.executionId,
+					`${bounded}\n`,
+					def.projectId,
+				);
+			}
+			this.store.recordExecution(record, def.scope, def.projectId);
+			this.options.onState?.({ ...record });
+		};
+		if (config.mode === "ai" && this.options.generateReport) {
+			record.reportStatus = "generating";
+			this.store.recordExecution(record, def.scope, def.projectId);
+			this.options.onState?.({ ...record });
+			const prompt = buildReportAiPrompt(def, record, config);
+			void this.options
+				.generateReport({ workspaceId, cwd, prompt, run: def, record })
+				.then((md) => {
+					if (!md.trim()) throw new Error("AI report returned empty content.");
+					persistMarkdown(md);
+				})
+				.catch((error) => {
+					record.reportStatus = "failed";
+					record.reportError = error instanceof Error ? error.message : String(error);
+					this.store.recordExecution(record, def.scope, def.projectId);
+					this.options.onState?.({ ...record });
+				});
+			return;
+		}
+		persistMarkdown(buildStaticRunReport(def, record, cwd, config));
 	}
 
 	private trackProcess(
 		proc: ReturnType<typeof Bun.spawn>,
 		record: RunExecutionRecord,
-		scope: RunScope,
-		projectId?: string,
+		def: RunDefinition,
+		workspaceId: string,
+		cwd: string,
 	): void {
+		const { scope, projectId } = def;
 		const active: ActiveExecution = {
 			record,
 			scope,
@@ -281,6 +431,7 @@ export class RunsManager {
 				this.active.delete(record.executionId);
 				this.store.recordExecution(record, scope, projectId);
 				this.options.onState?.({ ...record });
+				this.finalizeReport(def, record, workspaceId, cwd);
 			})
 			.catch((error) => {
 				log.warn("run execution stream failed", { error: String(error) });
@@ -291,6 +442,7 @@ export class RunsManager {
 				this.active.delete(record.executionId);
 				this.store.recordExecution(record, scope, projectId);
 				this.options.onState?.({ ...record });
+				this.finalizeReport(def, record, workspaceId, cwd);
 			});
 	}
 

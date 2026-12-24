@@ -79,6 +79,7 @@ import {
 	refreshSkillAdmission,
 	refreshSubagentConcurrency,
 	refreshSubagentTools,
+	runDraftGenerationWithAgent,
 	runExecutableAnalysisWithAgent,
 	sessionImageSource,
 	setAgentReviewEnabledResolver,
@@ -1783,6 +1784,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			const env = sandboxManager().environmentForWorkspace(workspaceId);
 			return env?.state === "running" ? sandboxContainerName(env) : null;
 		},
+		generateReport: async ({ workspaceId, cwd, prompt }) =>
+			runDraftGenerationWithAgent({
+				workspaceId,
+				cwd,
+				prompt,
+			}),
 		onOutput: (event) => {
 			publishScoped(WS_CHANNELS.runsOutput, event);
 		},

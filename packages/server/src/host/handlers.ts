@@ -3063,6 +3063,7 @@ const handlers: WsHandlers = {
 					envText: parsed.envText,
 					paramsSchema: parsed.paramsSchema,
 					subScripts: parsed.subScripts,
+					...(parsed.reportConfig !== undefined ? { reportConfig: parsed.reportConfig } : {}),
 					steps: [...steps],
 					revision: nextRevision,
 					updatedAt: Date.now(),

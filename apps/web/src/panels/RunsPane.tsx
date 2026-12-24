@@ -5,6 +5,7 @@ import {
 	RiCloseCircleLine,
 	RiCloseLine,
 	RiDeleteBinLine,
+	RiDownload2Line,
 	RiEdit2Line,
 	RiFileCopyLine,
 	RiFileTextLine,
@@ -27,6 +28,10 @@ import {
 	type RunGenerationEvent,
 	type RunOutputEvent,
 	type RunParamsSchema,
+	type RunReportConfig,
+	type RunReportDepth,
+	type RunReportFormat,
+	type RunReportMode,
 	type RunScope,
 	type RunStateEvent,
 	type ThinkingLevel,
@@ -45,6 +50,7 @@ import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SelectedAcpModel } from "@/acp";
+import { Markdown } from "@/chat/Markdown";
 import { useModelPreferences } from "@/chat/useModelPreferences";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
@@ -59,6 +65,33 @@ const CODE_AREA_CLASS =
 
 const DEFAULT_SCRIPT = '#!/usr/bin/env bash\nset -euo pipefail\n\necho "Hello from Ejecuciones"\n';
 const DEFAULT_ENV = "# KEY=VALUE variables inherited by script.sh and sub-scripts\n";
+const DEFAULT_REPORT_CONFIG: RunReportConfig = {
+	enabled: false,
+	depth: "quick",
+	mode: "static",
+	format: "inline",
+};
+
+function isWideReport(markdown: string): boolean {
+	return (
+		markdown.length > 1200 ||
+		markdown.includes("```mermaid") ||
+		markdown.split("\n").length > 35 ||
+		/\|\s*---/.test(markdown)
+	);
+}
+
+function downloadMarkdown(filename: string, content: string): void {
+	const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+	const url = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = filename;
+	document.body.appendChild(link);
+	link.click();
+	link.remove();
+	URL.revokeObjectURL(url);
+}
 const MAX_RUN_ATTACHMENTS = 8;
 const MAX_RUN_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
@@ -152,6 +185,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 	const [editScript, setEditScript] = useState(DEFAULT_SCRIPT);
 	const [editEnvText, setEditEnvText] = useState(DEFAULT_ENV);
 	const [editParamsText, setEditParamsText] = useState("");
+	const [editReport, setEditReport] = useState<RunReportConfig>(DEFAULT_REPORT_CONFIG);
 	const [saving, setSaving] = useState(false);
 
 	// AI create / refine modal
@@ -235,6 +269,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 	// History modal
 	const [historyRun, setHistoryRun] = useState<RunDefinition | null>(null);
 	const [historyRecords, setHistoryRecords] = useState<RunExecutionRecord[]>([]);
+	const [reportModal, setReportModal] = useState<{
+		title: string;
+		record: RunExecutionRecord;
+	} | null>(null);
 
 	const refresh = useCallback(async () => {
 		if (!supported) return;
@@ -314,6 +352,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 		setEditScript(DEFAULT_SCRIPT);
 		setEditEnvText(DEFAULT_ENV);
 		setEditParamsText("");
+		setEditReport(DEFAULT_REPORT_CONFIG);
 		setEditorTab("script");
 		setEditorOpen(true);
 	};
@@ -328,6 +367,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 		setEditScript(run.script);
 		setEditEnvText(run.envText);
 		setEditParamsText(run.paramsSchema ? JSON.stringify(run.paramsSchema, null, 2) : "");
+		setEditReport(run.reportConfig ?? DEFAULT_REPORT_CONFIG);
 		setEditorTab("script");
 		setEditorOpen(true);
 	};
@@ -347,6 +387,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 				script: editScript,
 				envText: editEnvText,
 				paramsSchema: parsedEditParams.schema,
+				reportConfig: editReport.enabled ? editReport : null,
 			});
 			setEditorOpen(false);
 			toast.success(t("runs.saved"));
@@ -509,6 +550,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 				envText: aiDraft.envText,
 				paramsSchema: aiDraft.paramsSchema,
 				subScripts: aiDraft.subScripts,
+				...(aiDraft.reportConfig !== undefined ? { reportConfig: aiDraft.reportConfig } : {}),
 			});
 			await getTransport().request("runs.draft.discard", { draftId: aiDraft.draftId });
 			setAiDraft(null);
@@ -889,6 +931,116 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 						) : (
 							<p className="text-text-muted tr-text-metadata">{t("runs.paramsInvalidJson")}</p>
 						)}
+
+						<div className="flex flex-col gap-8 rounded-md bg-control-bg p-12">
+							<label className="inline-flex cursor-pointer items-center gap-8 text-text-default tr-text-ui">
+								<input
+									type="checkbox"
+									checked={editReport.enabled}
+									onChange={(e) =>
+										setEditReport((prev) => ({ ...prev, enabled: e.currentTarget.checked }))
+									}
+									className="size-16 rounded-xs accent-primary"
+								/>
+								<span>{t("runs.reportEnable")}</span>
+							</label>
+							{editReport.enabled ? (
+								<div className="flex flex-col gap-8">
+									<div className="grid grid-cols-1 gap-8 sm:grid-cols-3">
+										<label className="flex flex-col gap-4">
+											<span className="text-text-muted tr-text-metadata">
+												{t("runs.reportDepth")}
+											</span>
+											<select
+												value={editReport.depth}
+												onChange={(e) =>
+													setEditReport((prev) => ({
+														...prev,
+														depth: e.currentTarget.value as RunReportDepth,
+													}))
+												}
+												className={cn(INPUT_CLASS, "cursor-pointer bg-container-elevated-bg")}
+											>
+												<option value="quick">{t("runs.reportQuick")}</option>
+												<option value="advanced">{t("runs.reportAdvanced")}</option>
+											</select>
+										</label>
+										<label className="flex flex-col gap-4">
+											<span className="text-text-muted tr-text-metadata">
+												{t("runs.reportMode")}
+											</span>
+											<select
+												value={editReport.mode}
+												onChange={(e) =>
+													setEditReport((prev) => ({
+														...prev,
+														mode: e.currentTarget.value as RunReportMode,
+													}))
+												}
+												className={cn(INPUT_CLASS, "cursor-pointer bg-container-elevated-bg")}
+											>
+												<option value="static">{t("runs.reportModeStatic")}</option>
+												<option value="ai">{t("runs.reportModeAi")}</option>
+											</select>
+										</label>
+										<label className="flex flex-col gap-4">
+											<span className="text-text-muted tr-text-metadata">
+												{t("runs.reportFormat")}
+											</span>
+											<select
+												value={editReport.format}
+												onChange={(e) =>
+													setEditReport((prev) => ({
+														...prev,
+														format: e.currentTarget.value as RunReportFormat,
+													}))
+												}
+												className={cn(INPUT_CLASS, "cursor-pointer bg-container-elevated-bg")}
+											>
+												<option value="inline">{t("runs.reportFormatInline")}</option>
+												<option value="file">{t("runs.reportFormatFile")}</option>
+											</select>
+										</label>
+									</div>
+									{editReport.mode === "static" ? (
+										<label className="flex flex-col gap-4">
+											<span className="text-text-muted tr-text-metadata">
+												{t("runs.reportSourceFile")}
+											</span>
+											<input
+												value={editReport.sourceFile ?? ""}
+												placeholder="reports/summary.md"
+												onChange={(e) =>
+													setEditReport((prev) => ({
+														...prev,
+														sourceFile: e.currentTarget.value,
+													}))
+												}
+												className={cn(INPUT_CLASS, "bg-container-elevated-bg")}
+											/>
+										</label>
+									) : (
+										<label className="flex flex-col gap-4">
+											<span className="text-text-muted tr-text-metadata">
+												{t("runs.reportAiPrompt")}
+											</span>
+											<textarea
+												value={editReport.aiPrompt ?? ""}
+												placeholder={t("runs.reportAiPromptPlaceholder")}
+												rows={2}
+												onChange={(e) =>
+													setEditReport((prev) => ({
+														...prev,
+														aiPrompt: e.currentTarget.value,
+													}))
+												}
+												className="w-full min-w-0 resize-y rounded-md border-0 bg-container-elevated-bg px-12 py-8 text-text-default tr-text-ui placeholder:text-text-subtle focus-visible:focus-ring"
+											/>
+										</label>
+									)}
+								</div>
+							) : null}
+						</div>
 					</div>
 					<DialogFooter>
 						<Button variant="ghost" onClick={() => setEditorOpen(false)}>
@@ -1386,6 +1538,29 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 										{execOutput || "…"}
 										<div ref={outputEndRef} />
 									</pre>
+									{activeExecution?.reportStatus === "generating" ? (
+										<span className="inline-flex items-center gap-4 tr-text-metadata text-feedback-info">
+											<RiLoader4Line className="size-12 animate-spin" />
+											{t("runs.reportGenerating")}
+										</span>
+									) : activeExecution?.reportStatus === "failed" ? (
+										<p className="rounded-sm bg-feedback-error-subtle px-8 py-6 tr-text-metadata text-feedback-error">
+											{`${t("runs.reportFailed")}: ${activeExecution.reportError ?? ""}`}
+										</p>
+									) : activeExecution?.reportMarkdown ? (
+										<Button
+											type="button"
+											variant="ghost"
+											size="s"
+											iconLeft={RiFileTextLine}
+											className="self-start"
+											onClick={() =>
+												setReportModal({ title: execRun.title, record: activeExecution })
+											}
+										>
+											{t("runs.reportView")}
+										</Button>
+									) : null}
 								</div>
 							) : null}
 						</div>
@@ -1453,10 +1628,91 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 											{rec.output}
 										</pre>
 									) : null}
+									{rec.reportStatus === "generating" ? (
+										<span className="inline-flex items-center gap-4 tr-text-metadata text-feedback-info">
+											<RiLoader4Line className="size-12 animate-spin" />
+											{t("runs.reportGenerating")}
+										</span>
+									) : rec.reportStatus === "failed" ? (
+										<span className="tr-text-metadata text-feedback-error">
+											{`${t("runs.reportFailed")}: ${rec.reportError ?? ""}`}
+										</span>
+									) : rec.reportMarkdown ? (
+										<Button
+											type="button"
+											variant="ghost"
+											size="s"
+											iconLeft={RiFileTextLine}
+											className="self-start"
+											onClick={() =>
+												setReportModal({
+													title: historyRun?.title ?? t("runs.reportSection"),
+													record: rec,
+												})
+											}
+										>
+											{t("runs.reportView")}
+										</Button>
+									) : null}
 								</div>
 							))
 						)}
 					</div>
+				</DialogContent>
+			</Dialog>
+
+			{/* Adaptive Markdown + Mermaid Report Modal */}
+			<Dialog open={Boolean(reportModal)} onOpenChange={(open) => !open && setReportModal(null)}>
+				<DialogContent
+					className={cn(
+						"max-h-[90dvh] w-[calc(100vw-2rem)] overflow-y-auto",
+						reportModal?.record.reportMarkdown && isWideReport(reportModal.record.reportMarkdown)
+							? "max-w-[68rem]"
+							: "max-w-[44rem]",
+					)}
+				>
+					<DialogHeader>
+						<DialogTitle className="flex flex-wrap items-center justify-between gap-8 pr-24">
+							<span className="truncate">{`${t("runs.reportSection")} · ${reportModal?.title ?? ""}`}</span>
+							{reportModal?.record.reportMarkdown ? (
+								<div className="flex shrink-0 items-center gap-4">
+									<IconButton
+										size="s"
+										variant="ghost"
+										icon={RiFileCopyLine}
+										label={t("common.copy")}
+										tooltip={t("common.copy")}
+										onClick={() =>
+											void navigator.clipboard.writeText(reportModal.record.reportMarkdown ?? "")
+										}
+									/>
+									<IconButton
+										size="s"
+										variant="ghost"
+										icon={RiDownload2Line}
+										label={t("runs.reportDownload")}
+										tooltip={t("runs.reportDownload")}
+										onClick={() =>
+											downloadMarkdown(
+												`${reportModal.record.runId}-${reportModal.record.executionId.slice(0, 8)}.md`,
+												reportModal.record.reportMarkdown ?? "",
+											)
+										}
+									/>
+								</div>
+							) : null}
+						</DialogTitle>
+					</DialogHeader>
+					{reportModal?.record.reportPath ? (
+						<p className="truncate tr-code-text-small text-text-subtle">
+							{reportModal.record.reportPath}
+						</p>
+					) : null}
+					{reportModal?.record.reportMarkdown ? (
+						<div className="rounded-md bg-container-content-bg p-16">
+							<Markdown text={reportModal.record.reportMarkdown} />
+						</div>
+					) : null}
 				</DialogContent>
 			</Dialog>
 		</div>

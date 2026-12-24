@@ -166,6 +166,7 @@ import type {
 	RunExecutionRecord,
 	RunListResult,
 	RunParamsSchema,
+	RunReportConfig,
 	RunScope,
 	RunSubScript,
 	SavedHttpRequest,
@@ -2967,6 +2968,7 @@ export interface WsMethodMap {
 			envText?: string;
 			paramsSchema?: RunParamsSchema | null;
 			subScripts?: RunSubScript[];
+			reportConfig?: RunReportConfig | null;
 		};
 		result: RunDefinition;
 	};

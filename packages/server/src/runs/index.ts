@@ -5,7 +5,13 @@ export {
 	RunGenerationParseError,
 	type RunGenerationRequest,
 } from "./generator";
-export { RunsManager, type RunsManagerOptions, validateRunParams } from "./manager";
+export {
+	buildReportAiPrompt,
+	buildStaticRunReport,
+	RunsManager,
+	type RunsManagerOptions,
+	validateRunParams,
+} from "./manager";
 export {
 	defaultRunsStore,
 	parseEnvText,

@@ -4542,6 +4542,19 @@ export type RunParamType =
 	| "pairs"
 	| "secret";
 export type RunExecutionState = "running" | "succeeded" | "failed" | "stopped";
+export type RunReportDepth = "quick" | "advanced";
+export type RunReportMode = "static" | "ai";
+export type RunReportFormat = "inline" | "file";
+export type RunReportStatus = "generating" | "ready" | "failed";
+
+export interface RunReportConfig {
+	enabled: boolean;
+	depth: RunReportDepth;
+	mode: RunReportMode;
+	format: RunReportFormat;
+	sourceFile?: string;
+	aiPrompt?: string;
+}
 
 export interface RunParamOption {
 	label: string;
@@ -4673,6 +4686,10 @@ export interface RunExecutionRecord {
 	paramsSummary: Record<string, string>;
 	output: string;
 	outputTruncated?: boolean;
+	reportStatus?: RunReportStatus;
+	reportMarkdown?: string;
+	reportPath?: string;
+	reportError?: string;
 }
 
 export interface RunDefinition {
@@ -4687,11 +4704,12 @@ export interface RunDefinition {
 	envText: string;
 	paramsSchema: RunParamsSchema | null;
 	subScripts: RunSubScript[];
+	reportConfig?: RunReportConfig | null;
 	createdAt: number;
 	updatedAt: number;
 	lastRun?: Pick<
 		RunExecutionRecord,
-		"executionId" | "state" | "exitCode" | "startedAt" | "durationMs"
+		"executionId" | "state" | "exitCode" | "startedAt" | "durationMs" | "reportStatus"
 	>;
 }
 
@@ -4722,6 +4740,7 @@ export interface RunDraft {
 	envText: string;
 	paramsSchema: RunParamsSchema | null;
 	subScripts: RunSubScript[];
+	reportConfig?: RunReportConfig | null;
 	error?: string;
 	rawResponse?: string;
 	activity?: string;

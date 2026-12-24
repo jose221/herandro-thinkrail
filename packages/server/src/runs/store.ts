@@ -15,6 +15,7 @@ import type {
 	RunExecutionRecord,
 	RunListResult,
 	RunParamsSchema,
+	RunReportConfig,
 	RunScope,
 	RunSubScript,
 } from "@thinkrail/contracts";
@@ -37,6 +38,7 @@ interface RunMeta {
 	createdAt: number;
 	updatedAt: number;
 	subScripts?: Array<{ id: string; title: string; description?: string }>;
+	reportConfig?: RunReportConfig | null;
 }
 
 export interface SaveRunInput {
@@ -51,6 +53,7 @@ export interface SaveRunInput {
 	envText?: string;
 	paramsSchema?: RunParamsSchema | null;
 	subScripts?: RunSubScript[];
+	reportConfig?: RunReportConfig | null;
 }
 
 export function safeId(raw: string): string {
@@ -190,6 +193,7 @@ export class RunsStore {
 				envText,
 				paramsSchema,
 				subScripts,
+				...(meta.reportConfig !== undefined ? { reportConfig: meta.reportConfig } : {}),
 				createdAt: meta.createdAt,
 				updatedAt: meta.updatedAt,
 				...(latest
@@ -200,6 +204,7 @@ export class RunsStore {
 								...(latest.exitCode !== undefined ? { exitCode: latest.exitCode } : {}),
 								startedAt: latest.startedAt,
 								...(latest.durationMs !== undefined ? { durationMs: latest.durationMs } : {}),
+								...(latest.reportStatus ? { reportStatus: latest.reportStatus } : {}),
 							},
 						}
 					: {}),
@@ -324,6 +329,11 @@ export class RunsStore {
 			createdAt: existing?.createdAt ?? now,
 			updatedAt: now,
 			...(subMeta.length > 0 ? { subScripts: subMeta } : {}),
+			...(input.reportConfig !== undefined
+				? { reportConfig: input.reportConfig }
+				: existing?.reportConfig !== undefined
+					? { reportConfig: existing.reportConfig }
+					: {}),
 		};
 		writeFileSync(join(dir, "meta.json"), JSON.stringify(meta, null, 2), "utf8");
 		const saved = this.readDefinition(dir);
@@ -362,6 +372,23 @@ export class RunsStore {
 
 	history(id: string, scope: RunScope, projectId?: string): RunExecutionRecord[] {
 		return this.readHistoryFromDir(this.runDir(id, scope, projectId));
+	}
+
+	saveExecutionReport(
+		runId: string,
+		scope: RunScope,
+		executionId: string,
+		markdown: string,
+		projectId?: string,
+	): string {
+		const dir = join(this.runDir(runId, scope, projectId), "reports");
+		mkdirSync(dir, { recursive: true });
+		const filePath = assertContained(dir, join(dir, `${safeId(executionId)}.md`));
+		writeFileSync(filePath, markdown, "utf8");
+		try {
+			chmodSync(filePath, 0o600);
+		} catch {}
+		return filePath;
 	}
 
 	recordExecution(record: RunExecutionRecord, scope: RunScope, projectId?: string): void {

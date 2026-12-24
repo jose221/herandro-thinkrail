@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RunsManager, validateRunParams } from "./manager";
+import { buildStaticRunReport, RunsManager, validateRunParams } from "./manager";
 import { parseEnvText, RunsStore, redactEnvText } from "./store";
 
 test("parseEnvText and redactEnvText handle comments, exports, quotes, and secrets", () => {
@@ -210,4 +210,64 @@ test("validateRunParams supports conditional visibility, multiselect, and pairs 
 		PRODUCTS: "flights,packages",
 		ROUTES: '[{"from":"BOG","to":"MDE"},{"from":"CUN","to":"MEX"}]',
 	});
+});
+
+test("RunsManager generates and persists quick/advanced static reports inline and as .md file", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tr-runs-report-"));
+	try {
+		const store = new RunsStore(dir);
+		const saved = store.save({
+			id: "rep-test",
+			title: "Report test",
+			description: "Tests report generation",
+			scope: "global",
+			environment: "host",
+			tag: "report",
+			script: "#!/usr/bin/env bash\necho line1\necho line2\n",
+			reportConfig: {
+				enabled: true,
+				depth: "advanced",
+				mode: "static",
+				format: "file",
+			},
+		});
+		const quickMd = buildStaticRunReport(
+			saved,
+			{
+				executionId: "ex-1",
+				runId: saved.id,
+				state: "succeeded",
+				exitCode: 0,
+				startedAt: 1,
+				durationMs: 120,
+				environment: "host",
+				paramsSummary: {},
+				output: "hello",
+			},
+			dir,
+			{ enabled: true, depth: "quick", mode: "static", format: "inline" },
+		);
+		expect(quickMd).toContain("## Report test — succeeded");
+		expect(quickMd).not.toContain("```mermaid");
+
+		const manager = new RunsManager({ store, resolveWorkspaceCwd: () => dir });
+		const finished = await new Promise<import("@thinkrail/contracts").RunExecutionRecord>(
+			(resolve) => {
+				const withHook = new RunsManager({
+					store,
+					resolveWorkspaceCwd: () => dir,
+					onState: (rec) => {
+						if (rec.reportStatus === "ready") resolve(rec);
+					},
+				});
+				void withHook.execute({ id: "rep-test", scope: "global", workspaceId: "w-1" });
+			},
+		);
+		expect(manager).toBeDefined();
+		expect(finished.reportStatus).toBe("ready");
+		expect(finished.reportMarkdown).toContain("```mermaid");
+		expect(finished.reportPath).toMatch(/reports\/.*\.md$/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
