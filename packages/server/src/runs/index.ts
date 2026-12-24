@@ -2,6 +2,7 @@ export {
 	buildRunGenerationPrompt,
 	type ParsedRunGeneration,
 	parseRunGenerationResponse,
+	RunGenerationParseError,
 	type RunGenerationRequest,
 } from "./generator";
 export { RunsManager, type RunsManagerOptions, validateRunParams } from "./manager";

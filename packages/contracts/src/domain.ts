@@ -4605,6 +4605,15 @@ export interface RunListResult {
 	tags: string[];
 }
 
+export interface RunAttachment {
+	id: string;
+	name: string;
+	mimeType: string;
+	size: number;
+	/** Base64 payload without data: URL prefix. */
+	data: string;
+}
+
 export interface RunDraft {
 	draftId: string;
 	status: "generating" | "ready" | "failed";
@@ -4619,6 +4628,9 @@ export interface RunDraft {
 	paramsSchema: RunParamsSchema | null;
 	subScripts: RunSubScript[];
 	error?: string;
+	rawResponse?: string;
+	activity?: string;
+	steps?: string[];
 	revision: number;
 	updatedAt: number;
 }

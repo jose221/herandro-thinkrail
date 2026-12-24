@@ -4,6 +4,7 @@ import {
 	buildRunGenerationPrompt,
 	defaultRunsStore,
 	parseRunGenerationResponse,
+	RunGenerationParseError,
 	RunsManager,
 } from "../runs";
 
@@ -119,6 +120,7 @@ import {
 	nudgeSession,
 	openModelsJson,
 	PROJECT_SKILL_ROOTS,
+	prepareRunAttachments,
 	probeCustomEndpoint,
 	projectTrustSummary,
 	promptSession,
@@ -137,6 +139,7 @@ import {
 	replyMcpProbe,
 	resolveExtUi,
 	respondToTool,
+	runDraftGenerationWithAgent,
 	type StageInput,
 	saveCustomEndpoint,
 	saveProviderConfig,
@@ -2929,9 +2932,9 @@ const handlers: WsHandlers = {
 		const existingDraft = params.draftId ? manager.getDraft(params.draftId) : null;
 		const draftId = existingDraft?.draftId ?? randomUUID();
 		const nextRevision = (existingDraft?.revision ?? 0) + 1;
-		manager.setDraft({
+		const steps: string[] = [];
+		const baseDraft = {
 			draftId,
-			status: "generating",
 			title: existingDraft?.title ?? params.title,
 			summary: existingDraft?.summary ?? "",
 			scope: params.scope,
@@ -2943,6 +2946,27 @@ const handlers: WsHandlers = {
 			paramsSchema: existingDraft?.paramsSchema ?? null,
 			subScripts: existingDraft?.subScripts ?? [],
 			revision: nextRevision,
+		};
+		const pushStep = (step: string) => {
+			const trimmed = step.trim();
+			if (!trimmed) return;
+			if (steps[steps.length - 1] !== trimmed) {
+				steps.push(trimmed);
+				if (steps.length > 40) steps.shift();
+			}
+			manager.setDraft({
+				...baseDraft,
+				status: "generating",
+				activity: trimmed,
+				steps: [...steps],
+				updatedAt: Date.now(),
+			});
+		};
+		manager.setDraft({
+			...baseDraft,
+			status: "generating",
+			activity: "Preparing agent...",
+			steps: [],
 			updatedAt: Date.now(),
 		});
 
@@ -2956,29 +2980,69 @@ const handlers: WsHandlers = {
 			...(params.feedback ? { feedback: params.feedback } : {}),
 		});
 
+		let cwd = process.cwd();
+		try {
+			cwd = resourceCwd(params.workspaceId);
+		} catch {
+			try {
+				if (params.projectId && params.projectId !== "global") {
+					cwd = knownProject(params.projectId).path;
+				}
+			} catch {}
+		}
+
 		void (async () => {
 			try {
 				let raw: string | null = null;
-				const acpTarget =
-					params.acpSelection ?? (!params.model ? resolveFallbackAcpTarget() : undefined);
-				if (acpTarget && ctx.acp) {
-					raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
-						clientId: acpTarget.clientId,
-						model: acpTarget.model,
-						effort: acpTarget.effort,
-						prompt,
-					});
-				} else {
-					const fallbackAcp = resolveFallbackAcpTarget();
-					if (fallbackAcp && ctx.acp) {
-						raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
-							clientId: fallbackAcp.clientId,
-							model: fallbackAcp.model,
-							effort: fallbackAcp.effort,
-							prompt,
+				const runViaAcp = async (selection: AcpModelSelection): Promise<string> => {
+					if (!ctx.acp) throw new Error("ACP manager is not available on this host.");
+					const prepared = prepareRunAttachments(params.attachments);
+					try {
+						const text = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+							clientId: selection.clientId,
+							model: selection.model,
+							effort: selection.effort,
+							prompt: `${prompt}${prepared.promptAppendix}`,
+							images: prepared.images,
+							allowTools: true,
+							onStep: pushStep,
+							throwOnError: true,
+							timeoutMs: 240_000,
 						});
-					} else {
-						throw new Error("Configure an ACP client or model to generate runs with AI.");
+						if (!text) {
+							throw new Error("The ACP agent returned an empty response.");
+						}
+						return text;
+					} finally {
+						prepared.cleanup();
+					}
+				};
+				const runViaProvider = async (modelId?: string): Promise<string> =>
+					runDraftGenerationWithAgent({
+						workspaceId: params.workspaceId,
+						cwd,
+						prompt,
+						...(modelId ? { model: modelId } : {}),
+						...(params.thinking ? { thinking: params.thinking } : {}),
+						...(params.attachments?.length ? { attachments: params.attachments } : {}),
+						onStep: pushStep,
+					});
+
+				if (params.acpSelection) {
+					raw = await runViaAcp(params.acpSelection);
+				} else if (params.model) {
+					raw = await runViaProvider(params.model);
+				} else {
+					try {
+						raw = await runViaProvider();
+					} catch (providerError) {
+						const fallbackAcp = resolveFallbackAcpTarget();
+						if (fallbackAcp && ctx.acp) {
+							pushStep("Falling back to configured ACP client...");
+							raw = await runViaAcp(fallbackAcp);
+						} else {
+							throw providerError;
+						}
 					}
 				}
 				if (!raw) throw new Error("The AI model returned an empty response.");
@@ -2999,25 +3063,17 @@ const handlers: WsHandlers = {
 					envText: parsed.envText,
 					paramsSchema: parsed.paramsSchema,
 					subScripts: parsed.subScripts,
+					steps: [...steps],
 					revision: nextRevision,
 					updatedAt: Date.now(),
 				});
 			} catch (error) {
 				manager.setDraft({
-					draftId,
+					...baseDraft,
 					status: "failed",
-					title: existingDraft?.title ?? params.title,
-					summary: existingDraft?.summary ?? "",
-					scope: params.scope,
-					...(params.scope === "project" ? { projectId: params.projectId } : {}),
-					environment: params.environment,
-					tag: params.tag || existingDraft?.tag || "automation",
-					script: existingDraft?.script ?? "",
-					envText: existingDraft?.envText ?? "",
-					paramsSchema: existingDraft?.paramsSchema ?? null,
-					subScripts: existingDraft?.subScripts ?? [],
 					error: error instanceof Error ? error.message : String(error),
-					revision: nextRevision,
+					...(error instanceof RunGenerationParseError ? { rawResponse: error.rawResponse } : {}),
+					steps: [...steps],
 					updatedAt: Date.now(),
 				});
 			}

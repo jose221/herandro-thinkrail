@@ -161,6 +161,11 @@ export {
 	setReviewCommentHandler,
 } from "./reviewTool";
 export {
+	prepareRunAttachments,
+	type RunDraftAgentRequest,
+	runDraftGenerationWithAgent,
+} from "./runGenerator";
+export {
 	ALLOW_GLOBAL_CHOICE,
 	ALLOW_PROJECT_CHOICE,
 	ALLOW_TEMPORARY_CHOICE,

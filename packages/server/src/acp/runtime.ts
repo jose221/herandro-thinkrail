@@ -2536,19 +2536,36 @@ export class AcpSessionManager {
 		options: {
 			clientId: string;
 			prompt: string;
+			images?: Array<{ type: "image"; mimeType: string; data: string }> | undefined;
 			model?: { configId: string; value: string } | undefined;
 			effort?: { configId: string; value: string } | undefined;
 			timeoutMs?: number | undefined;
+			allowTools?: boolean | undefined;
+			onStep?: ((step: string) => void) | undefined;
+			throwOnError?: boolean | undefined;
 		},
 	): Promise<string | null> {
-		if (!options.prompt.trim()) return null;
+		if (!options.prompt.trim()) {
+			if (options.throwOnError) throw new Error("Prompt is empty.");
+			return null;
+		}
 		let config: AcpClientConfig;
 		try {
 			config = this.getConfiguredClient(options.clientId);
-		} catch {
+		} catch (error) {
+			if (options.throwOnError) {
+				throw error instanceof Error
+					? error
+					: new Error(`ACP client "${options.clientId}" is not configured.`);
+			}
 			return null;
 		}
-		if (!config.enabled) return null;
+		if (!config.enabled) {
+			if (options.throwOnError) {
+				throw new Error(`ACP client "${config.name || options.clientId}" is disabled.`);
+			}
+			return null;
+		}
 		const cwd = this.options.resolveWorkspaceCwd(workspaceId);
 		const startTimeout = this.startTimeoutMs();
 		const turnTimeoutMs = options.timeoutMs ?? 45_000;
@@ -2556,15 +2573,50 @@ export class AcpSessionManager {
 		let activeAgentSessionId: string | null = null;
 		let v2PromptActive = false;
 		let v2SawActivity = false;
+		let v2FailedMessage: string | null = null;
 		let resolveV2Turn: (() => void) | null = null;
 		const v2TurnDone = new Promise<void>((resolve) => {
 			resolveV2Turn = resolve;
 		});
 
+		const selectAllowPermission = (
+			rawOptions: unknown,
+		): { outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } } => {
+			if (!options.allowTools || !Array.isArray(rawOptions)) {
+				return { outcome: { outcome: "cancelled" as const } };
+			}
+			const list = rawOptions as Array<{ optionId?: string; kind?: string }>;
+			const preferred =
+				list.find((item) => item?.kind === "allow_always" && typeof item.optionId === "string") ??
+				list.find((item) => item?.kind === "allow_once" && typeof item.optionId === "string");
+			if (preferred?.optionId) {
+				return { outcome: { outcome: "selected" as const, optionId: preferred.optionId } };
+			}
+			return { outcome: { outcome: "cancelled" as const } };
+		};
+
+		const reportToolStep = (update: Record<string, unknown>) => {
+			if (!options.onStep) return;
+			const kind = update.sessionUpdate;
+			if (kind === "tool_call" || kind === "tool_call_update") {
+				const title =
+					typeof update.title === "string" && update.title.trim()
+						? update.title.trim()
+						: typeof update.toolName === "string" && update.toolName.trim()
+							? update.toolName.trim()
+							: typeof update.kind === "string" && update.kind.trim()
+								? update.kind.trim()
+								: "tool";
+				options.onStep(`tool: ${title}`);
+			} else if (kind === "agent_thought_chunk") {
+				options.onStep("Thinking...");
+			}
+		};
+
 		const appV1 = client();
 		appV1.onNotification(methods.client.session.update, ({ params }) => {
 			if (!activeAgentSessionId || params.sessionId !== activeAgentSessionId) return;
-			const update = params.update as {
+			const update = params.update as Record<string, unknown> & {
 				sessionUpdate?: string;
 				content?: { type?: string; text?: string };
 			};
@@ -2574,11 +2626,13 @@ export class AcpSessionManager {
 				typeof update.content.text === "string"
 			) {
 				chunks.push(update.content.text);
+			} else if (update) {
+				reportToolStep(update);
 			}
 		});
-		appV1.onRequest(methods.client.session.requestPermission, () => ({
-			outcome: { outcome: "cancelled" as const },
-		}));
+		appV1.onRequest(methods.client.session.requestPermission, ({ params }) =>
+			selectAllowPermission((params as { options?: unknown } | undefined)?.options),
+		);
 		appV1.onRequest(methods.client.elicitation.create, () => ({ action: "cancel" as const }));
 
 		const appV2 = AcpV2.client();
@@ -2614,24 +2668,28 @@ export class AcpSessionManager {
 			} else if (update.sessionUpdate === "state_update" && v2PromptActive) {
 				if (update.state === "running" || update.state === "requires_action") {
 					v2SawActivity = true;
-				} else if (
-					(update.state === "idle" && v2SawActivity) ||
-					update.state === "failed" ||
-					update.state === "interrupted"
-				) {
+				} else if (update.state === "failed") {
+					if (typeof update.error === "string" && update.error.trim()) {
+						v2FailedMessage = update.error.trim();
+					}
+					resolveV2Turn?.();
+				} else if ((update.state === "idle" && v2SawActivity) || update.state === "interrupted") {
 					resolveV2Turn?.();
 				}
+			} else {
+				reportToolStep(update);
 			}
 		});
-		appV2.onRequest(AcpV2.methods.client.session.requestPermission, () => ({
-			outcome: { outcome: "cancelled" as const },
-		}));
+		appV2.onRequest(AcpV2.methods.client.session.requestPermission, ({ params }) =>
+			selectAllowPermission((params as { options?: unknown } | undefined)?.options),
+		);
 		appV2.onRequest(AcpV2.methods.client.elicitation.create, () => ({
 			action: "cancel" as const,
 		}));
 
 		let connection: ConnectedAcp | undefined;
 		try {
+			options.onStep?.(`Starting ${config.name || options.clientId}...`);
 			connection = await this.connectClient(config, cwd, { v1: appV1, v2: appV2 });
 			const created = await this.createAgentSession(connection, cwd, startTimeout);
 			activeAgentSessionId = created.sessionId;
@@ -2694,9 +2752,10 @@ export class AcpSessionManager {
 					(async () => {
 						if (!connection) return;
 						v2PromptActive = true;
-						await this.promptAgentSession(connection, created.sessionId, [
-							{ type: "text", text: options.prompt },
-						]);
+						const content: Array<
+							{ type: "text"; text: string } | { type: "image"; mimeType: string; data: string }
+						> = [{ type: "text", text: options.prompt }, ...(options.images ?? [])];
+						await this.promptAgentSession(connection, created.sessionId, content);
 						if (connection.version === ACP_V2) await v2TurnDone;
 					})(),
 					timeoutPromise,
@@ -2705,9 +2764,19 @@ export class AcpSessionManager {
 				if (timer) clearTimeout(timer);
 			}
 			const result = chunks.join("").trim();
-			return result.length > 0 ? result : null;
+			if (result.length > 0) return result;
+			if (options.throwOnError) {
+				throw new Error(
+					v2FailedMessage ||
+						`ACP client "${config.name || options.clientId}" returned an empty response.`,
+				);
+			}
+			return null;
 		} catch (error) {
 			log.warn("ACP one-shot prompt failed", error);
+			if (options.throwOnError) {
+				throw error instanceof Error ? error : new Error(String(error));
+			}
 			return null;
 		} finally {
 			if (connection && activeAgentSessionId) {

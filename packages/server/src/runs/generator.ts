@@ -26,11 +26,22 @@ export interface ParsedRunGeneration {
 	subScripts: RunSubScript[];
 }
 
+export class RunGenerationParseError extends Error {
+	readonly rawResponse: string;
+
+	constructor(message: string, rawResponse: string) {
+		super(message);
+		this.name = "RunGenerationParseError";
+		this.rawResponse = rawResponse;
+	}
+}
+
 export function buildRunGenerationPrompt(request: RunGenerationRequest): string {
 	const baseInstructions = [
 		"You generate reusable, safe, portable POSIX/Bash (.sh) automation scripts for ThinkRail's Ejecuciones (Runs) module.",
+		"You have full access to all workspace and system tools (shell/bash, read, grep, find, ls, ThinkRail tools, etc.). Inspect the project files, scripts, package manifests, or host environment as needed BEFORE writing the final script so every command, path, and parameter matches reality.",
 		"Rules:",
-		"1. Return ONLY a single valid JSON object (no prose before or after, no markdown fences if possible).",
+		"1. After finishing any inspection, return ONLY a single valid JSON object in your final message (no prose before or after, no markdown fences if possible).",
 		"2. JSON schema:",
 		'   { "title": string, "summary": string, "tag": string, "script": string, "envText": string, "paramsSchema": { "title"?: string, "description"?: string, "subScriptField"?: string, "fields": [{ "key": string, "title": string, "type": "text"|"textarea"|"number"|"boolean"|"select"|"secret", "placeholder"?: string, "example"?: string, "description"?: string, "defaultValue"?: string|number|boolean|null, "required"?: boolean, "options"?: [{ "label": string, "value": string }] }] } | null, "subScripts": [{ "id": string, "title": string, "description"?: string, "script": string }] }',
 		"3. Start every script with `#!/usr/bin/env bash` and `set -euo pipefail`.",
@@ -82,12 +93,23 @@ export function parseRunGenerationResponse(
 ): ParsedRunGeneration {
 	const jsonText = extractJsonObject(raw);
 	if (!jsonText) {
-		throw new Error("The AI response did not contain a valid JSON definition.");
+		throw new RunGenerationParseError(
+			"The AI response did not contain a valid JSON definition.",
+			raw,
+		);
 	}
-	const parsed = JSON.parse(jsonText) as Partial<ParsedRunGeneration>;
+	let parsed: Partial<ParsedRunGeneration>;
+	try {
+		parsed = JSON.parse(jsonText) as Partial<ParsedRunGeneration>;
+	} catch (error) {
+		throw new RunGenerationParseError(
+			`Invalid JSON from AI: ${error instanceof Error ? error.message : String(error)}`,
+			raw,
+		);
+	}
 	const script = typeof parsed.script === "string" ? parsed.script.trim() : "";
 	if (!script) {
-		throw new Error("The AI response did not include a script.sh body.");
+		throw new RunGenerationParseError("The AI response did not include a script.sh body.", raw);
 	}
 	const paramsSchema =
 		parsed.paramsSchema &&

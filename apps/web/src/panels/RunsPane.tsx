@@ -1,19 +1,25 @@
 import {
 	RiAddLine,
+	RiAttachment2,
 	RiCheckLine,
 	RiCloseCircleLine,
+	RiCloseLine,
 	RiDeleteBinLine,
 	RiEdit2Line,
 	RiFileCopyLine,
+	RiFileTextLine,
 	RiHistoryLine,
+	RiImageLine,
 	RiLoader4Line,
 	RiPlayLine,
 	RiPlayList2Line,
+	RiRefreshLine,
 	RiSparkling2Line,
 	RiStopLine,
 } from "@remixicon/react";
 import {
 	RUNS_PROTOCOL_VERSION,
+	type RunAttachment,
 	type RunDefinition,
 	type RunDraft,
 	type RunEnvironment,
@@ -53,6 +59,27 @@ const CODE_AREA_CLASS =
 
 const DEFAULT_SCRIPT = '#!/usr/bin/env bash\nset -euo pipefail\n\necho "Hello from Ejecuciones"\n';
 const DEFAULT_ENV = "# KEY=VALUE variables inherited by script.sh and sub-scripts\n";
+const MAX_RUN_ATTACHMENTS = 8;
+const MAX_RUN_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+function readFileAsBase64(file: File): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+		reader.onload = () => {
+			const result = typeof reader.result === "string" ? reader.result : "";
+			const comma = result.indexOf(",");
+			resolve(comma >= 0 ? result.slice(comma + 1) : result);
+		};
+		reader.readAsDataURL(file);
+	});
+}
+
+function formatBytes(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function parseParamsJson(raw: string): { schema: RunParamsSchema | null; error: boolean } {
 	const trimmed = raw.trim();
@@ -139,9 +166,58 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 	const [aiLevel, setAiLevel] = useState<ThinkingLevel>("medium");
 	const [aiDraft, setAiDraft] = useState<RunDraft | null>(null);
 	const [aiFeedback, setAiFeedback] = useState("");
+	const [lastAiFeedback, setLastAiFeedback] = useState<string | undefined>(undefined);
+	const [aiAttachments, setAiAttachments] = useState<RunAttachment[]>([]);
+	const aiFileInputRef = useRef<HTMLInputElement>(null);
+	const [aiElapsedSec, setAiElapsedSec] = useState(0);
 	const [aiTab, setAiTab] = useState<"summary" | "script" | "env" | "params" | "preview">(
 		"summary",
 	);
+
+	useEffect(() => {
+		if (aiDraft?.status !== "generating") {
+			setAiElapsedSec(0);
+			return;
+		}
+		const startedAt = aiDraft.updatedAt || Date.now();
+		setAiElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+		const timer = window.setInterval(() => {
+			setAiElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [aiDraft?.status, aiDraft?.updatedAt]);
+
+	const addAiFiles = async (fileList: FileList | File[]) => {
+		const files = Array.from(fileList);
+		if (files.length === 0) return;
+		const remaining = MAX_RUN_ATTACHMENTS - aiAttachments.length;
+		if (remaining <= 0) {
+			toast.error(t("runs.aiAttachLimit"));
+			return;
+		}
+		const next: RunAttachment[] = [];
+		for (const file of files.slice(0, remaining)) {
+			if (file.size > MAX_RUN_ATTACHMENT_BYTES) {
+				toast.error(t("runs.aiAttachTooLarge"));
+				continue;
+			}
+			try {
+				const data = await readFileAsBase64(file);
+				next.push({
+					id: crypto.randomUUID(),
+					name: file.name || "attachment",
+					mimeType: file.type || "application/octet-stream",
+					size: file.size,
+					data,
+				});
+			} catch (error) {
+				toast.error(errorText(error));
+			}
+		}
+		if (next.length > 0) {
+			setAiAttachments((prev) => [...prev, ...next]);
+		}
+	};
 
 	// Execute modal
 	const [execRun, setExecRun] = useState<RunDefinition | null>(null);
@@ -346,9 +422,11 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 		}
 	};
 
-	const triggerAiGenerate = async (feedback?: string) => {
+	const triggerAiGenerate = async (feedback?: string, isRetry = false) => {
 		if (!aiTitle.trim() && !aiDraft) return;
-		if (!feedback && !aiInstruction.trim()) return;
+		if (!feedback && !aiInstruction.trim() && !isRetry) return;
+		const effectiveFeedback = isRetry ? lastAiFeedback : feedback;
+		setLastAiFeedback(effectiveFeedback);
 		try {
 			const acpSelection = toAcpModelSelection(aiAcp);
 			const res = await getTransport().request("runs.generate", {
@@ -359,33 +437,60 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 				environment: aiEnvironment,
 				scope: aiScope,
 				tag: aiTag.trim() || "automation",
-				...(acpSelection ? { acpSelection } : aiModel ? { model: aiModel } : {}),
+				...(acpSelection
+					? { acpSelection }
+					: aiModel
+						? { model: aiModel, thinking: aiLevel }
+						: { thinking: aiLevel }),
+				...(aiAttachments.length > 0 ? { attachments: aiAttachments } : {}),
 				...(aiDraft ? { draftId: aiDraft.draftId } : {}),
-				...(feedback ? { feedback } : {}),
+				...(effectiveFeedback ? { feedback: effectiveFeedback } : {}),
 			});
-			setAiDraft((current) =>
-				current?.draftId === res.draftId
-					? { ...current, status: "generating" }
-					: {
-							draftId: res.draftId,
-							status: "generating",
-							title: aiTitle.trim(),
-							summary: "",
-							scope: aiScope,
-							...(aiScope === "project" ? { projectId } : {}),
-							environment: aiEnvironment,
-							tag: aiTag.trim() || "automation",
-							script: "",
-							envText: "",
-							paramsSchema: null,
-							subScripts: [],
-							revision: 1,
-							updatedAt: Date.now(),
-						},
-			);
-			setAiFeedback("");
+			setAiDraft((current) => {
+				if (current?.draftId === res.draftId) {
+					const { error: _error, rawResponse: _rawResponse, ...rest } = current;
+					return { ...rest, status: "generating", activity: t("runs.aiGenerating"), steps: [] };
+				}
+				return {
+					draftId: res.draftId,
+					status: "generating",
+					title: aiTitle.trim(),
+					summary: "",
+					scope: aiScope,
+					...(aiScope === "project" ? { projectId } : {}),
+					environment: aiEnvironment,
+					tag: aiTag.trim() || "automation",
+					script: "",
+					envText: "",
+					paramsSchema: null,
+					subScripts: [],
+					activity: t("runs.aiGenerating"),
+					steps: [],
+					revision: 1,
+					updatedAt: Date.now(),
+				};
+			});
+			if (feedback) setAiFeedback("");
 		} catch (error) {
-			toast.error(errorText(error));
+			const message = errorText(error);
+			toast.error(message);
+			setAiDraft((current) => ({
+				draftId: current?.draftId ?? crypto.randomUUID(),
+				status: "failed",
+				title: current?.title ?? (aiTitle.trim() || "Run"),
+				summary: current?.summary ?? "",
+				scope: current?.scope ?? aiScope,
+				...((current?.scope ?? aiScope) === "project" ? { projectId } : {}),
+				environment: current?.environment ?? aiEnvironment,
+				tag: current?.tag ?? (aiTag.trim() || "automation"),
+				script: current?.script ?? "",
+				envText: current?.envText ?? "",
+				paramsSchema: current?.paramsSchema ?? null,
+				subScripts: current?.subScripts ?? [],
+				error: message,
+				revision: (current?.revision ?? 0) + 1,
+				updatedAt: Date.now(),
+			}));
 		}
 	};
 
@@ -407,6 +512,8 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 			});
 			await getTransport().request("runs.draft.discard", { draftId: aiDraft.draftId });
 			setAiDraft(null);
+			setAiAttachments([]);
+			setLastAiFeedback(undefined);
 			setAiOpen(false);
 			toast.success(t("runs.saved"));
 			await refresh();
@@ -510,6 +617,8 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 								setAiScope("project");
 								setAiEnvironment("sandbox");
 								setAiTag("automation");
+								setAiAttachments([]);
+								setLastAiFeedback(undefined);
 							}
 						}}
 						data-testid="runs-new-ai"
@@ -799,7 +908,30 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 
 			{/* AI Create & Refine Dialog */}
 			<Dialog open={aiOpen} onOpenChange={setAiOpen}>
-				<DialogContent className="max-h-[90dvh] max-w-[46rem] overflow-y-auto">
+				<DialogContent
+					className="max-h-[90dvh] max-w-[46rem] overflow-y-auto"
+					onDragOver={(e) => {
+						if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+					}}
+					onDrop={(e) => {
+						if (e.dataTransfer?.files?.length) {
+							e.preventDefault();
+							void addAiFiles(e.dataTransfer.files);
+						}
+					}}
+				>
+					<input
+						ref={aiFileInputRef}
+						type="file"
+						multiple
+						className="hidden"
+						onChange={(e) => {
+							if (e.currentTarget.files?.length) {
+								void addAiFiles(e.currentTarget.files);
+							}
+							e.currentTarget.value = "";
+						}}
+					/>
 					<DialogHeader>
 						<DialogTitle>{t("runs.newWithAi")}</DialogTitle>
 					</DialogHeader>
@@ -833,11 +965,64 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 									<textarea
 										value={aiInstruction}
 										onChange={(e) => setAiInstruction(e.currentTarget.value)}
+										onPaste={(e) => {
+											if (e.clipboardData?.files?.length) {
+												void addAiFiles(e.clipboardData.files);
+											}
+										}}
 										placeholder={t("runs.fieldInstructionPlaceholder")}
 										rows={4}
 										className="w-full min-w-0 resize-y rounded-md border-0 bg-control-bg px-12 py-8 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring"
 									/>
 								</label>
+								<div className="flex flex-col gap-6">
+									<div className="flex flex-wrap items-center gap-6">
+										<Button
+											type="button"
+											variant="ghost"
+											size="s"
+											iconLeft={RiAttachment2}
+											onClick={() => aiFileInputRef.current?.click()}
+											data-testid="runs-ai-attach"
+										>
+											{t("runs.aiAttach")}
+										</Button>
+										<span className="text-text-subtle tr-text-metadata">
+											{t("runs.aiAttachHint")}
+										</span>
+									</div>
+									{aiAttachments.length > 0 ? (
+										<ul className="flex flex-wrap gap-6">
+											{aiAttachments.map((att) => (
+												<li
+													key={att.id}
+													className="inline-flex max-w-full items-center gap-6 rounded-md bg-control-bg px-8 py-4 tr-text-metadata text-text-default"
+												>
+													{att.mimeType.startsWith("image/") ? (
+														<RiImageLine className="size-14 shrink-0 text-text-muted" aria-hidden />
+													) : (
+														<RiFileTextLine
+															className="size-14 shrink-0 text-text-muted"
+															aria-hidden
+														/>
+													)}
+													<span className="truncate">{att.name}</span>
+													<span className="shrink-0 text-text-subtle">{formatBytes(att.size)}</span>
+													<button
+														type="button"
+														aria-label={t("runs.aiRemoveAttachment")}
+														onClick={() =>
+															setAiAttachments((prev) => prev.filter((item) => item.id !== att.id))
+														}
+														className="rounded-sm border-0 bg-transparent p-2 text-text-subtle hover:text-text-default"
+													>
+														<RiCloseLine className="size-12" aria-hidden />
+													</button>
+												</li>
+											))}
+										</ul>
+									) : null}
+								</div>
 								<div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
 									<label className="flex flex-col gap-4">
 										<span className="text-text-muted tr-text-metadata">
@@ -895,16 +1080,66 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 										{aiDraft.tag}
 									</span>
 									{aiDraft.status === "generating" ? (
-										<span className="inline-flex items-center gap-4 text-feedback-info tr-text-metadata">
+										<span className="inline-flex items-center gap-4 tabular-nums text-feedback-info tr-text-metadata">
 											<RiLoader4Line className="size-12 animate-spin" />
-											{t("runs.aiGenerating")}
+											{`${aiDraft.activity || t("runs.aiGenerating")} (${aiElapsedSec}s)`}
 										</span>
 									) : null}
 								</div>
+								{aiDraft.status === "generating" ||
+								(aiDraft.steps && aiDraft.steps.length > 0 && aiDraft.status === "failed") ? (
+									<div className="flex flex-col gap-4 rounded-md bg-control-bg p-8">
+										<span className="tr-text-eyebrow text-text-muted">
+											{t("runs.aiActivityTitle")}
+										</span>
+										{aiDraft.steps && aiDraft.steps.length > 0 ? (
+											<ul className="max-h-96 overflow-auto tr-code-text-small text-text-muted">
+												{aiDraft.steps.map((step, index) => (
+													<li key={`${index}-${step}`} className="truncate">
+														{step}
+													</li>
+												))}
+											</ul>
+										) : (
+											<p className="tr-text-metadata text-text-subtle">{t("runs.aiGenerating")}</p>
+										)}
+									</div>
+								) : null}
 								{aiDraft.error ? (
-									<p className="rounded-md bg-feedback-error-subtle px-12 py-8 text-feedback-error tr-text-metadata">
-										{aiDraft.error}
-									</p>
+									<div className="flex flex-col gap-6 rounded-md bg-feedback-error-subtle p-12">
+										<div className="flex items-center justify-between gap-6">
+											<span className="tr-title-compact text-feedback-error">
+												{t("runs.aiFailed")}
+											</span>
+											<IconButton
+												size="s"
+												variant="ghost"
+												icon={RiFileCopyLine}
+												label={t("common.copy")}
+												tooltip={t("common.copy")}
+												onClick={() =>
+													void navigator.clipboard.writeText(
+														aiDraft.rawResponse
+															? `${aiDraft.error}\n\n---\n${aiDraft.rawResponse}`
+															: (aiDraft.error ?? ""),
+													)
+												}
+											/>
+										</div>
+										<pre className="max-h-144 overflow-auto whitespace-pre-wrap break-words tr-code-text-small text-feedback-error">
+											{aiDraft.error}
+										</pre>
+										{aiDraft.rawResponse ? (
+											<details>
+												<summary className="cursor-pointer tr-text-metadata text-text-muted">
+													{t("runs.aiRawResponse")}
+												</summary>
+												<pre className="mt-6 max-h-192 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-container-terminal-bg p-8 tr-code-text-small text-text-default">
+													{aiDraft.rawResponse}
+												</pre>
+											</details>
+										) : null}
+									</div>
 								) : null}
 								<div className="flex flex-wrap gap-4 border-border-muted border-b pb-6">
 									<ToggleSegment
@@ -965,39 +1200,97 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 									/>
 								) : null}
 
-								<div className="flex items-center gap-6">
-									<input
-										value={aiFeedback}
-										onChange={(e) => setAiFeedback(e.currentTarget.value)}
-										placeholder={t("runs.aiRefinePlaceholder")}
-										disabled={aiDraft.status === "generating"}
-										className={INPUT_CLASS}
-									/>
-									<Button
-										variant="ghost"
-										iconLeft={RiSparkling2Line}
-										disabled={aiDraft.status === "generating" || !aiFeedback.trim()}
-										onClick={() => void triggerAiGenerate(aiFeedback.trim())}
-									>
-										{t("runs.aiRefine")}
-									</Button>
+								<div className="flex flex-col gap-6">
+									{aiAttachments.length > 0 ? (
+										<ul className="flex flex-wrap gap-6">
+											{aiAttachments.map((att) => (
+												<li
+													key={att.id}
+													className="inline-flex max-w-full items-center gap-6 rounded-md bg-control-bg px-8 py-4 tr-text-metadata text-text-default"
+												>
+													{att.mimeType.startsWith("image/") ? (
+														<RiImageLine className="size-14 shrink-0 text-text-muted" aria-hidden />
+													) : (
+														<RiFileTextLine
+															className="size-14 shrink-0 text-text-muted"
+															aria-hidden
+														/>
+													)}
+													<span className="truncate">{att.name}</span>
+													<button
+														type="button"
+														aria-label={t("runs.aiRemoveAttachment")}
+														onClick={() =>
+															setAiAttachments((prev) => prev.filter((item) => item.id !== att.id))
+														}
+														className="rounded-sm border-0 bg-transparent p-2 text-text-subtle hover:text-text-default"
+													>
+														<RiCloseLine className="size-12" aria-hidden />
+													</button>
+												</li>
+											))}
+										</ul>
+									) : null}
+									<div className="flex items-center gap-6">
+										<IconButton
+											size="s"
+											variant="ghost"
+											icon={RiAttachment2}
+											label={t("runs.aiAttach")}
+											tooltip={t("runs.aiAttach")}
+											disabled={aiDraft.status === "generating"}
+											onClick={() => aiFileInputRef.current?.click()}
+										/>
+										<input
+											value={aiFeedback}
+											onChange={(e) => setAiFeedback(e.currentTarget.value)}
+											onPaste={(e) => {
+												if (e.clipboardData?.files?.length) {
+													void addAiFiles(e.clipboardData.files);
+												}
+											}}
+											placeholder={t("runs.aiRefinePlaceholder")}
+											disabled={aiDraft.status === "generating"}
+											className={INPUT_CLASS}
+										/>
+										<Button
+											variant="ghost"
+											iconLeft={RiSparkling2Line}
+											disabled={aiDraft.status === "generating" || !aiFeedback.trim()}
+											onClick={() => void triggerAiGenerate(aiFeedback.trim())}
+										>
+											{t("runs.aiRefine")}
+										</Button>
+									</div>
 								</div>
 							</div>
 						)}
 					</div>
 					<DialogFooter>
 						{aiDraft ? (
-							<Button
-								variant="ghost"
-								onClick={() => {
-									void getTransport()
-										.request("runs.draft.discard", { draftId: aiDraft.draftId })
-										.catch(() => {});
-									setAiDraft(null);
-								}}
-							>
-								{t("runs.cancel")}
-							</Button>
+							<>
+								<Button
+									variant="ghost"
+									onClick={() => {
+										void getTransport()
+											.request("runs.draft.discard", { draftId: aiDraft.draftId })
+											.catch(() => {});
+										setAiDraft(null);
+									}}
+								>
+									{aiDraft.status === "failed" ? t("runs.aiEditPrompt") : t("runs.cancel")}
+								</Button>
+								{aiDraft.status === "failed" ? (
+									<Button
+										variant="primary"
+										iconLeft={RiRefreshLine}
+										onClick={() => void triggerAiGenerate(undefined, true)}
+										data-testid="runs-ai-retry"
+									>
+										{t("runs.aiRetry")}
+									</Button>
+								) : null}
+							</>
 						) : (
 							<Button variant="ghost" onClick={() => setAiOpen(false)}>
 								{t("runs.cancel")}
@@ -1012,7 +1305,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 							>
 								{t("runs.aiGenerate")}
 							</Button>
-						) : (
+						) : aiDraft.status !== "failed" ? (
 							<Button
 								variant="primary"
 								loading={saving}
@@ -1021,7 +1314,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 							>
 								{t("runs.save")}
 							</Button>
-						)}
+						) : null}
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>

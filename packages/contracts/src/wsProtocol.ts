@@ -159,6 +159,7 @@ import type {
 	ReviewCommentStatus,
 	ReviewFixDetails,
 	ReviewSnapshot,
+	RunAttachment,
 	RunDefinition,
 	RunDraft,
 	RunEnvironment,
@@ -3006,7 +3007,9 @@ export interface WsMethodMap {
 			scope: RunScope;
 			tag: string;
 			model?: string;
+			thinking?: string;
 			acpSelection?: AcpModelSelection;
+			attachments?: RunAttachment[];
 			draftId?: string;
 			feedback?: string;
 		};
