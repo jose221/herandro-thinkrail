@@ -29,7 +29,12 @@ import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { copyText } from "../../lib";
 import { BranchPicker } from "../../panels/BranchPicker";
-import { isProtectedBranch, useBranchList } from "../../panels/branches";
+import {
+	isProtectedBranch,
+	normalizeBranchName,
+	normalizeBranchNameDraft,
+	useBranchList,
+} from "../../panels/branches";
 import type { BranchFacts } from "../../panels/branchStatusState";
 import { isOpenBranchReview, openReviewLabel } from "../../panels/useBranchStatus";
 import { isUserOwnedWorkspace, selectDiffBaseRef, toast, useAppStore } from "../../store";
@@ -141,7 +146,7 @@ export function BranchSegment({
 		setRenameOpen(true);
 	};
 	const submitRename = async () => {
-		const next = renameValue.trim();
+		const next = normalizeBranchName(renameValue);
 		if (!next || next === workspace.branch || renaming) return;
 		setRenaming(true);
 		try {
@@ -426,7 +431,7 @@ export function BranchSegment({
 							className="bg-control-bg"
 							onChange={(event) => {
 								const value = event.currentTarget.value;
-								setRenameValue(value);
+								setRenameValue(normalizeBranchNameDraft(value));
 							}}
 						/>
 						<DialogFooter>
@@ -447,8 +452,8 @@ export function BranchSegment({
 								data-testid="scope-branch-rename-save"
 								disabled={
 									renaming ||
-									renameValue.trim().length === 0 ||
-									renameValue.trim() === workspace.branch
+									normalizeBranchName(renameValue).length === 0 ||
+									normalizeBranchName(renameValue) === workspace.branch
 								}
 							>
 								{t("git.renameBranch")}

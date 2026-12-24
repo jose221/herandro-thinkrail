@@ -19,6 +19,8 @@ export function GitNameDialog({
 	initialValue = "",
 	placeholder,
 	confirmLabel,
+	transform,
+	finalize,
 	onOpenChange,
 	onSubmit,
 }: {
@@ -29,6 +31,8 @@ export function GitNameDialog({
 	initialValue?: string;
 	placeholder?: string;
 	confirmLabel?: string;
+	transform?: ((raw: string) => string) | undefined;
+	finalize?: ((value: string) => string) | undefined;
 	onOpenChange: (open: boolean) => void;
 	onSubmit: (value: string) => Promise<void> | void;
 }) {
@@ -46,7 +50,7 @@ export function GitNameDialog({
 	}, [initialValue, open]);
 
 	const submit = async () => {
-		const trimmed = value.trim();
+		const trimmed = finalize ? finalize(value) : value.trim();
 		if (!trimmed || submitting) return;
 		setSubmitting(true);
 		setError(null);
@@ -90,7 +94,10 @@ export function GitNameDialog({
 							value={value}
 							placeholder={placeholder}
 							maxLength={200}
-							onChange={(event) => setValue(event.currentTarget.value)}
+							onChange={(event) => {
+								const next = event.currentTarget.value;
+								setValue(transform ? transform(next) : next);
+							}}
 							className="min-h-32 w-full rounded-sm border border-transparent bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-transparent focus-visible:focus-ring"
 						/>
 					</label>
@@ -116,7 +123,7 @@ export function GitNameDialog({
 							type="submit"
 							variant="primary"
 							loading={submitting}
-							disabled={value.trim().length === 0 || submitting}
+							disabled={(finalize ? finalize(value) : value.trim()).length === 0 || submitting}
 							data-testid="git-name-confirm"
 						>
 							{confirmLabel ?? t("common.confirm")}

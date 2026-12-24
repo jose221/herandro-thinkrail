@@ -56,7 +56,7 @@ import {
 	toSelectedAcpModel,
 } from "./AiModelConfigControl";
 import { BranchPicker } from "./BranchPicker";
-import { isProtectedBranch } from "./branches";
+import { isProtectedBranch, normalizeBranchName, normalizeBranchNameDraft } from "./branches";
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { GitActionsMenu } from "./GitActionsMenu";
@@ -713,9 +713,11 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 	const createBranch = () =>
 		run("create", async () => {
+			const normalized = normalizeBranchName(branchName);
+			if (!normalized) return;
 			await getTransport().request("git.control.createBranch", {
 				workspaceId,
-				name: branchName.trim(),
+				name: normalized,
 			});
 			setBranchName("");
 			setCreateOpen(false);
@@ -1378,13 +1380,15 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							className="flex shrink-0 items-center gap-4 border-border-default border-b px-8 py-4"
 							onSubmit={(event) => {
 								event.preventDefault();
-								if (branchName.trim()) void createBranch();
+								if (normalizeBranchName(branchName)) void createBranch();
 							}}
 						>
 							<input
 								className={cn(INPUT_CLASS, "flex-1 tr-code-text")}
 								value={branchName}
-								onChange={(event) => setBranchName(event.currentTarget.value)}
+								onChange={(event) =>
+									setBranchName(normalizeBranchNameDraft(event.currentTarget.value))
+								}
 								placeholder={t("git.branchCreatePlaceholder")}
 								aria-label={t("git.branchCreatePlaceholder")}
 								maxLength={200}
@@ -1394,7 +1398,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								variant="primary"
 								size="s"
 								loading={busy === "create"}
-								disabled={busy !== null || branchName.trim() === ""}
+								disabled={busy !== null || normalizeBranchName(branchName) === ""}
 							>
 								{t("git.createBranch")}
 							</Button>
@@ -2636,6 +2640,8 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							? t("git.worktreeNamePlaceholder")
 							: t("git.changelists.namePlaceholder")
 				}
+				transform={nameDialog?.kind === "rename-branch" ? normalizeBranchNameDraft : undefined}
+				finalize={nameDialog?.kind === "rename-branch" ? normalizeBranchName : undefined}
 				onOpenChange={(open) => {
 					if (!open) setNameDialog(null);
 				}}

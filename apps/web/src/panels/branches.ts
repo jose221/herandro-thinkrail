@@ -12,6 +12,30 @@ export function isProtectedBranch(branch: string, defaultBranch = ""): boolean {
 	return Boolean(defaultBranch) && lower === defaultBranch.trim().toLowerCase();
 }
 
+/** Live input sanitizer: lowercases, strips accents, converts spaces/underscores to hyphens. */
+export function normalizeBranchNameDraft(raw: string): string {
+	return raw
+		.normalize("NFD")
+		.replace(/\p{Diacritic}/gu, "")
+		.toLowerCase()
+		.replace(/[\s_]+/g, "-")
+		.replace(/[^a-z0-9./-]+/g, "-")
+		.replace(/\.{2,}/g, ".")
+		.replace(/\/+/g, "/")
+		.replace(/-+/g, "-")
+		.replace(/^[./-]+/g, "");
+}
+
+/** Final branch name sanitizer applied on submit (matches server `normalizeBranchName`). */
+export function normalizeBranchName(raw: string): string {
+	return normalizeBranchNameDraft(raw)
+		.split("/")
+		.map((segment) => segment.replace(/^[.-]+|[.-]+$/g, "").replace(/\.lock$/i, ""))
+		.filter((segment) => segment.length > 0)
+		.join("/")
+		.replace(/^[./-]+|[./-]+$/g, "");
+}
+
 async function listBranchesOrEmpty(projectId: string): Promise<BranchList | null> {
 	try {
 		return await getTransport().request("git.listBranches", { projectId });

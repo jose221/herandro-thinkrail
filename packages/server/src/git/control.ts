@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import {
@@ -367,12 +368,30 @@ export async function gitControlPush(workspaceId: string): Promise<{ output: str
 	return networkOutput(workspaceId, ["push", "-u", "origin", branch.out.trim()]);
 }
 
+export function normalizeBranchName(raw: string): string {
+	return raw
+		.normalize("NFD")
+		.replace(/\p{Diacritic}/gu, "")
+		.toLowerCase()
+		.replace(/[\s_]+/g, "-")
+		.replace(/[^a-z0-9./-]+/g, "-")
+		.replace(/\.{2,}/g, ".")
+		.replace(/\/+/g, "/")
+		.replace(/-+/g, "-")
+		.split("/")
+		.map((segment) => segment.replace(/^[.-]+|[.-]+$/g, "").replace(/\.lock$/i, ""))
+		.filter((segment) => segment.length > 0)
+		.join("/")
+		.replace(/^[./-]+|[./-]+$/g, "");
+}
+
 export async function gitControlCreateBranch(
 	workspaceId: string,
 	name: string,
 ): Promise<{ output: string }> {
-	if (!isSafeRef(name)) throw new Error("Invalid branch name");
-	return localOutput(workspaceId, ["switch", "-c", name]);
+	const normalized = normalizeBranchName(typeof name === "string" ? name : "");
+	if (!isSafeRef(normalized)) throw new Error("Invalid branch name");
+	return localOutput(workspaceId, ["switch", "-c", normalized]);
 }
 
 export async function gitControlSwitchBranch(
@@ -615,7 +634,7 @@ export async function gitControlRenameBranch(
 	newName: string,
 ): Promise<{ output: string }> {
 	if (!isSafeRef(name)) throw new Error("Invalid branch name");
-	const next = typeof newName === "string" ? newName.trim() : "";
+	const next = normalizeBranchName(typeof newName === "string" ? newName : "");
 	if (!isSafeRef(next)) throw new Error("Invalid branch name");
 	if (next === name) throw new Error("Choose a different branch name");
 	const ws = getWorkspace(workspaceId);
@@ -630,6 +649,18 @@ export async function gitControlRenameBranch(
 		`refs/heads/${name}`,
 	]);
 	if (!exists.ok) throw new Error(`Local branch '${name}' does not exist`);
+	if (name.toLowerCase() === next.toLowerCase()) {
+		const temp = `tr-case-rename-${randomUUID().slice(0, 8)}`;
+		await localOutput(workspaceId, ["branch", "-m", name, temp]);
+		try {
+			const result = await localOutput(workspaceId, ["branch", "-m", temp, next]);
+			renameBranchReferences(ws.projectId, name, next);
+			return result;
+		} catch (error) {
+			await gitAsync(ws.worktreePath, ["branch", "-m", temp, name]);
+			throw error;
+		}
+	}
 	const result = await localOutput(workspaceId, ["branch", "-m", name, next]);
 	renameBranchReferences(ws.projectId, name, next);
 	return result;
