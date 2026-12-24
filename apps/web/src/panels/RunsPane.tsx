@@ -937,9 +937,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 								<input
 									type="checkbox"
 									checked={editReport.enabled}
-									onChange={(e) =>
-										setEditReport((prev) => ({ ...prev, enabled: e.currentTarget.checked }))
-									}
+									onChange={(e) => {
+										const enabled = e.currentTarget.checked;
+										setEditReport((prev) => ({ ...prev, enabled }));
+									}}
 									className="size-16 rounded-xs accent-primary"
 								/>
 								<span>{t("runs.reportEnable")}</span>
@@ -953,12 +954,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 											</span>
 											<select
 												value={editReport.depth}
-												onChange={(e) =>
-													setEditReport((prev) => ({
-														...prev,
-														depth: e.currentTarget.value as RunReportDepth,
-													}))
-												}
+												onChange={(e) => {
+													const depth = e.currentTarget.value as RunReportDepth;
+													setEditReport((prev) => ({ ...prev, depth }));
+												}}
 												className={cn(INPUT_CLASS, "cursor-pointer bg-container-elevated-bg")}
 											>
 												<option value="quick">{t("runs.reportQuick")}</option>
@@ -971,12 +970,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 											</span>
 											<select
 												value={editReport.mode}
-												onChange={(e) =>
-													setEditReport((prev) => ({
-														...prev,
-														mode: e.currentTarget.value as RunReportMode,
-													}))
-												}
+												onChange={(e) => {
+													const mode = e.currentTarget.value as RunReportMode;
+													setEditReport((prev) => ({ ...prev, mode }));
+												}}
 												className={cn(INPUT_CLASS, "cursor-pointer bg-container-elevated-bg")}
 											>
 												<option value="static">{t("runs.reportModeStatic")}</option>
@@ -989,12 +986,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 											</span>
 											<select
 												value={editReport.format}
-												onChange={(e) =>
-													setEditReport((prev) => ({
-														...prev,
-														format: e.currentTarget.value as RunReportFormat,
-													}))
-												}
+												onChange={(e) => {
+													const format = e.currentTarget.value as RunReportFormat;
+													setEditReport((prev) => ({ ...prev, format }));
+												}}
 												className={cn(INPUT_CLASS, "cursor-pointer bg-container-elevated-bg")}
 											>
 												<option value="inline">{t("runs.reportFormatInline")}</option>
@@ -1010,12 +1005,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 											<input
 												value={editReport.sourceFile ?? ""}
 												placeholder="reports/summary.md"
-												onChange={(e) =>
-													setEditReport((prev) => ({
-														...prev,
-														sourceFile: e.currentTarget.value,
-													}))
-												}
+												onChange={(e) => {
+													const sourceFile = e.currentTarget.value;
+													setEditReport((prev) => ({ ...prev, sourceFile }));
+												}}
 												className={cn(INPUT_CLASS, "bg-container-elevated-bg")}
 											/>
 										</label>
@@ -1028,12 +1021,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 												value={editReport.aiPrompt ?? ""}
 												placeholder={t("runs.reportAiPromptPlaceholder")}
 												rows={2}
-												onChange={(e) =>
-													setEditReport((prev) => ({
-														...prev,
-														aiPrompt: e.currentTarget.value,
-													}))
-												}
+												onChange={(e) => {
+													const aiPrompt = e.currentTarget.value;
+													setEditReport((prev) => ({ ...prev, aiPrompt }));
+												}}
 												className="w-full min-w-0 resize-y rounded-md border-0 bg-container-elevated-bg px-12 py-8 text-text-default tr-text-ui placeholder:text-text-subtle focus-visible:focus-ring"
 											/>
 										</label>
