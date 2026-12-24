@@ -64,6 +64,8 @@ interface DebugConsoleHighlightsDialogProps {
 	onOpenChange: (open: boolean) => void;
 	prefs: ConsoleHighlightPrefs;
 	onChange: (next: ConsoleHighlightPrefs) => void;
+	defaultRules?: () => ConsoleHighlightRule[];
+	testId?: string;
 }
 
 export function DebugConsoleHighlightsDialog({
@@ -71,6 +73,8 @@ export function DebugConsoleHighlightsDialog({
 	onOpenChange,
 	prefs,
 	onChange,
+	defaultRules = defaultConsoleHighlightRules,
+	testId = "debug-highlights-modal",
 }: DebugConsoleHighlightsDialogProps) {
 	const t = useT();
 	const [draft, setDraft] = useState<ConsoleHighlightRule | null>(null);
@@ -131,7 +135,7 @@ export function DebugConsoleHighlightsDialog({
 				onOpenChange(nextOpen);
 			}}
 		>
-			<DialogContent className="max-w-[34rem]" data-testid="debug-highlights-modal">
+			<DialogContent className="max-w-[34rem]" data-testid={testId}>
 				<DialogHeader>
 					<DialogTitle>{t("debug.highlights.title")}</DialogTitle>
 				</DialogHeader>
@@ -159,7 +163,7 @@ export function DebugConsoleHighlightsDialog({
 								size="s"
 								iconLeft={RiRestartLine}
 								onClick={() => {
-									onChange({ enabled: true, rules: defaultConsoleHighlightRules() });
+									onChange({ enabled: true, rules: defaultRules() });
 									closeDraft();
 								}}
 							>

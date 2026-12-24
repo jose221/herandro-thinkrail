@@ -56,6 +56,117 @@ export const CONSOLE_HIGHLIGHT_STYLES: readonly ConsoleHighlightStyle[] = [
 ];
 
 export const CONSOLE_HIGHLIGHT_STORAGE_KEY = "thinkrail:debug:console-highlights";
+export const ANDROID_LOGCAT_HIGHLIGHT_STORAGE_KEY = "thinkrail:android:logcat-highlights";
+export const HTTP_RESPONSE_HIGHLIGHT_STORAGE_KEY = "thinkrail:requests:response-highlights";
+
+export function defaultAndroidLogcatHighlightRules(): ConsoleHighlightRule[] {
+	return [
+		{
+			id: "android-fatal",
+			label: "Fatal / Crash / ANR",
+			pattern: "(?:\\sF/|FATAL EXCEPTION|ANR in|SIGSEGV|SIGABRT)",
+			isRegex: true,
+			caseSensitive: false,
+			enabled: true,
+			color: "error",
+			scope: "line",
+			style: "both",
+		},
+		{
+			id: "android-error",
+			label: "Error",
+			pattern: "(?:\\sE/|\\bException\\b|\\bError\\b|\\bCaused by:)",
+			isRegex: true,
+			caseSensitive: false,
+			enabled: true,
+			color: "error",
+			scope: "match",
+			style: "both",
+		},
+		{
+			id: "android-warning",
+			label: "Warning",
+			pattern: "(?:\\sW/|\\bwarn(?:ing)?\\b|\\bdeprecated\\b)",
+			isRegex: true,
+			caseSensitive: false,
+			enabled: true,
+			color: "warning",
+			scope: "match",
+			style: "both",
+		},
+		{
+			id: "android-info",
+			label: "Info",
+			pattern: "\\sI/",
+			isRegex: true,
+			caseSensitive: true,
+			enabled: true,
+			color: "info",
+			scope: "match",
+			style: "text",
+		},
+		{
+			id: "android-debug",
+			label: "Debug",
+			pattern: "\\sD/",
+			isRegex: true,
+			caseSensitive: true,
+			enabled: true,
+			color: "neutral",
+			scope: "match",
+			style: "text",
+		},
+	];
+}
+
+export function defaultHttpResponseHighlightRules(): ConsoleHighlightRule[] {
+	return [
+		{
+			id: "http-error",
+			label: "Error",
+			pattern: "\\b(?:error|errors|exception|failed|unauthorized|forbidden|timeout)\\b",
+			isRegex: true,
+			caseSensitive: false,
+			enabled: true,
+			color: "error",
+			scope: "match",
+			style: "both",
+		},
+		{
+			id: "http-warning",
+			label: "Warning / Deprecated",
+			pattern: "\\b(?:warn(?:ing)?|deprecated|rate[_-]?limit)\\b",
+			isRegex: true,
+			caseSensitive: false,
+			enabled: true,
+			color: "warning",
+			scope: "match",
+			style: "both",
+		},
+		{
+			id: "http-success",
+			label: "Success / OK",
+			pattern: "\\b(?:success|ok|healthy|created|completed)\\b",
+			isRegex: true,
+			caseSensitive: false,
+			enabled: true,
+			color: "success",
+			scope: "match",
+			style: "text",
+		},
+		{
+			id: "http-info",
+			label: "IDs / Tokens",
+			pattern: '"(?:id|uuid|traceId|requestId|token|accessToken)"',
+			isRegex: true,
+			caseSensitive: false,
+			enabled: true,
+			color: "info",
+			scope: "match",
+			style: "text",
+		},
+	];
+}
 
 export function defaultConsoleHighlightRules(): ConsoleHighlightRule[] {
 	return [
@@ -117,8 +228,10 @@ export function defaultConsoleHighlightRules(): ConsoleHighlightRule[] {
 	];
 }
 
-export function defaultConsoleHighlightPrefs(): ConsoleHighlightPrefs {
-	return { enabled: true, rules: defaultConsoleHighlightRules() };
+export function defaultConsoleHighlightPrefs(
+	defaultRules: () => ConsoleHighlightRule[] = defaultConsoleHighlightRules,
+): ConsoleHighlightPrefs {
+	return { enabled: true, rules: defaultRules() };
 }
 
 function isColor(value: unknown): value is ConsoleHighlightColor {
@@ -160,30 +273,36 @@ export function sanitizeConsoleHighlightRule(raw: unknown): ConsoleHighlightRule
 	};
 }
 
-export function loadConsoleHighlightPrefs(): ConsoleHighlightPrefs {
+export function loadConsoleHighlightPrefs(
+	storageKey: string = CONSOLE_HIGHLIGHT_STORAGE_KEY,
+	defaultRules: () => ConsoleHighlightRule[] = defaultConsoleHighlightRules,
+): ConsoleHighlightPrefs {
 	try {
-		if (typeof localStorage === "undefined") return defaultConsoleHighlightPrefs();
-		const raw = localStorage.getItem(CONSOLE_HIGHLIGHT_STORAGE_KEY);
-		if (!raw) return defaultConsoleHighlightPrefs();
+		if (typeof localStorage === "undefined") return defaultConsoleHighlightPrefs(defaultRules);
+		const raw = localStorage.getItem(storageKey);
+		if (!raw) return defaultConsoleHighlightPrefs(defaultRules);
 		const parsed = JSON.parse(raw) as unknown;
-		if (!parsed || typeof parsed !== "object") return defaultConsoleHighlightPrefs();
+		if (!parsed || typeof parsed !== "object") return defaultConsoleHighlightPrefs(defaultRules);
 		const rec = parsed as Record<string, unknown>;
 		const enabled = typeof rec.enabled === "boolean" ? rec.enabled : true;
-		if (!Array.isArray(rec.rules)) return { enabled, rules: defaultConsoleHighlightRules() };
+		if (!Array.isArray(rec.rules)) return { enabled, rules: defaultRules() };
 		const rules = rec.rules
 			.map(sanitizeConsoleHighlightRule)
 			.filter((rule): rule is ConsoleHighlightRule => rule !== null)
 			.slice(0, 64);
 		return { enabled, rules };
 	} catch {
-		return defaultConsoleHighlightPrefs();
+		return defaultConsoleHighlightPrefs(defaultRules);
 	}
 }
 
-export function saveConsoleHighlightPrefs(prefs: ConsoleHighlightPrefs): void {
+export function saveConsoleHighlightPrefs(
+	prefs: ConsoleHighlightPrefs,
+	storageKey: string = CONSOLE_HIGHLIGHT_STORAGE_KEY,
+): void {
 	try {
 		if (typeof localStorage === "undefined") return;
-		localStorage.setItem(CONSOLE_HIGHLIGHT_STORAGE_KEY, JSON.stringify(prefs));
+		localStorage.setItem(storageKey, JSON.stringify(prefs));
 	} catch {}
 }
 

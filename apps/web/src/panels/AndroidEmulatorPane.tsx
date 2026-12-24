@@ -9,6 +9,7 @@ import {
 	RiFileCopyLine,
 	RiHome2Line,
 	RiLinksLine,
+	RiMarkPenLine,
 	RiPlayLine,
 	RiRecordCircleLine,
 	RiRefreshLine,
@@ -63,6 +64,18 @@ import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { AndroidApkPicker } from "./AndroidApkPicker";
 import { CaptureAnnotator } from "./CaptureAnnotator";
+import { DebugConsoleHighlightsDialog } from "./DebugConsoleHighlightsDialog";
+import {
+	ANDROID_LOGCAT_HIGHLIGHT_STORAGE_KEY,
+	ansiStyleClasses,
+	type ConsoleHighlightPrefs,
+	defaultAndroidLogcatHighlightRules,
+	highlightConsoleLine,
+	highlightLineClasses,
+	highlightMatchClasses,
+	loadConsoleHighlightPrefs,
+	saveConsoleHighlightPrefs,
+} from "./debugConsoleHighlight";
 
 const STATE_KEYS: Record<AndroidEmulatorState, MessageKey> = {
 	starting: "androidEmulator.state.starting",
@@ -243,7 +256,19 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	const [liveStreamActive, setLiveStreamActive] = useState(false);
 	const [logcatExpanded, setLogcatExpanded] = useState(false);
+	const [logHighlightPrefs, setLogHighlightPrefs] = useState<ConsoleHighlightPrefs>(() =>
+		loadConsoleHighlightPrefs(
+			ANDROID_LOGCAT_HIGHLIGHT_STORAGE_KEY,
+			defaultAndroidLogcatHighlightRules,
+		),
+	);
+	const [logHighlightsOpen, setLogHighlightsOpen] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState(false);
+
+	const updateLogHighlightPrefs = useCallback((next: ConsoleHighlightPrefs) => {
+		setLogHighlightPrefs(next);
+		saveConsoleHighlightPrefs(next, ANDROID_LOGCAT_HIGHLIGHT_STORAGE_KEY);
+	}, []);
 	const serverPrefsReady = useRef(false);
 
 	useEffect(() => {
@@ -1654,6 +1679,16 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								<IconButton
 									size="s"
 									variant="ghost"
+									selected={logHighlightsOpen || logHighlightPrefs.enabled}
+									icon={RiMarkPenLine}
+									label={t("debug.highlights.button")}
+									tooltip={t("debug.highlights.button")}
+									data-testid="android-emulator-highlights-toggle"
+									onClick={() => setLogHighlightsOpen(true)}
+								/>
+								<IconButton
+									size="s"
+									variant="ghost"
 									icon={RiFileCopyLine}
 									label={t("androidEmulator.logsCopy")}
 									tooltip={t("androidEmulator.logsCopy")}
@@ -1707,17 +1742,38 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 					>
 						{supported && filteredLogLines.length > 0 ? (
 							<div className="flex flex-col gap-2">
-								{filteredLogLines.map((line, index) => (
-									<pre
-										key={`${index}-${line.slice(0, 24)}`}
-										className={cn(
-											"whitespace-pre-wrap break-all tr-code-text-small",
-											logLineClass(line),
-										)}
-									>
-										{line}
-									</pre>
-								))}
+								{filteredLogLines.map((line, index) => {
+									const highlighted = highlightConsoleLine(
+										line,
+										logHighlightPrefs.rules,
+										logHighlightPrefs.enabled,
+									);
+									return (
+										<pre
+											key={`${index}-${line.slice(0, 24)}`}
+											className={cn(
+												"whitespace-pre-wrap break-all rounded-xs px-4 py-2 tr-code-text-small transition-colors hover:bg-control-bg-hovered",
+												highlighted.lineRule
+													? highlightLineClasses(highlighted.lineRule)
+													: logLineClass(line),
+											)}
+										>
+											{highlighted.segments.map((seg, segIdx) => {
+												const classes = cn(
+													ansiStyleClasses(seg.ansi),
+													seg.highlight ? highlightMatchClasses(seg.highlight) : "",
+												);
+												return classes ? (
+													<span key={segIdx} className={classes}>
+														{seg.text}
+													</span>
+												) : (
+													seg.text
+												);
+											})}
+										</pre>
+									);
+								})}
 							</div>
 						) : (
 							<p className="text-text-subtle tr-text-metadata">
@@ -1729,6 +1785,15 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 					</div>
 				) : null}
 			</section>
+
+			<DebugConsoleHighlightsDialog
+				open={logHighlightsOpen}
+				onOpenChange={setLogHighlightsOpen}
+				prefs={logHighlightPrefs}
+				onChange={updateLogHighlightPrefs}
+				defaultRules={defaultAndroidLogcatHighlightRules}
+				testId="android-emulator-highlights-modal"
+			/>
 
 			<Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
 				<DialogContent className="max-w-[30rem]" data-testid="android-emulator-settings-modal">

@@ -14,7 +14,7 @@ Yes. The app includes the UI, lifecycle management, Docker engine integration, n
 The first time you use an environment, ThinkRail automatically builds these local images:
 
 - `thinkrail/sandbox-base:5` — the project container (includes Python 3 and Chromium).
-- `thinkrail-sandbox-proxy:2` — the egress proxy with live-reloading domain allowlisting.
+- `thinkrail-sandbox-proxy:3` — the egress proxy with live-reloading domain allowlisting and optional RFC1918/VPN CIDR ranges.
 - `thinkrail-sandbox-ingress:2` — the ingress proxy for dev servers and the inspector.
 - `thinkrail-sandbox-tcp:1` — the loopback bridge for DAP debuggers and the embedded browser.
 - `thinkrail-sandbox-browser:1` — isolated headless Chromium for the integrated Browser panel and browser automation.

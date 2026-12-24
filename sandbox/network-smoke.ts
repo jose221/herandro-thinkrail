@@ -14,7 +14,7 @@ mkdirSync(tempRoot, { recursive: true });
 const project = mkdtempSync(join(tempRoot, "network-"));
 const worktree = join(project, "worktree");
 const image = "thinkrail/sandbox-base:5";
-const proxyImage = "thinkrail-sandbox-proxy:2";
+const proxyImage = "thinkrail-sandbox-proxy:3";
 const name = "tr-sandbox-network-smoke";
 const proxyName = "tr-sandbox-proxy-network-smoke";
 const networkName = "tr-sandbox-net-network-smoke";

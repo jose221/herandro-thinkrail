@@ -75,7 +75,7 @@ try {
 		networkMode: "none",
 		networkName,
 		proxyName: "tr-test-proxy",
-		proxyImage: "thinkrail-sandbox-proxy:2",
+		proxyImage: "thinkrail-sandbox-proxy:3",
 		ingressProxyName: ingressName,
 		ingressImage,
 		allowlist: [],

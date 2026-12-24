@@ -3,6 +3,7 @@ import {
 	RiCheckLine,
 	RiDeleteBinLine,
 	RiFileCopyLine,
+	RiMarkPenLine,
 	RiPlayFill,
 	RiRefreshLine,
 	RiSaveLine,
@@ -29,6 +30,18 @@ import { copyText, randomId } from "../lib";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { DebugConsoleHighlightsDialog } from "./DebugConsoleHighlightsDialog";
+import {
+	ansiStyleClasses,
+	type ConsoleHighlightPrefs,
+	defaultHttpResponseHighlightRules,
+	HTTP_RESPONSE_HIGHLIGHT_STORAGE_KEY,
+	highlightConsoleLine,
+	highlightLineClasses,
+	highlightMatchClasses,
+	loadConsoleHighlightPrefs,
+	saveConsoleHighlightPrefs,
+} from "./debugConsoleHighlight";
 
 type AuthType = "none" | "bearer" | "basic" | "apiKey";
 type RequestTab = "params" | "headers" | "body" | "auth";
@@ -296,6 +309,18 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 	const [historyQuery, setHistoryQuery] = useState("");
 	const [savedQuery, setSavedQuery] = useState("");
 	const [response, setResponse] = useState<HttpResponseResult | null>(null);
+	const [highlightPrefs, setHighlightPrefs] = useState<ConsoleHighlightPrefs>(() =>
+		loadConsoleHighlightPrefs(
+			HTTP_RESPONSE_HIGHLIGHT_STORAGE_KEY,
+			defaultHttpResponseHighlightRules,
+		),
+	);
+	const [highlightsOpen, setHighlightsOpen] = useState(false);
+
+	const updateHighlightPrefs = useCallback((next: ConsoleHighlightPrefs) => {
+		setHighlightPrefs(next);
+		saveConsoleHighlightPrefs(next, HTTP_RESPONSE_HIGHLIGHT_STORAGE_KEY);
+	}, []);
 	const [sending, setSending] = useState(false);
 	const [sendFailed, setSendFailed] = useState(false);
 	const [loadingList, setLoadingList] = useState(false);
@@ -1019,12 +1044,57 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 												{t("requests.emptyResponse")}
 											</span>
 										)}
+										<div className="ml-auto flex items-center gap-2">
+											<IconButton
+												size="s"
+												variant="ghost"
+												selected={highlightsOpen || highlightPrefs.enabled}
+												icon={RiMarkPenLine}
+												label={t("debug.highlights.button")}
+												tooltip={t("debug.highlights.button")}
+												data-testid="requests-highlights-toggle"
+												onClick={() => setHighlightsOpen(true)}
+											/>
+										</div>
 									</div>
 									{response ? (
 										<div className="min-w-0 px-8 pb-8">
-											<pre className="max-h-[24rem] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-sunken p-8 tr-code-text text-text-default">
-												{prettyBody(response.body, response.contentType)}
-											</pre>
+											<div className="max-h-[24rem] min-w-0 overflow-auto rounded-sm bg-sunken p-8 tr-code-text text-text-default">
+												{prettyBody(response.body, response.contentType)
+													.split("\n")
+													.map((line, idx) => {
+														const highlighted = highlightConsoleLine(
+															line,
+															highlightPrefs.rules,
+															highlightPrefs.enabled,
+														);
+														return (
+															<pre
+																key={`${idx}-${line.slice(0, 24)}`}
+																className={cn(
+																	"whitespace-pre-wrap break-words rounded-xs px-4 py-2 tr-code-text transition-colors hover:bg-control-bg-hovered",
+																	highlighted.lineRule
+																		? highlightLineClasses(highlighted.lineRule)
+																		: "text-text-default",
+																)}
+															>
+																{highlighted.segments.map((seg, segIdx) => {
+																	const classes = cn(
+																		ansiStyleClasses(seg.ansi),
+																		seg.highlight ? highlightMatchClasses(seg.highlight) : "",
+																	);
+																	return classes ? (
+																		<span key={segIdx} className={classes}>
+																			{seg.text}
+																		</span>
+																	) : (
+																		seg.text
+																	);
+																})}
+															</pre>
+														);
+													})}
+											</div>
 											{responseHeaders.length > 0 ? (
 												<details className="mt-8">
 													<summary className="cursor-pointer text-text-muted tr-text-metadata">
@@ -1162,6 +1232,15 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 					)}
 				</div>
 			)}
+
+			<DebugConsoleHighlightsDialog
+				open={highlightsOpen}
+				onOpenChange={setHighlightsOpen}
+				prefs={highlightPrefs}
+				onChange={updateHighlightPrefs}
+				defaultRules={defaultHttpResponseHighlightRules}
+				testId="requests-highlights-modal"
+			/>
 
 			<ConfirmDialog
 				open={clearOpen}
