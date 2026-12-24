@@ -152,3 +152,62 @@ test("RunsManager executes sub-script with inherited parent .env and records out
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("validateRunParams supports conditional visibility, multiselect, and pairs backward compatibly", () => {
+	const schema = {
+		title: "Products",
+		fields: [
+			{
+				key: "MODE",
+				title: "Mode",
+				type: "select" as const,
+				required: true,
+				defaultValue: "single",
+				options: [
+					{ label: "Single", value: "single" },
+					{ label: "All products", value: "all" },
+				],
+			},
+			{
+				key: "PRODUCTS",
+				title: "Products",
+				type: "multiselect" as const,
+				required: true,
+				visibleWhen: { field: "MODE", equals: "all" },
+				options: [
+					{ label: "Flights", value: "flights" },
+					{ label: "Hotels", value: "hotels" },
+					{ label: "Packages", value: "packages" },
+				],
+			},
+			{
+				key: "ROUTES",
+				title: "Routes",
+				type: "pairs" as const,
+				required: true,
+				visibleWhen: { field: "PRODUCTS", in: ["flights", "packages"] },
+			},
+		],
+	};
+
+	expect(validateRunParams(schema, { MODE: "single" }).env).toEqual({ MODE: "single" });
+	expect(() => validateRunParams(schema, { MODE: "all" })).toThrow("Missing required parameter");
+	expect(() => validateRunParams(schema, { MODE: "all", PRODUCTS: "invalid" })).toThrow(
+		"Invalid option",
+	);
+	expect(validateRunParams(schema, { MODE: "all", PRODUCTS: "hotels" }).env).toEqual({
+		MODE: "all",
+		PRODUCTS: "hotels",
+	});
+	expect(
+		validateRunParams(schema, {
+			MODE: "all",
+			PRODUCTS: "flights,packages",
+			ROUTES: '[{"from":"BOG","to":"MDE"},{"from":"CUN","to":"MEX"}]',
+		}).env,
+	).toEqual({
+		MODE: "all",
+		PRODUCTS: "flights,packages",
+		ROUTES: '[{"from":"BOG","to":"MDE"},{"from":"CUN","to":"MEX"}]',
+	});
+});

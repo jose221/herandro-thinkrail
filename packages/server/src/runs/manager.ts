@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import type {
-	RunDefinition,
-	RunDraft,
-	RunExecutionRecord,
-	RunOutputEvent,
-	RunParamsSchema,
-	RunScope,
+import {
+	isRunParamVisible,
+	type RunDefinition,
+	type RunDraft,
+	type RunExecutionRecord,
+	type RunOutputEvent,
+	type RunParamsSchema,
+	type RunScope,
 } from "@thinkrail/contracts";
 import { logger } from "../log";
 import { defaultRunsStore, parseEnvText, RUN_OUTPUT_LIMIT_BYTES, type RunsStore } from "./store";
@@ -29,8 +30,16 @@ export function validateRunParams(
 	const env: Record<string, string> = {};
 	const summary: Record<string, string> = {};
 	if (!schema) return { env, summary };
+	const resolvedValues: Record<string, string | number | boolean | null> = {};
 	for (const field of schema.fields) {
-		const raw = field.key in input ? input[field.key] : (field.defaultValue ?? null);
+		resolvedValues[field.key] =
+			field.key in input ? (input[field.key] ?? null) : (field.defaultValue ?? null);
+	}
+	for (const field of schema.fields) {
+		if (!isRunParamVisible(field, resolvedValues, schema.fields)) {
+			continue;
+		}
+		const raw = resolvedValues[field.key];
 		if (raw === null || raw === undefined || raw === "") {
 			if (field.required) {
 				throw new Error(`Missing required parameter: ${field.title || field.key}`);
@@ -38,9 +47,33 @@ export function validateRunParams(
 			continue;
 		}
 		const stringVal = String(raw);
-		if (field.type === "select" && field.options && field.options.length > 0) {
+		if (
+			(field.type === "select" || field.type === "autocomplete") &&
+			field.options &&
+			field.options.length > 0
+		) {
 			if (!field.options.some((opt) => opt.value === stringVal)) {
 				throw new Error(`Invalid option for ${field.title || field.key}`);
+			}
+		} else if (field.type === "multiselect" && field.options && field.options.length > 0) {
+			const sep = field.separator ?? ",";
+			const parts = stringVal
+				.split(sep)
+				.map((part) => part.trim())
+				.filter(Boolean);
+			if (parts.length === 0 && field.required) {
+				throw new Error(`Missing required parameter: ${field.title || field.key}`);
+			}
+			const allowed = new Set(field.options.map((opt) => opt.value));
+			for (const part of parts) {
+				if (!allowed.has(part)) {
+					throw new Error(`Invalid option "${part}" for ${field.title || field.key}`);
+				}
+			}
+		} else if (field.type === "pairs" && field.required) {
+			const trimmed = stringVal.trim();
+			if (!trimmed || trimmed === "[]") {
+				throw new Error(`Missing required parameter: ${field.title || field.key}`);
 			}
 		}
 		env[field.key] = stringVal;

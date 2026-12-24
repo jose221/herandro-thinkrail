@@ -4531,12 +4531,45 @@ export interface GitCommitChecks {
 
 export type RunScope = "project" | "global";
 export type RunEnvironment = "sandbox" | "host";
-export type RunParamType = "text" | "textarea" | "number" | "boolean" | "select" | "secret";
+export type RunParamType =
+	| "text"
+	| "textarea"
+	| "number"
+	| "boolean"
+	| "select"
+	| "autocomplete"
+	| "multiselect"
+	| "pairs"
+	| "secret";
 export type RunExecutionState = "running" | "succeeded" | "failed" | "stopped";
 
 export interface RunParamOption {
 	label: string;
 	value: string;
+}
+
+export interface RunParamCondition {
+	field: string;
+	equals?: string | number | boolean | null;
+	notEquals?: string | number | boolean | null;
+	in?: Array<string | number | boolean | null>;
+	notIn?: Array<string | number | boolean | null>;
+	notEmpty?: boolean;
+}
+
+export interface RunParamPairConfig {
+	fromLabel?: string;
+	toLabel?: string;
+	fromPlaceholder?: string;
+	toPlaceholder?: string;
+	fromOptions?: RunParamOption[];
+	toOptions?: RunParamOption[];
+	displaySeparator?: string;
+	allowMultiple?: boolean;
+	maxItems?: number;
+	outputFormat?: "json" | "delimited";
+	pairSeparator?: string;
+	itemSeparator?: string;
 }
 
 export interface RunParamField {
@@ -4549,6 +4582,68 @@ export interface RunParamField {
 	defaultValue?: string | number | boolean | null;
 	required?: boolean;
 	options?: RunParamOption[];
+	visibleWhen?: RunParamCondition | RunParamCondition[];
+	searchable?: boolean;
+	separator?: string;
+	pairs?: RunParamPairConfig;
+}
+
+function matchesRunConditionValue(
+	actual: string | number | boolean | null | undefined,
+	target: string | number | boolean | null,
+	separator?: string,
+): boolean {
+	const normalizedActual = actual === undefined ? null : actual;
+	if (normalizedActual === target) return true;
+	if (normalizedActual !== null && target !== null) {
+		const actualStr = String(normalizedActual);
+		const targetStr = String(target);
+		if (actualStr === targetStr) return true;
+		if (separator && actualStr.includes(separator)) {
+			return actualStr
+				.split(separator)
+				.map((part) => part.trim())
+				.includes(targetStr);
+		}
+	}
+	return false;
+}
+
+export function isRunParamVisible(
+	field: Pick<RunParamField, "visibleWhen">,
+	values: Record<string, string | number | boolean | null | undefined>,
+	allFields?: ReadonlyArray<Pick<RunParamField, "key" | "type" | "separator">>,
+): boolean {
+	if (!field.visibleWhen) return true;
+	const conditions = Array.isArray(field.visibleWhen) ? field.visibleWhen : [field.visibleWhen];
+	for (const cond of conditions) {
+		const sourceField = allFields?.find((candidate) => candidate.key === cond.field);
+		const separator =
+			sourceField?.type === "multiselect" ? (sourceField.separator ?? ",") : undefined;
+		const actual = values[cond.field] ?? null;
+		const isEmpty = actual === null || actual === "";
+		if (cond.notEmpty !== undefined && cond.notEmpty && isEmpty) return false;
+		if (cond.notEmpty === false && !isEmpty) return false;
+		if (cond.equals !== undefined && !matchesRunConditionValue(actual, cond.equals, separator)) {
+			return false;
+		}
+		if (
+			cond.notEquals !== undefined &&
+			matchesRunConditionValue(actual, cond.notEquals, separator)
+		) {
+			return false;
+		}
+		if (
+			cond.in !== undefined &&
+			!cond.in.some((item) => matchesRunConditionValue(actual, item, separator))
+		) {
+			return false;
+		}
+		if (cond.notIn?.some((item) => matchesRunConditionValue(actual, item, separator))) {
+			return false;
+		}
+	}
+	return true;
 }
 
 export interface RunSubScript {
