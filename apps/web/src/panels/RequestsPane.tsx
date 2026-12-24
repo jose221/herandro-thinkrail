@@ -1,5 +1,6 @@
 import {
 	RiAddLine,
+	RiChatUploadLine,
 	RiCheckLine,
 	RiDeleteBinLine,
 	RiFileCopyLine,
@@ -29,6 +30,8 @@ import { cn } from "@thinkrail/ui/utils";
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyText, randomId } from "../lib";
+import { activeChatSessionId } from "../lib/activeChatSession";
+import { announceMediaCapture } from "../lib/mediaCapture";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -44,10 +47,21 @@ import {
 	loadConsoleHighlightPrefs,
 	saveConsoleHighlightPrefs,
 } from "./debugConsoleHighlight";
+import { JsonTableView, JsonTreeView, PrettyJsonView, tryParseJson } from "./JsonResponseViewer";
 
 type AuthType = "none" | "bearer" | "basic" | "apiKey";
 type RequestTab = "params" | "headers" | "body" | "auth";
+type ResponseViewMode = "pretty" | "tree" | "table" | "raw";
 type View = "request" | "history" | "saved";
+
+const MAX_RESPONSE_TO_CHAT_CHARS = 24_000;
+
+const RESPONSE_VIEW_LABELS: Record<ResponseViewMode, MessageKey> = {
+	pretty: "requests.responseModePretty",
+	tree: "requests.responseModeTree",
+	table: "requests.responseModeTable",
+	raw: "requests.responseModeRaw",
+};
 
 interface Row {
 	id: string;
@@ -316,6 +330,53 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 	const [historyQuery, setHistoryQuery] = useState("");
 	const [savedQuery, setSavedQuery] = useState("");
 	const [response, setResponse] = useState<HttpResponseResult | null>(null);
+	const [responseMode, setResponseMode] = useState<ResponseViewMode>("pretty");
+	const parsedResponse = useMemo(
+		() => (response ? tryParseJson(response.body) : { ok: false as const }),
+		[response],
+	);
+	const effectiveResponseMode: ResponseViewMode = parsedResponse.ok ? responseMode : "raw";
+
+	const copyResponseBody = async () => {
+		if (!response) return;
+		const text =
+			parsedResponse.ok && effectiveResponseMode !== "raw"
+				? parsedResponse.formatted
+				: response.body;
+		if (await copyText(text)) toast.success(t("requests.copiedResponse"));
+		else toast.error(t("requests.copyFailed"));
+	};
+
+	const sendResponseToChat = () => {
+		if (!response) return;
+		const sessionId = activeChatSessionId(workspaceId);
+		if (!sessionId) {
+			toast.error(t("requests.noActiveChat"));
+			return;
+		}
+		const fullBody = parsedResponse.ok ? parsedResponse.formatted : response.body;
+		const truncated = fullBody.length > MAX_RESPONSE_TO_CHAT_CHARS;
+		const snippet = truncated
+			? `${fullBody.slice(0, MAX_RESPONSE_TO_CHAT_CHARS)}\n${t("requests.sendToChatTruncated", { limit: MAX_RESPONSE_TO_CHAT_CHARS })}`
+			: fullBody;
+		const lang = parsedResponse.ok ? "json" : "text";
+		const header = t("requests.sendToChatNote", {
+			method: draft.method,
+			url: draft.url.trim() || "—",
+			status: response.status || "—",
+			statusText: response.statusText,
+			ms: response.durationMs,
+			size: formatBytes(response.sizeBytes),
+		});
+		announceMediaCapture({
+			workspaceId,
+			sessionId,
+			device: "http",
+			url: draft.url.trim(),
+			note: `${header}\n\`\`\`${lang}\n${snippet}\n\`\`\``,
+		});
+		toast.success(t("requests.responseSentToChat"));
+	};
 	const [highlightPrefs, setHighlightPrefs] = useState<ConsoleHighlightPrefs>(() =>
 		loadConsoleHighlightPrefs(
 			HTTP_RESPONSE_HIGHLIGHT_STORAGE_KEY,
@@ -1075,7 +1136,55 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 												{t("requests.emptyResponse")}
 											</span>
 										)}
-										<div className="ml-auto flex items-center gap-2">
+										<div className="ml-auto flex flex-wrap items-center gap-2">
+											{response ? (
+												<>
+													{parsedResponse.ok ? (
+														<fieldset
+															aria-label={t("requests.response")}
+															className="m-0 flex items-center gap-2 rounded-sm border-0 bg-control-bg p-2"
+														>
+															{(Object.keys(RESPONSE_VIEW_LABELS) as ResponseViewMode[]).map(
+																(mode) => (
+																	<button
+																		key={mode}
+																		type="button"
+																		data-testid={`requests-response-mode-${mode}`}
+																		aria-pressed={effectiveResponseMode === mode}
+																		onClick={() => setResponseMode(mode)}
+																		className={cn(
+																			"rounded-xs px-6 py-2 tr-text-metadata transition-colors",
+																			effectiveResponseMode === mode
+																				? "bg-container-elevated-bg text-text-default"
+																				: "text-text-subtle hover:text-text-default",
+																		)}
+																	>
+																		{t(RESPONSE_VIEW_LABELS[mode])}
+																	</button>
+																),
+															)}
+														</fieldset>
+													) : null}
+													<IconButton
+														size="s"
+														variant="ghost"
+														icon={RiFileCopyLine}
+														label={t("requests.copyResponse")}
+														tooltip={t("requests.copyResponse")}
+														data-testid="requests-copy-response"
+														onClick={() => void copyResponseBody()}
+													/>
+													<IconButton
+														size="s"
+														variant="ghost"
+														icon={RiChatUploadLine}
+														label={t("requests.sendToChat")}
+														tooltip={t("requests.sendToChat")}
+														data-testid="requests-send-to-chat"
+														onClick={sendResponseToChat}
+													/>
+												</>
+											) : null}
 											<IconButton
 												size="s"
 												variant="ghost"
@@ -1090,42 +1199,50 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 									</div>
 									{response ? (
 										<div className="min-w-0 px-8 pb-8">
-											<div className="max-h-[24rem] min-w-0 overflow-auto rounded-sm bg-sunken p-8 tr-code-text text-text-default">
-												{prettyBody(response.body, response.contentType)
-													.split("\n")
-													.map((line, idx) => {
-														const highlighted = highlightConsoleLine(
-															line,
-															highlightPrefs.rules,
-															highlightPrefs.enabled,
-														);
-														return (
-															<pre
-																key={`${idx}-${line.slice(0, 24)}`}
-																className={cn(
-																	"whitespace-pre-wrap break-words rounded-xs px-4 py-2 tr-code-text transition-colors hover:bg-control-bg-hovered",
-																	highlighted.lineRule
-																		? highlightLineClasses(highlighted.lineRule)
-																		: "text-text-default",
-																)}
-															>
-																{highlighted.segments.map((seg, segIdx) => {
-																	const classes = cn(
-																		ansiStyleClasses(seg.ansi),
-																		seg.highlight ? highlightMatchClasses(seg.highlight) : "",
-																	);
-																	return classes ? (
-																		<span key={segIdx} className={classes}>
-																			{seg.text}
-																		</span>
-																	) : (
-																		seg.text
-																	);
-																})}
-															</pre>
-														);
-													})}
-											</div>
+											{parsedResponse.ok && effectiveResponseMode === "pretty" ? (
+												<PrettyJsonView formatted={parsedResponse.formatted} />
+											) : parsedResponse.ok && effectiveResponseMode === "tree" ? (
+												<JsonTreeView value={parsedResponse.value} />
+											) : parsedResponse.ok && effectiveResponseMode === "table" ? (
+												<JsonTableView value={parsedResponse.value} />
+											) : (
+												<div className="max-h-[26rem] min-w-0 overflow-auto rounded-sm bg-sunken p-8 tr-code-text text-text-default">
+													{prettyBody(response.body, response.contentType)
+														.split("\n")
+														.map((line, idx) => {
+															const highlighted = highlightConsoleLine(
+																line,
+																highlightPrefs.rules,
+																highlightPrefs.enabled,
+															);
+															return (
+																<pre
+																	key={`${idx}-${line.slice(0, 24)}`}
+																	className={cn(
+																		"whitespace-pre-wrap break-words rounded-xs px-4 py-2 tr-code-text transition-colors hover:bg-control-bg-hovered",
+																		highlighted.lineRule
+																			? highlightLineClasses(highlighted.lineRule)
+																			: "text-text-default",
+																	)}
+																>
+																	{highlighted.segments.map((seg, segIdx) => {
+																		const classes = cn(
+																			ansiStyleClasses(seg.ansi),
+																			seg.highlight ? highlightMatchClasses(seg.highlight) : "",
+																		);
+																		return classes ? (
+																			<span key={segIdx} className={classes}>
+																				{seg.text}
+																			</span>
+																		) : (
+																			seg.text
+																		);
+																	})}
+																</pre>
+															);
+														})}
+												</div>
+											)}
 											{responseHeaders.length > 0 ? (
 												<details className="mt-8">
 													<summary className="cursor-pointer text-text-muted tr-text-metadata">
