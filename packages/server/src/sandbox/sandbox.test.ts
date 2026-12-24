@@ -19,6 +19,7 @@ import {
 	extractDeniedHosts,
 	hostMatchesAllowlist,
 	normalizeSandboxHost,
+	normalizeSandboxPrivateCidr,
 	SandboxManager,
 	type SandboxTarget,
 } from "./manager";
@@ -705,4 +706,57 @@ test("resource names stay DNS-safe and carry the project slug", () => {
 	}
 	expect(names.container).toBe("tr-sandbox-3f2b8c1e-herandro-thinkrail-proye");
 	expect(sandboxProjectSlug("¡¡!!")).toBe("project");
+});
+
+test("normalizeSandboxPrivateCidr allows only safe RFC1918, CGNAT/VPN, and IPv6 ULA ranges", () => {
+	expect(normalizeSandboxPrivateCidr("10.240.0.0/16")).toBe("10.240.0.0/16");
+	expect(normalizeSandboxPrivateCidr("10.240.54.55")).toBe("10.240.54.55/32");
+	expect(normalizeSandboxPrivateCidr("172.20.0.0/16")).toBe("172.20.0.0/16");
+	expect(normalizeSandboxPrivateCidr("192.168.10.0/24")).toBe("192.168.10.0/24");
+	expect(normalizeSandboxPrivateCidr("100.64.0.0/10")).toBe("100.64.0.0/10");
+	expect(normalizeSandboxPrivateCidr("fd00::/8")).toBe("fd00::/8");
+	expect(normalizeSandboxPrivateCidr("FD12::1")).toBe("fd12::1/128");
+
+	expect(normalizeSandboxPrivateCidr("127.0.0.1")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("127.0.0.0/8")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("169.254.169.254")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("169.254.0.0/16")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("0.0.0.0/0")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("10.0.0.0/7")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("8.8.8.8/8")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("::1")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("fe80::/10")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("::ffff:10.240.54.55")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("::ffff:169.254.169.254")).toBeNull();
+	expect(normalizeSandboxPrivateCidr("not-a-cidr")).toBeNull();
+});
+
+test("privateCidrs validates on update and syncs private-cidrs.json alongside allowlist.json", async () => {
+	const { dir, store, manager, target } = fixture();
+	expect(() =>
+		manager.updateSettings({
+			network: { ...store.settings().network, privateCidrs: ["169.254.169.254"] },
+		}),
+	).toThrow(/Invalid or disallowed private CIDR/);
+
+	manager.updateSettings({
+		enabled: true,
+		network: {
+			...store.settings().network,
+			privateCidrs: ["10.240.0.0/16", "10.240.54.55", "10.240.54.55/32"],
+		},
+	});
+	expect(store.settings().network.privateCidrs).toEqual(["10.240.0.0/16", "10.240.54.55/32"]);
+
+	const env = await manager.ensureEnvironment(target);
+	if (!env) throw new Error("expected environment");
+	const cidrsFile = join(dir, "sandbox-proxy", env.id, "private-cidrs.json");
+	expect(existsSync(cidrsFile)).toBe(true);
+	expect(JSON.parse(readFileSync(cidrsFile, "utf8"))).toEqual(["10.240.0.0/16", "10.240.54.55/32"]);
+
+	manager.updateSettings({
+		network: { ...store.settings().network, privateCidrs: ["100.64.0.0/10"] },
+	});
+	await manager.syncRunningAllowlists();
+	expect(JSON.parse(readFileSync(cidrsFile, "utf8"))).toEqual(["100.64.0.0/10"]);
 });

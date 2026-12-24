@@ -10,7 +10,7 @@ test("embedded sandbox images stay in step with the sandbox sources", () => {
 	expect(SANDBOX_IMAGE_DEFINITIONS["thinkrail/sandbox-base:5"]?.dockerfile).toBe(
 		source("sandbox/Dockerfile"),
 	);
-	const proxy = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-proxy:2"];
+	const proxy = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-proxy:3"];
 	expect(proxy?.dockerfile).toBe(source("sandbox/proxy.Dockerfile"));
 	expect(proxy?.files["proxy.ts"]).toBe(source("sandbox/proxy.ts"));
 	const ingress = SANDBOX_IMAGE_DEFINITIONS["thinkrail-sandbox-ingress:2"];

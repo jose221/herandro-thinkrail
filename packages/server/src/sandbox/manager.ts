@@ -48,13 +48,130 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 }
 
 const DEFAULT_IMAGE = "thinkrail/sandbox-base:5";
-const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:2";
+const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:3";
 const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
 const DEFAULT_TCP_IMAGE = "thinkrail-sandbox-tcp:1";
 const DEFAULT_BROWSER_IMAGE = "thinkrail-sandbox-browser:1";
 
 const HOST_PATTERN =
 	/^(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
+interface ParsedCidr {
+	family: 4 | 6;
+	value: bigint;
+	prefix: number;
+	bits: number;
+}
+
+function ipv4ToBigInt(ip: string): bigint | null {
+	const parts = ip.split(".");
+	if (parts.length !== 4) return null;
+	let out = 0n;
+	for (const part of parts) {
+		if (!/^\d{1,3}$/.test(part)) return null;
+		const n = Number(part);
+		if (n < 0 || n > 255) return null;
+		out = (out << 8n) | BigInt(n);
+	}
+	return out;
+}
+
+function ipv6ToBigInt(raw: string): bigint | null {
+	let ip = raw.toLowerCase();
+	const v4Idx = ip.lastIndexOf(":");
+	if (ip.includes(".")) {
+		if (v4Idx < 0) return null;
+		const v4 = ipv4ToBigInt(ip.slice(v4Idx + 1));
+		if (v4 === null) return null;
+		const hi = ((v4 >> 16n) & 0xffffn).toString(16);
+		const lo = (v4 & 0xffffn).toString(16);
+		ip = `${ip.slice(0, v4Idx)}:${hi}:${lo}`;
+	}
+	const halves = ip.split("::");
+	if (halves.length > 2) return null;
+	const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+	const right = halves.length === 2 && halves[1] ? halves[1].split(":").filter(Boolean) : [];
+	const missing = 8 - left.length - right.length;
+	if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 0)) {
+		return null;
+	}
+	const groups = [...left, ...new Array<string>(Math.max(0, missing)).fill("0"), ...right];
+	if (groups.length !== 8) return null;
+	let out = 0n;
+	for (const group of groups) {
+		if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+		out = (out << 16n) | BigInt(Number.parseInt(group, 16));
+	}
+	return out;
+}
+
+function parseCidr(raw: string): ParsedCidr | null {
+	const trimmed = raw.trim().toLowerCase();
+	if (!trimmed) return null;
+	const slash = trimmed.indexOf("/");
+	const ipPart = slash >= 0 ? trimmed.slice(0, slash) : trimmed;
+	const family = isIP(ipPart);
+	if (family !== 4 && family !== 6) return null;
+	const bits = family === 4 ? 32 : 128;
+	let prefix = bits;
+	if (slash >= 0) {
+		const prefixRaw = trimmed.slice(slash + 1);
+		if (!/^\d+$/.test(prefixRaw)) return null;
+		prefix = Number.parseInt(prefixRaw, 10);
+		if (prefix < 0 || prefix > bits) return null;
+	}
+	const value = family === 4 ? ipv4ToBigInt(ipPart) : ipv6ToBigInt(ipPart);
+	if (value === null) return null;
+	return { family, value, prefix, bits };
+}
+
+function matchesCidr(ip: ParsedCidr, cidr: ParsedCidr): boolean {
+	if (ip.family !== cidr.family) return false;
+	const shift = BigInt(ip.bits - cidr.prefix);
+	return ip.value >> shift === cidr.value >> shift;
+}
+
+function mustParseCidr(raw: string): ParsedCidr {
+	const parsed = parseCidr(raw);
+	if (!parsed) throw new Error(`Invalid CIDR literal: ${raw}`);
+	return parsed;
+}
+
+const ALLOWED_PRIVATE_SUPERNETS = [
+	"10.0.0.0/8",
+	"172.16.0.0/12",
+	"192.168.0.0/16",
+	"100.64.0.0/10",
+	"fc00::/7",
+].map(mustParseCidr);
+
+/**
+ * Validate and normalize an explicit private/VPN CIDR or IP literal.
+ * Only subsets of RFC1918 (10/8, 172.16/12, 192.168/16), CGNAT/Tailscale (100.64/10),
+ * and IPv6 ULA (fc00::/7) are accepted. Loopback, link-local/IMDS, and public ranges return null.
+ */
+export function normalizeSandboxPrivateCidr(raw: string): string | null {
+	const trimmed = raw
+		.trim()
+		.toLowerCase()
+		.replace(/^\[|\]$/g, "");
+	const parsed = parseCidr(trimmed);
+	if (!parsed) return null;
+	// Reject IPv4-mapped IPv6 forms to prevent bypassing IPv4 checks.
+	if (parsed.family === 6 && parsed.value >> 32n === 0xffffn) return null;
+	const minPrefix = parsed.family === 4 ? 8 : 7;
+	if (parsed.prefix < minPrefix) return null;
+	const insideAllowed = ALLOWED_PRIVATE_SUPERNETS.some(
+		(parent) =>
+			parent.family === parsed.family &&
+			parsed.prefix >= parent.prefix &&
+			matchesCidr(parsed, parent),
+	);
+	if (!insideAllowed) return null;
+	const slash = trimmed.indexOf("/");
+	const ipPart = slash >= 0 ? trimmed.slice(0, slash) : trimmed;
+	return `${ipPart}/${parsed.prefix}`;
+}
 
 function isPrivateIpLiteral(host: string): boolean {
 	if (isIP(host) === 4) {
@@ -253,6 +370,19 @@ export class SandboxManager {
 	}
 
 	updateSettings(patch: Partial<SandboxSettings>): SandboxSettings {
+		if (patch.network?.privateCidrs !== undefined) {
+			const normalized: string[] = [];
+			for (const raw of patch.network.privateCidrs) {
+				const cidr = normalizeSandboxPrivateCidr(raw);
+				if (!cidr) {
+					throw new Error(
+						`Invalid or disallowed private CIDR "${raw}". Only RFC1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), CGNAT/VPN (100.64.0.0/10), and IPv6 ULA (fc00::/7) ranges are allowed; loopback and link-local/metadata addresses stay blocked.`,
+					);
+				}
+				if (!normalized.includes(cidr)) normalized.push(cidr);
+			}
+			patch = { ...patch, network: { ...patch.network, privateCidrs: normalized } };
+		}
 		return this.store.updateSettings(patch);
 	}
 
@@ -492,7 +622,11 @@ export class SandboxManager {
 		const stopped = { ...rest, state: "stopped" as SandboxState, lastUsedAt: this.now() };
 		this.store.upsertEnvironment(stopped);
 		if (stopped.network.mode === "allowlist") {
-			this.writeProxyAllowlist(stopped.id, this.effectiveAllowlist(stopped));
+			this.writeProxyAllowlist(
+				stopped.id,
+				this.effectiveAllowlist(stopped),
+				this.effectivePrivateCidrs(stopped),
+			);
 		}
 		return stopped;
 	}
@@ -505,6 +639,19 @@ export class SandboxManager {
 				? environment.network.allow
 				: [...DEFAULT_SANDBOX_ALLOW];
 		return mergeAllowlists(base, environment.temporaryAllow);
+	}
+
+	effectivePrivateCidrs(environment: SandboxEnvironment): string[] {
+		const projectId = environment.projectIds[0];
+		const raw = projectId
+			? this.basePrivateCidrsForProject(projectId)
+			: (environment.network.privateCidrs ?? []);
+		const out: string[] = [];
+		for (const entry of raw) {
+			const normalized = normalizeSandboxPrivateCidr(entry);
+			if (normalized && !out.includes(normalized)) out.push(normalized);
+		}
+		return out;
 	}
 
 	isHostAllowed(environmentId: string, host: string): boolean {
@@ -595,17 +742,24 @@ export class SandboxManager {
 	async syncRunningAllowlists(): Promise<void> {
 		for (const environment of this.store.environments()) {
 			const projectId = environment.projectIds[0];
-			const projectOverride = projectId
-				? this.store.projectPolicy(projectId)?.network?.allow
-				: undefined;
+			const projectPolicy = projectId ? this.store.projectPolicy(projectId) : undefined;
+			const projectOverride = projectPolicy?.network?.allow;
+			const projectCidrsOverride = projectPolicy?.network?.privateCidrs;
+			const settingsNetwork = this.store.settings().network;
 			let current = environment;
+			const nextNetwork = { ...environment.network };
+			let changed = false;
 			if (!projectOverride || projectOverride.length === 0) {
-				const globalAllow = this.store.settings().network.allow;
-				const nextAllow = globalAllow.length > 0 ? [...globalAllow] : [...DEFAULT_SANDBOX_ALLOW];
-				current = {
-					...environment,
-					network: { ...environment.network, allow: nextAllow },
-				};
+				const globalAllow = settingsNetwork.allow;
+				nextNetwork.allow = globalAllow.length > 0 ? [...globalAllow] : [...DEFAULT_SANDBOX_ALLOW];
+				changed = true;
+			}
+			if (!projectCidrsOverride || projectCidrsOverride.length === 0) {
+				nextNetwork.privateCidrs = [...(settingsNetwork.privateCidrs ?? [])];
+				changed = true;
+			}
+			if (changed) {
+				current = { ...environment, network: nextNetwork };
 				this.store.upsertEnvironment(current);
 			}
 			if (
@@ -838,9 +992,10 @@ export class SandboxManager {
 			const networkMode =
 				network.mode === "full" ? "full" : network.mode === "allowlist" ? "allowlist" : "none";
 			const effectiveAllow = this.effectiveAllowlist(environment);
+			const effectiveCidrs = this.effectivePrivateCidrs(environment);
 			const proxyConfigDir =
 				networkMode === "allowlist"
-					? this.writeProxyAllowlist(environment.id, effectiveAllow)
+					? this.writeProxyAllowlist(environment.id, effectiveAllow, effectiveCidrs)
 					: undefined;
 			if (networkMode === "allowlist") await this.engine.ensureImage(DEFAULT_PROXY_IMAGE);
 			await this.engine.ensureImage(DEFAULT_INGRESS_IMAGE);
@@ -861,6 +1016,7 @@ export class SandboxManager {
 				proxyName: names.proxy,
 				proxyImage: DEFAULT_PROXY_IMAGE,
 				...(proxyConfigDir ? { proxyConfigDir } : {}),
+				privateCidrs: effectiveCidrs,
 				ingressProxyName: names.ingress,
 				ingressImage: DEFAULT_INGRESS_IMAGE,
 				allowlist: effectiveAllow,
@@ -955,7 +1111,11 @@ export class SandboxManager {
 		const inspected = await this.engine.inspect(containerName(environment));
 		if (inspected.running) {
 			if (environment.network.mode === "allowlist") {
-				this.writeProxyAllowlist(environment.id, this.effectiveAllowlist(environment));
+				this.writeProxyAllowlist(
+					environment.id,
+					this.effectiveAllowlist(environment),
+					this.effectivePrivateCidrs(environment),
+				);
 			}
 			const running = { ...environment, state: "running" as SandboxState, lastUsedAt: this.now() };
 			this.store.upsertEnvironment(running);
@@ -983,7 +1143,11 @@ export class SandboxManager {
 			);
 		}
 		if (environment.network.mode === "allowlist") {
-			this.writeProxyAllowlist(environment.id, this.effectiveAllowlist(environment));
+			this.writeProxyAllowlist(
+				environment.id,
+				this.effectiveAllowlist(environment),
+				this.effectivePrivateCidrs(environment),
+			);
 		}
 		await this.engine.start(containerName(environment), resourceContext(environment));
 		const ingressPort = await this.engine
@@ -1003,15 +1167,24 @@ export class SandboxManager {
 		return join(dirname(this.store.file), "sandbox-proxy", environmentId);
 	}
 
-	private writeProxyAllowlist(environmentId: string, allowlist: readonly string[]): string {
+	private writeProxyAllowlist(
+		environmentId: string,
+		allowlist: readonly string[],
+		privateCidrs: readonly string[] = [],
+	): string {
 		const dir = this.proxyConfigDir(environmentId);
 		mkdirSync(dir, { recursive: true, mode: 0o755 });
 		chmodSync(dir, 0o755);
-		const file = join(dir, "allowlist.json");
-		const temp = `${file}.${process.pid}.tmp`;
-		writeFileSync(temp, `${JSON.stringify(allowlist, null, "\t")}\n`, { mode: 0o644 });
-		chmodSync(temp, 0o644);
-		renameSync(temp, file);
+		const allowFile = join(dir, "allowlist.json");
+		const allowTemp = `${allowFile}.${process.pid}.tmp`;
+		writeFileSync(allowTemp, `${JSON.stringify(allowlist, null, "\t")}\n`, { mode: 0o644 });
+		chmodSync(allowTemp, 0o644);
+		renameSync(allowTemp, allowFile);
+		const cidrsFile = join(dir, "private-cidrs.json");
+		const cidrsTemp = `${cidrsFile}.${process.pid}.tmp`;
+		writeFileSync(cidrsTemp, `${JSON.stringify(privateCidrs, null, "\t")}\n`, { mode: 0o644 });
+		chmodSync(cidrsTemp, 0o644);
+		renameSync(cidrsTemp, cidrsFile);
 		return dir;
 	}
 
@@ -1025,10 +1198,21 @@ export class SandboxManager {
 		return allow.length > 0 ? [...allow] : [...DEFAULT_SANDBOX_ALLOW];
 	}
 
+	private basePrivateCidrsForProject(projectId: string): string[] {
+		const settings = this.store.settings();
+		const project = this.store.projectPolicy(projectId);
+		const cidrs =
+			project?.network?.privateCidrs && project.network.privateCidrs.length > 0
+				? project.network.privateCidrs
+				: (settings.network.privateCidrs ?? []);
+		return [...cidrs];
+	}
+
 	private async syncEnvironmentProxy(environment: SandboxEnvironment): Promise<void> {
 		if (environment.network.mode !== "allowlist") return;
 		const allowlist = this.effectiveAllowlist(environment);
-		const proxyConfigDir = this.writeProxyAllowlist(environment.id, allowlist);
+		const privateCidrs = this.effectivePrivateCidrs(environment);
+		const proxyConfigDir = this.writeProxyAllowlist(environment.id, allowlist, privateCidrs);
 		const names = sandboxResourceNames(environment);
 		await this.engine.updateProxyAllowlist?.({
 			environmentId: environment.id,
@@ -1036,6 +1220,7 @@ export class SandboxManager {
 			proxyImage: DEFAULT_PROXY_IMAGE,
 			networkName: names.network,
 			allowlist,
+			privateCidrs,
 			proxyConfigDir,
 		});
 	}

@@ -59,9 +59,13 @@ lazily on first use.
 - **The allowlist defaults to registries and common providers, and supports live approval.**
   `DEFAULT_SANDBOX_ALLOW` covers npm, Yarn, GitHub, PyPI, Go modules (`proxy.golang.org`,
   `sum.golang.org`), crates.io and Google OAuth. **Settings › Sandbox › Network** edits the list and
-  syncs running `allowlist` proxies live via a read-only `/config/allowlist.json` bind mount on
-  `thinkrail-sandbox-proxy:2` (no app container restart needed; legacy `:1` proxies are replaced in
-  place). When `SandboxBashOperations.exec` fails after new proxy `DENY` log lines, it surfaces the
+  syncs running `allowlist` proxies live via read-only `/config/allowlist.json` and
+  `/config/private-cidrs.json` bind mounts on `thinkrail-sandbox-proxy:3` (no app container restart
+  needed; legacy `:1`/`:2` proxies are replaced in place). Optional `privateCidrs` permits explicit
+  RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT/Tailscale (`100.64.0.0/10`), and
+  IPv6 ULA (`fc00::/7`) VPN destinations while permanently blocking loopback, unspecified, and
+  link-local/metadata addresses (including IPv4-mapped IPv6 forms); hostnames must still match
+  `allow`. When `SandboxBashOperations.exec` fails after new proxy `DENY` log lines, it surfaces the
   blocked host(s) so the agent can call `sandbox_request_network` (`selectForToolCall`) to ask the
   user for **temporary** (cleared on `stop()`), **project** (`ProjectSandboxPolicy`), or **global**
   approval. User-space binaries and toolchains install into persistent `/home/sandbox` (since `/` is

@@ -73,6 +73,7 @@ export function SandboxSettings() {
 	const [denialsBusy, setDenialsBusy] = useState<string | null>(null);
 	const [denials, setDenials] = useState<Record<string, string[]>>({});
 	const [domain, setDomain] = useState("");
+	const [privateCidr, setPrivateCidr] = useState("");
 
 	const load = useCallback(() => {
 		if (!supported) {
@@ -189,6 +190,28 @@ export function SandboxSettings() {
 			network: {
 				...status.settings.network,
 				allow: status.settings.network.allow.filter((item) => item !== entry),
+			},
+		});
+	};
+
+	const privateCidrs = status?.settings.network.privateCidrs ?? [];
+
+	const addPrivateCidr = () => {
+		if (!status) return;
+		const next = privateCidr.trim();
+		if (!next || privateCidrs.includes(next)) return;
+		update({
+			network: { ...status.settings.network, privateCidrs: [...privateCidrs, next] },
+		});
+		setPrivateCidr("");
+	};
+
+	const removePrivateCidr = (entry: string) => {
+		if (!status) return;
+		update({
+			network: {
+				...status.settings.network,
+				privateCidrs: privateCidrs.filter((item) => item !== entry),
 			},
 		});
 	};
@@ -523,6 +546,72 @@ export function SandboxSettings() {
 							</div>
 							<p className="m-0 tr-text-metadata text-text-subtle">
 								{t("settings.sandbox.network.allow.restartHint")}
+							</p>
+						</div>
+
+						<div className="flex flex-col gap-8 border-t border-border-muted pt-12">
+							<div className="flex flex-col gap-2">
+								<span className="tr-text-ui text-text-default">
+									{t("settings.sandbox.network.privateCidrs.label")}
+								</span>
+								<p className="m-0 tr-text-metadata text-text-muted">
+									{t("settings.sandbox.network.privateCidrs.description")}
+								</p>
+							</div>
+
+							<div className="flex flex-wrap gap-6 rounded-sm border border-border-default bg-container-content-bg p-12">
+								{privateCidrs.length === 0 ? (
+									<span className="tr-text-metadata text-text-muted">
+										{t("settings.sandbox.network.privateCidrs.empty")}
+									</span>
+								) : (
+									privateCidrs.map((entry) => (
+										<span
+											key={entry}
+											className="inline-flex items-center gap-4 rounded-sm border border-border-default bg-control-bg px-8 py-2 tr-code-text-small text-text-default"
+										>
+											{entry}
+											<IconButton
+												variant="ghost"
+												size="s"
+												icon={RiCloseLine}
+												label={t("settings.sandbox.network.privateCidrs.remove", { cidr: entry })}
+												tooltip={t("settings.sandbox.network.privateCidrs.remove", { cidr: entry })}
+												onClick={() => removePrivateCidr(entry)}
+											/>
+										</span>
+									))
+								)}
+							</div>
+
+							<div className="flex items-center gap-8">
+								<Input
+									type="text"
+									data-testid="sandbox-private-cidr-input"
+									value={privateCidr}
+									placeholder={t("settings.sandbox.network.privateCidrs.placeholder")}
+									aria-label={t("settings.sandbox.network.privateCidrs.placeholder")}
+									onChange={(event) => setPrivateCidr(event.target.value)}
+									onKeyDown={(event) => {
+										if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) {
+											event.preventDefault();
+											addPrivateCidr();
+										}
+									}}
+								/>
+								<Button
+									variant="outline"
+									size="m"
+									iconLeft={RiAddLine}
+									data-testid="sandbox-private-cidr-add"
+									disabled={privateCidr.trim().length === 0}
+									onClick={addPrivateCidr}
+								>
+									{t("settings.sandbox.network.privateCidrs.add")}
+								</Button>
+							</div>
+							<p className="m-0 tr-text-metadata text-text-subtle">
+								{t("settings.sandbox.network.privateCidrs.securityNote")}
 							</p>
 						</div>
 					</section>

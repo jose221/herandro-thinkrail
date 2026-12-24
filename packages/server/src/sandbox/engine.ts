@@ -33,6 +33,8 @@ export interface SandboxContainerSpec {
 	proxyImage: string;
 	/** Host folder bound read-only to `/config` in the proxy container for hot-reloaded allowlists. */
 	proxyConfigDir?: string;
+	/** Explicitly approved private/VPN CIDR ranges for the allowlist proxy. */
+	privateCidrs?: readonly string[];
 	ingressProxyName: string;
 	ingressImage: string;
 	allowlist: string[];
@@ -125,6 +127,7 @@ export interface SandboxEngine {
 		proxyImage: string;
 		networkName: string;
 		allowlist: readonly string[];
+		privateCidrs?: readonly string[];
 		proxyConfigDir?: string;
 	}): Promise<void>;
 	ingressPort(name: string): Promise<number | null>;
@@ -676,10 +679,12 @@ export class DockerSandboxEngine implements SandboxEngine {
 		proxyImage: string;
 		networkName: string;
 		allowlist: readonly string[];
+		privateCidrs?: readonly string[];
 		proxyConfigDir?: string;
 	}): Promise<void> {
 		await command(["docker", "rm", "-f", spec.proxyName], 30_000);
 		const allowlist = JSON.stringify(spec.allowlist);
+		const privateCidrs = JSON.stringify(spec.privateCidrs ?? []);
 		const created = await command(
 			[
 				"docker",
@@ -709,10 +714,14 @@ export class DockerSandboxEngine implements SandboxEngine {
 							`type=bind,src=${spec.proxyConfigDir},dst=/config,ro`,
 							"--env",
 							"SANDBOX_ALLOWLIST_FILE=/config/allowlist.json",
+							"--env",
+							"SANDBOX_PRIVATE_CIDRS_FILE=/config/private-cidrs.json",
 						]
 					: []),
 				"--env",
 				`SANDBOX_ALLOWLIST=${allowlist}`,
+				"--env",
+				`SANDBOX_PRIVATE_CIDRS=${privateCidrs}`,
 				spec.proxyImage,
 			],
 			60_000,
@@ -736,6 +745,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 		proxyImage: string;
 		networkName: string;
 		allowlist: readonly string[];
+		privateCidrs?: readonly string[];
 		proxyConfigDir?: string;
 	}): Promise<void> {
 		const inspected = await command([

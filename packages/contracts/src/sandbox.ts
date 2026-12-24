@@ -22,6 +22,11 @@ export type SandboxAllowScope = "temporary" | "project" | "global";
 export interface SandboxNetworkPolicy {
 	mode: SandboxNetworkMode;
 	allow: string[];
+	/**
+	 * Optional explicit private/VPN CIDR ranges (RFC1918, CGNAT/Tailscale 100.64.0.0/10, IPv6 ULA).
+	 * Loopback and link-local/metadata addresses remain forbidden even when configured.
+	 */
+	privateCidrs?: string[];
 	allowHost: boolean;
 	allowLan: boolean;
 	phases?: {
@@ -169,6 +174,7 @@ export const DEFAULT_SANDBOX_ALLOW: readonly string[] = [
 export const DEFAULT_SANDBOX_NETWORK: SandboxNetworkPolicy = {
 	mode: "allowlist",
 	allow: [...DEFAULT_SANDBOX_ALLOW],
+	privateCidrs: [],
 	allowHost: false,
 	allowLan: false,
 	phases: { install: "allowlist", run: "allowlist", services: "allowlist" },
