@@ -759,6 +759,79 @@ export class SandboxManager {
 		};
 	}
 
+	async allowPrivateCidrs(
+		target: SandboxTarget,
+		cidrs: readonly string[],
+		scope: "project" | "global",
+	): Promise<{
+		environment: SandboxEnvironment;
+		added: string[];
+		effectivePrivateCidrs: string[];
+	}> {
+		const normalized: string[] = [];
+		for (const raw of cidrs) {
+			const cidr = normalizeSandboxPrivateCidr(raw);
+			if (!cidr) {
+				throw new Error(
+					`Invalid or disallowed private CIDR "${raw}". Only RFC1918, CGNAT (100.64.0.0/10), and IPv6 ULA (fc00::/7) are permitted.`,
+				);
+			}
+			if (!normalized.includes(cidr)) normalized.push(cidr);
+		}
+		if (normalized.length === 0) {
+			throw new Error("At least one valid private/VPN CIDR range is required.");
+		}
+		const environment = await this.ensureEnvironment(target);
+		if (!environment) {
+			throw new Error("This workspace is not sandboxed.");
+		}
+		if (environment.network.mode !== "allowlist") {
+			throw new Error(`Sandbox network mode is "${environment.network.mode}", not "allowlist".`);
+		}
+
+		const before = new Set(this.effectivePrivateCidrs(environment));
+		const added = normalized.filter((cidr) => !before.has(cidr));
+
+		let updated: SandboxEnvironment = environment;
+		if (scope === "project") {
+			const existingPolicy = this.store.projectPolicy(target.projectId);
+			const nextCidrs = [
+				...new Set([...this.basePrivateCidrsForProject(target.projectId), ...normalized]),
+			];
+			this.store.setProjectPolicy(target.projectId, {
+				mode: existingPolicy?.mode ?? environment.mode,
+				...(existingPolicy?.stackId ? { stackId: existingPolicy.stackId } : {}),
+				...(existingPolicy?.idleTimeoutMinutes !== undefined
+					? { idleTimeoutMinutes: existingPolicy.idleTimeoutMinutes }
+					: {}),
+				...(existingPolicy?.resources ? { resources: existingPolicy.resources } : {}),
+				network: {
+					...(existingPolicy?.network ?? {}),
+					privateCidrs: nextCidrs,
+				},
+			});
+			updated = {
+				...environment,
+				network: { ...environment.network, privateCidrs: nextCidrs },
+				lastUsedAt: this.now(),
+			};
+			this.store.upsertEnvironment(updated);
+			await this.syncEnvironmentProxy(updated);
+		} else {
+			const settings = this.store.settings();
+			const nextCidrs = [...new Set([...(settings.network.privateCidrs ?? []), ...normalized])];
+			this.store.updateSettings({ network: { ...settings.network, privateCidrs: nextCidrs } });
+			await this.syncRunningAllowlists();
+			updated = this.requireEnvironment(environment.id);
+		}
+
+		return {
+			environment: updated,
+			added,
+			effectivePrivateCidrs: this.effectivePrivateCidrs(updated),
+		};
+	}
+
 	async syncRunningAllowlists(): Promise<void> {
 		for (const environment of this.store.environments()) {
 			const projectId = environment.projectIds[0];

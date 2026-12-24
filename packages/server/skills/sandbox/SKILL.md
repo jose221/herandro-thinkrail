@@ -63,10 +63,12 @@ sandbox consumes no CPU or RAM.
 - Add registries, OAuth providers or a Keycloak domain to the allowlist manually in
   `Settings › Sandbox › Network`; changes apply live to running `allowlist` proxies.
 - Private, loopback, link-local and metadata addresses are refused by default. For corporate/VPN
-  services, add explicit RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT/Tailscale
-  (`100.64.0.0/10`) or IPv6 ULA (`fc00::/7`) ranges under `Settings › Sandbox › Network › Private /
-  VPN IP ranges (CIDR)`. Hostnames must still match the domain allowlist, and loopback/link-local/
-  metadata (`127.0.0.0/8`, `169.254.0.0/16`, `::1`, `fe80::/10`) stay permanently blocked.
+  services, either call `sandbox_request_private_cidr` (approval-gated: project, global, or deny;
+  hot-reloads live) or add explicit RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`),
+  CGNAT/Tailscale (`100.64.0.0/10`) or IPv6 ULA (`fc00::/7`) ranges under `Settings › Sandbox ›
+  Network › Private / VPN IP ranges (CIDR)`. Hostnames must still match the domain allowlist (via
+  `sandbox_request_network` or Settings), and loopback/link-local/metadata (`127.0.0.0/8`,
+  `169.254.0.0/16`, `::1`, `fe80::/10`) stay permanently blocked.
 - **Sandbox-to-sandbox service links (unidirectional, single port):** when this project needs to call
   an API running inside another project's sandbox without weakening isolation or enabling `Full`
   network mode:

@@ -13,6 +13,7 @@ import { selectForToolCall } from "./webUiContext";
 import { workspaceIdAt } from "./workspaceTools";
 
 export const SANDBOX_REQUEST_NETWORK_TOOL_NAME = "sandbox_request_network";
+export const SANDBOX_REQUEST_PRIVATE_CIDR_TOOL_NAME = "sandbox_request_private_cidr";
 export const SANDBOX_LIST_LINKS_TOOL_NAME = "sandbox_list_links";
 export const SANDBOX_REQUEST_SERVICE_LINK_TOOL_NAME = "sandbox_request_service_link";
 export const ALLOW_TEMPORARY_CHOICE = "Allow temporarily (until sandbox stops)";
@@ -130,6 +131,51 @@ export type SandboxRequestServiceLinkDetails =
 	| { approved: false; scope: "denied"; targetEnvironmentId: string; targetPort: number }
 	| { stage: "approval"; alias: string; url: string; reason: string };
 
+export type SandboxPrivateCidrScope = "project" | "global";
+
+export const SandboxRequestPrivateCidrSchema = Type.Object({
+	cidrs: Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
+		minItems: 1,
+		maxItems: 10,
+		description:
+			"Private or VPN IPv4/IPv6 CIDR ranges (or single IPs) to allow through the sandbox egress proxy. Only RFC1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), CGNAT/Tailscale (100.64.0.0/10), and IPv6 ULA (fc00::/7) are permitted.",
+	}),
+	reason: Type.String({
+		minLength: 1,
+		maxLength: 300,
+		description:
+			"Short explanation shown to the user describing why access to this private/VPN range is needed.",
+	}),
+});
+
+export type SandboxRequestPrivateCidrParams = Static<typeof SandboxRequestPrivateCidrSchema>;
+
+export type SandboxPrivateCidrPlan =
+	| { kind: "not-sandboxed"; reason: string }
+	| { kind: "already-allowed"; environmentName: string; allowedCidrs: string[] }
+	| {
+			kind: "needs-approval";
+			environmentId: string;
+			environmentName: string;
+			projectName: string;
+			missingCidrs: string[];
+			alreadyAllowedCidrs: string[];
+	  };
+
+export interface SandboxPrivateCidrApprovalResult {
+	approved: true;
+	scope: SandboxPrivateCidrScope;
+	addedCidrs: string[];
+	allowedCidrs: string[];
+	hotReloaded: boolean;
+}
+
+export type SandboxRequestPrivateCidrDetails =
+	| SandboxPrivateCidrPlan
+	| SandboxPrivateCidrApprovalResult
+	| { approved: false; scope: "denied"; deniedCidrs: string[] }
+	| { stage: "approval"; cidrs: string[]; reason: string; environmentName: string };
+
 export interface SandboxToolsHost {
 	plan: (
 		workspaceId: string,
@@ -142,6 +188,17 @@ export interface SandboxToolsHost {
 		scope: SandboxAllowScope,
 		signal?: AbortSignal,
 	) => Promise<SandboxNetworkApprovalResult>;
+	planPrivateCidrs?: (
+		workspaceId: string,
+		cidrs: readonly string[],
+		signal?: AbortSignal,
+	) => Promise<SandboxPrivateCidrPlan>;
+	approvePrivateCidrs?: (
+		workspaceId: string,
+		cidrs: readonly string[],
+		scope: SandboxPrivateCidrScope,
+		signal?: AbortSignal,
+	) => Promise<SandboxPrivateCidrApprovalResult>;
 	listLinks?: () => Promise<SandboxLinksSnapshot>;
 	planServiceLink?: (
 		workspaceId: string,
@@ -175,6 +232,14 @@ export type AskToAllowSandboxServiceLink = (
 	sessionId: string,
 	toolCallId: string,
 	plan: Extract<SandboxServiceLinkPlan, { kind: "needs-approval" }>,
+	reason: string,
+	signal?: AbortSignal,
+) => Promise<string | undefined>;
+
+export type AskToAllowSandboxPrivateCidr = (
+	sessionId: string,
+	toolCallId: string,
+	plan: Extract<SandboxPrivateCidrPlan, { kind: "needs-approval" }>,
 	reason: string,
 	signal?: AbortSignal,
 ) => Promise<string | undefined>;
@@ -471,8 +536,135 @@ export function createSandboxRequestServiceLinkTool(
 	};
 }
 
+export function sandboxPrivateCidrQuestion(
+	plan: Extract<SandboxPrivateCidrPlan, { kind: "needs-approval" }>,
+	reason: string,
+): string {
+	return `Allow sandbox egress to private/VPN IP range(s) ${plan.missingCidrs.join(", ")}?\n${reason}`;
+}
+
+export const askToAllowSandboxPrivateCidr: AskToAllowSandboxPrivateCidr = (
+	sessionId,
+	toolCallId,
+	plan,
+	reason,
+	signal,
+) =>
+	selectForToolCall(
+		sessionId,
+		{
+			toolCallId,
+			toolInput: {
+				cidrs: plan.missingCidrs,
+				reason,
+				environment: plan.environmentName,
+			},
+		},
+		sandboxPrivateCidrQuestion(plan, reason),
+		[ALLOW_PROJECT_CHOICE, ALLOW_GLOBAL_CHOICE, DENY_CHOICE],
+		signal ? { signal } : undefined,
+	);
+
+function privateCidrScopeForChoice(choice: string | undefined): SandboxPrivateCidrScope | null {
+	if (choice === ALLOW_PROJECT_CHOICE) return "project";
+	if (choice === ALLOW_GLOBAL_CHOICE) return "global";
+	return null;
+}
+
+export function createSandboxRequestPrivateCidrTool(
+	ask: AskToAllowSandboxPrivateCidr = askToAllowSandboxPrivateCidr,
+	resolveWorkspaceId: (cwd: string) => string = workspaceIdAt,
+): ToolDefinition<typeof SandboxRequestPrivateCidrSchema, SandboxRequestPrivateCidrDetails> {
+	return {
+		name: SANDBOX_REQUEST_PRIVATE_CIDR_TOOL_NAME,
+		label: "Request Sandbox Private CIDR",
+		description:
+			"Ask the user for permission to allow specific private/VPN IP ranges (RFC1918, CGNAT/Tailscale 100.64.0.0/10, or IPv6 ULA) through the sandbox egress proxy and hot-reload the running proxy.",
+		promptSnippet: "Request user approval for private/VPN CIDR ranges in the sandbox",
+		promptGuidelines: [
+			"Only request narrow CIDR ranges or single IPs needed for an approved VPN/corporate service; hostnames must still be approved via sandbox_request_network.",
+			"Loopback (127.0.0.0/8, ::1), unspecified (0.0.0.0/8), and link-local/metadata (169.254.0.0/16, fe80::/10) are permanently refused.",
+			"If the user denies sandbox_request_private_cidr, do not retry or bypass the sandbox.",
+		],
+		parameters: SandboxRequestPrivateCidrSchema,
+		async execute(toolCallId, params, signal, onUpdate, ctx) {
+			if (!host.planPrivateCidrs || !host.approvePrivateCidrs) {
+				throw new Error("Sandbox private CIDR approval is not available on this host.");
+			}
+			const typed = params as SandboxRequestPrivateCidrParams;
+			const workspaceId = resolveWorkspaceId(ctx.cwd);
+			const plan = await host.planPrivateCidrs(workspaceId, typed.cidrs, signal);
+			if (plan.kind === "not-sandboxed") {
+				return { content: [{ type: "text", text: plan.reason }], details: plan };
+			}
+			if (plan.kind === "already-allowed") {
+				return {
+					content: [
+						{
+							type: "text",
+							text: `Private/VPN CIDR range(s) already allowed in sandbox "${plan.environmentName}": ${plan.allowedCidrs.join(", ")}.`,
+						},
+					],
+					details: plan,
+				};
+			}
+			onUpdate?.({
+				content: [
+					{
+						type: "text",
+						text: `Waiting for user approval to allow private/VPN CIDR range(s) ${plan.missingCidrs.join(", ")} in sandbox "${plan.environmentName}".`,
+					},
+				],
+				details: {
+					stage: "approval",
+					cidrs: plan.missingCidrs,
+					reason: typed.reason,
+					environmentName: plan.environmentName,
+				},
+			});
+			const choice = await ask(
+				ctx.sessionManager.getSessionId(),
+				toolCallId,
+				plan,
+				typed.reason,
+				signal,
+			);
+			if (signal?.aborted) {
+				throw new Error("Stopped; sandbox private CIDR list was not changed.");
+			}
+			const scope = privateCidrScopeForChoice(choice);
+			if (!scope) {
+				return {
+					content: [
+						{
+							type: "text",
+							text: `User denied sandbox private/VPN CIDR access to ${plan.missingCidrs.join(", ")}. Do not retry those ranges.`,
+						},
+					],
+					details: {
+						approved: false,
+						scope: "denied",
+						deniedCidrs: plan.missingCidrs,
+					},
+				};
+			}
+			const result = await host.approvePrivateCidrs(workspaceId, plan.missingCidrs, scope, signal);
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Approved (${result.scope}) for sandbox "${plan.environmentName}": ${result.addedCidrs.join(", ") || plan.missingCidrs.join(", ")}. Proxy private CIDRs reloaded live.`,
+					},
+				],
+				details: result,
+			};
+		},
+	};
+}
+
 export function sandboxToolsExtension(pi: ExtensionAPI): void {
 	pi.registerTool(createSandboxRequestNetworkTool());
+	pi.registerTool(createSandboxRequestPrivateCidrTool());
 	pi.registerTool(createSandboxListLinksTool());
 	pi.registerTool(createSandboxRequestServiceLinkTool());
 }

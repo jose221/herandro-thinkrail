@@ -8,10 +8,12 @@ import {
 	ALLOW_TEMPORARY_CHOICE,
 	createSandboxListLinksTool,
 	createSandboxRequestNetworkTool,
+	createSandboxRequestPrivateCidrTool,
 	createSandboxRequestServiceLinkTool,
 	DENY_CHOICE,
 	SANDBOX_LIST_LINKS_TOOL_NAME,
 	SANDBOX_REQUEST_NETWORK_TOOL_NAME,
+	SANDBOX_REQUEST_PRIVATE_CIDR_TOOL_NAME,
 	SANDBOX_REQUEST_SERVICE_LINK_TOOL_NAME,
 	type SandboxNetworkPlan,
 	sandboxToolsExtension,
@@ -43,6 +45,7 @@ test("sandbox_request_network is a host tool for top-level chats only", () => {
 	sandboxToolsExtension(pi);
 	expect(registered).toEqual([
 		SANDBOX_REQUEST_NETWORK_TOOL_NAME,
+		SANDBOX_REQUEST_PRIVATE_CIDR_TOOL_NAME,
 		SANDBOX_LIST_LINKS_TOOL_NAME,
 		SANDBOX_REQUEST_SERVICE_LINK_TOOL_NAME,
 	]);
@@ -252,4 +255,71 @@ test("sandbox_list_links and sandbox_request_service_link enforce explicit appro
 		url: "http://hotels-api.sandbox.internal:5001",
 	});
 	expect(approvedCount).toBe(1);
+});
+
+test("sandbox_request_private_cidr enforces explicit approval and supports project/global scopes", async () => {
+	const approvedScopes: string[] = [];
+	setSandboxToolsHost({
+		plan: async () => needsApprovalPlan,
+		approve: async () => {
+			throw new Error("unused");
+		},
+		planPrivateCidrs: async () => ({
+			kind: "needs-approval",
+			environmentId: "env-1",
+			environmentName: "app",
+			projectName: "app",
+			missingCidrs: ["10.0.0.0/16"],
+			alreadyAllowedCidrs: [],
+		}),
+		approvePrivateCidrs: async (_ws, cidrs, scope) => {
+			approvedScopes.push(scope);
+			return {
+				approved: true,
+				scope,
+				addedCidrs: [...cidrs],
+				allowedCidrs: [...cidrs],
+				hotReloaded: true,
+			};
+		},
+	});
+
+	const denied = await createSandboxRequestPrivateCidrTool(
+		async () => DENY_CHOICE,
+		() => "ws-1",
+	).execute(
+		"c-1",
+		{ cidrs: ["10.0.0.0/16"], reason: "Reach internal VPN API" },
+		undefined,
+		undefined,
+		ctx,
+	);
+	expect(denied.details).toMatchObject({ approved: false, scope: "denied" });
+	expect(approvedScopes).toEqual([]);
+
+	const approved = await createSandboxRequestPrivateCidrTool(
+		async () => ALLOW_PROJECT_CHOICE,
+		() => "ws-1",
+	).execute(
+		"c-2",
+		{ cidrs: ["10.0.0.0/16"], reason: "Reach internal VPN API" },
+		undefined,
+		undefined,
+		ctx,
+	);
+	expect(approved.details).toMatchObject({ approved: true, scope: "project" });
+	expect(approvedScopes).toEqual(["project"]);
+
+	const approvedGlobal = await createSandboxRequestPrivateCidrTool(
+		async () => ALLOW_GLOBAL_CHOICE,
+		() => "ws-1",
+	).execute(
+		"c-3",
+		{ cidrs: ["100.64.0.0/10"], reason: "Reach Tailscale API" },
+		undefined,
+		undefined,
+		ctx,
+	);
+	expect(approvedGlobal.details).toMatchObject({ approved: true, scope: "global" });
+	expect(approvedScopes).toEqual(["project", "global"]);
 });

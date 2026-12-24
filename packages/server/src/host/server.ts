@@ -217,6 +217,7 @@ import {
 	looksLikeBrowserAutomation,
 	normalizeSandboxHost,
 	normalizeSandboxLinkAlias,
+	normalizeSandboxPrivateCidr,
 	resetSandboxManager,
 	SandboxBashOperations,
 	SandboxExtensionHost,
@@ -1557,6 +1558,67 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				scope,
 				addedHosts: result.added,
 				allowedHosts: result.effectiveAllowlist,
+				hotReloaded: true,
+			};
+		},
+		async planPrivateCidrs(workspaceId, cidrs) {
+			const target = sandboxTargetForWorkspace(workspaceId);
+			if (!target) {
+				return { kind: "not-sandboxed", reason: "Workspace is not associated with a project." };
+			}
+			const mode = sandbox.modeFor(target);
+			if (mode === "off") {
+				return { kind: "not-sandboxed", reason: "Sandbox is disabled for this workspace." };
+			}
+			const normalized: string[] = [];
+			for (const raw of cidrs) {
+				const cidr = normalizeSandboxPrivateCidr(raw);
+				if (!cidr) {
+					throw new Error(`Invalid or disallowed private CIDR "${raw}".`);
+				}
+				if (!normalized.includes(cidr)) normalized.push(cidr);
+			}
+			const environment = await sandbox.ensureEnvironment(target);
+			if (!environment) {
+				return { kind: "not-sandboxed", reason: "Sandbox is disabled for this workspace." };
+			}
+			if (environment.network.mode !== "allowlist") {
+				return {
+					kind: "not-sandboxed",
+					reason:
+						environment.network.mode === "full"
+							? "Sandbox network mode is already set to full access."
+							: "Sandbox network mode is set to none (offline); private CIDR approvals require allowlist mode in Settings › Sandbox › Network.",
+				};
+			}
+			const effective = new Set(sandbox.effectivePrivateCidrs(environment));
+			const alreadyAllowedCidrs = normalized.filter((cidr) => effective.has(cidr));
+			const missingCidrs = normalized.filter((cidr) => !effective.has(cidr));
+			if (missingCidrs.length === 0) {
+				return {
+					kind: "already-allowed",
+					environmentName: environment.name,
+					allowedCidrs: alreadyAllowedCidrs,
+				};
+			}
+			return {
+				kind: "needs-approval",
+				environmentId: environment.id,
+				environmentName: environment.name,
+				projectName: target.projectName,
+				missingCidrs,
+				alreadyAllowedCidrs,
+			};
+		},
+		async approvePrivateCidrs(workspaceId, cidrs, scope) {
+			const target = sandboxTargetForWorkspace(workspaceId);
+			if (!target) throw new Error("Workspace is not associated with a project.");
+			const result = await sandbox.allowPrivateCidrs(target, cidrs, scope);
+			return {
+				approved: true,
+				scope,
+				addedCidrs: result.added,
+				allowedCidrs: result.effectivePrivateCidrs,
 				hotReloaded: true,
 			};
 		},

@@ -171,9 +171,13 @@ export {
 	ALLOW_TEMPORARY_CHOICE,
 	DENY_CHOICE as SANDBOX_DENY_CHOICE,
 	SANDBOX_REQUEST_NETWORK_TOOL_NAME,
+	SANDBOX_REQUEST_PRIVATE_CIDR_TOOL_NAME,
 	type SandboxNetworkApprovalResult,
 	type SandboxNetworkPlan,
+	type SandboxPrivateCidrApprovalResult,
+	type SandboxPrivateCidrPlan,
 	type SandboxRequestNetworkParams,
+	type SandboxRequestPrivateCidrParams,
 	type SandboxToolsHost,
 	setSandboxToolsHost,
 } from "./sandboxTools";

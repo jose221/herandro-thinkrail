@@ -772,6 +772,25 @@ test("privateCidrs validates on update and syncs private-cidrs.json alongside al
 	});
 	await manager.syncRunningAllowlists();
 	expect(JSON.parse(readFileSync(cidrsFile, "utf8"))).toEqual(["100.64.0.0/10"]);
+
+	await expect(manager.allowPrivateCidrs(target, ["127.0.0.1"], "project")).rejects.toThrow(
+		/Invalid or disallowed private CIDR/,
+	);
+	const projectRes = await manager.allowPrivateCidrs(
+		target,
+		["10.1.0.0/16", "10.1.0.5"],
+		"project",
+	);
+	expect(projectRes.added).toEqual(["10.1.0.0/16", "10.1.0.5/32"]);
+	expect(JSON.parse(readFileSync(cidrsFile, "utf8"))).toEqual([
+		"100.64.0.0/10",
+		"10.1.0.0/16",
+		"10.1.0.5/32",
+	]);
+
+	const globalRes = await manager.allowPrivateCidrs(target, ["192.168.50.0/24"], "global");
+	expect(globalRes.added).toEqual(["192.168.50.0/24"]);
+	expect(store.settings().network.privateCidrs).toEqual(["100.64.0.0/10", "192.168.50.0/24"]);
 });
 
 test("sandbox service links validate aliases, prevent self-links, and clean up on removal", async () => {
