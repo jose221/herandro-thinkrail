@@ -3050,6 +3050,21 @@ const handlers: WsHandlers = {
 					title: params.title,
 					tag: params.tag,
 				});
+				const resolvedReportConfig =
+					parsed.reportConfig?.enabled &&
+					parsed.reportConfig.mode === "ai" &&
+					!parsed.reportConfig.model &&
+					!parsed.reportConfig.acpSelection
+						? {
+								...parsed.reportConfig,
+								...(params.acpSelection
+									? { acpSelection: params.acpSelection }
+									: params.model
+										? { model: params.model }
+										: {}),
+								...(params.thinking && !params.acpSelection ? { thinking: params.thinking } : {}),
+							}
+						: parsed.reportConfig;
 				manager.setDraft({
 					draftId,
 					status: "ready",
@@ -3063,7 +3078,7 @@ const handlers: WsHandlers = {
 					envText: parsed.envText,
 					paramsSchema: parsed.paramsSchema,
 					subScripts: parsed.subScripts,
-					...(parsed.reportConfig !== undefined ? { reportConfig: parsed.reportConfig } : {}),
+					...(resolvedReportConfig !== undefined ? { reportConfig: resolvedReportConfig } : {}),
 					steps: [...steps],
 					revision: nextRevision,
 					updatedAt: Date.now(),

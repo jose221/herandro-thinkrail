@@ -54,7 +54,11 @@ import { Markdown } from "@/chat/Markdown";
 import { useModelPreferences } from "@/chat/useModelPreferences";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
-import { AiModelConfigControl, toAcpModelSelection } from "./AiModelConfigControl";
+import {
+	AiModelConfigControl,
+	toAcpModelSelection,
+	toSelectedAcpModel,
+} from "./AiModelConfigControl";
 import { initialParamValues, RunParamsForm, type RunParamValues } from "./RunParamsForm";
 
 const INPUT_CLASS =
@@ -166,6 +170,7 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 	const projectId = workspace?.projectId ?? "global";
 	const supported = protocolVersion !== null && protocolVersion >= RUNS_PROTOCOL_VERSION;
 	const models = useAppStore((state) => state.models);
+	const acpClients = useAppStore((state) => state.acpClients);
 	const modelPrefs = useModelPreferences(models);
 
 	const [runs, setRuns] = useState<RunDefinition[]>([]);
@@ -566,6 +571,14 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 		}
 	};
 
+	const selectedModelObj = models.find((m) => `${m.provider}/${m.id}` === aiModel) ?? null;
+	const selectedReportModelObj =
+		models.find((m) => `${m.provider}/${m.id}` === editReport.model) ?? null;
+	const editReportAcp = useMemo(
+		() => toSelectedAcpModel(editReport.acpSelection, acpClients),
+		[editReport.acpSelection, acpClients],
+	);
+
 	if (!supported) {
 		return (
 			<div className="flex h-full items-center justify-center p-16 text-text-muted tr-text-ui">
@@ -573,8 +586,6 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 			</div>
 		);
 	}
-
-	const selectedModelObj = models.find((m) => `${m.provider}/${m.id}` === aiModel) ?? null;
 
 	return (
 		<div
@@ -1013,21 +1024,66 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 											/>
 										</label>
 									) : (
-										<label className="flex flex-col gap-4">
-											<span className="text-text-muted tr-text-metadata">
-												{t("runs.reportAiPrompt")}
-											</span>
-											<textarea
-												value={editReport.aiPrompt ?? ""}
-												placeholder={t("runs.reportAiPromptPlaceholder")}
-												rows={2}
-												onChange={(e) => {
-													const aiPrompt = e.currentTarget.value;
-													setEditReport((prev) => ({ ...prev, aiPrompt }));
-												}}
-												className="w-full min-w-0 resize-y rounded-md border-0 bg-container-elevated-bg px-12 py-8 text-text-default tr-text-ui placeholder:text-text-subtle focus-visible:focus-ring"
-											/>
-										</label>
+										<div className="flex flex-col gap-8">
+											<label className="flex flex-col gap-4">
+												<span className="text-text-muted tr-text-metadata">
+													{t("runs.reportAiPrompt")}
+												</span>
+												<textarea
+													value={editReport.aiPrompt ?? ""}
+													placeholder={t("runs.reportAiPromptPlaceholder")}
+													rows={2}
+													onChange={(e) => {
+														const aiPrompt = e.currentTarget.value;
+														setEditReport((prev) => ({ ...prev, aiPrompt }));
+													}}
+													className="w-full min-w-0 resize-y rounded-md border-0 bg-container-elevated-bg px-12 py-8 text-text-default tr-text-ui placeholder:text-text-subtle focus-visible:focus-ring"
+												/>
+											</label>
+											<div className="flex flex-col gap-4">
+												<span className="text-text-muted tr-text-metadata">
+													{t("runs.fieldModel")}
+												</span>
+												<AiModelConfigControl
+													models={models}
+													currentModel={selectedReportModelObj}
+													level={(editReport.thinking as ThinkingLevel | undefined) ?? "medium"}
+													refreshing={false}
+													onRefresh={() => {}}
+													preferences={modelPrefs}
+													selectedAcp={editReportAcp}
+													onSelectNormal={(sel) => {
+														const model = `${sel.model.provider}/${sel.model.id}`;
+														setEditReport((prev) => {
+															const { acpSelection: _acp, ...rest } = prev;
+															return {
+																...rest,
+																model,
+																...(sel.level ? { thinking: sel.level } : {}),
+															};
+														});
+													}}
+													onSelectNormalLevel={(thinking) =>
+														setEditReport((prev) => ({ ...prev, thinking }))
+													}
+													onSelectAcp={(sel) => {
+														const nextAcp = toAcpModelSelection(sel);
+														setEditReport((prev) => {
+															const { model: _model, acpSelection: _acp, ...rest } = prev;
+															return {
+																...rest,
+																...(nextAcp ? { acpSelection: nextAcp } : {}),
+															};
+														});
+													}}
+													projectId={projectId}
+													workspaceId={workspaceId}
+													testId="runs-report-model-selector"
+													acpTriggerTestId="runs-report-acp-picker-trigger"
+													acpClearTestId="runs-report-acp-clear"
+												/>
+											</div>
+										</div>
 									)}
 								</div>
 							) : null}

@@ -1784,12 +1784,59 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			const env = sandboxManager().environmentForWorkspace(workspaceId);
 			return env?.state === "running" ? sandboxContainerName(env) : null;
 		},
-		generateReport: async ({ workspaceId, cwd, prompt }) =>
-			runDraftGenerationWithAgent({
-				workspaceId,
-				cwd,
-				prompt,
-			}),
+		generateReport: async ({ workspaceId, cwd, prompt, run }) => {
+			const cfg = run.reportConfig;
+			const runReportViaAcp = async (selection: {
+				clientId: string;
+				model?: { configId: string; value: string; label?: string };
+				effort?: { configId: string; value: string; label?: string };
+			}): Promise<string> => {
+				if (!acpSessions) throw new Error("ACP manager is not available on this host.");
+				const text = await acpSessions.runOneShotPrompt(workspaceId, {
+					clientId: selection.clientId,
+					model: selection.model,
+					effort: selection.effort,
+					prompt,
+					allowTools: false,
+					throwOnError: true,
+					timeoutMs: 180_000,
+				});
+				if (!text) throw new Error("The ACP agent returned an empty report.");
+				return text;
+			};
+			if (cfg?.acpSelection) {
+				return runReportViaAcp(cfg.acpSelection);
+			}
+			if (cfg?.model) {
+				return runDraftGenerationWithAgent({
+					workspaceId,
+					cwd,
+					prompt,
+					model: cfg.model,
+					...(cfg.thinking ? { thinking: cfg.thinking } : {}),
+				});
+			}
+			try {
+				return await runDraftGenerationWithAgent({
+					workspaceId,
+					cwd,
+					prompt,
+					...(cfg?.thinking ? { thinking: cfg.thinking } : {}),
+				});
+			} catch (providerError) {
+				const hostCfg = getConfig();
+				const fallbackAcp =
+					hostCfg.defaultAcp ??
+					(() => {
+						const enabled = hostCfg.acpClients.find((client) => client.enabled);
+						return enabled ? { clientId: enabled.id } : undefined;
+					})();
+				if (fallbackAcp && acpSessions) {
+					return runReportViaAcp(fallbackAcp);
+				}
+				throw providerError;
+			}
+		},
 		onOutput: (event) => {
 			publishScoped(WS_CHANNELS.runsOutput, event);
 		},

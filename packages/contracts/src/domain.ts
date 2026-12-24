@@ -4554,6 +4554,9 @@ export interface RunReportConfig {
 	format: RunReportFormat;
 	sourceFile?: string;
 	aiPrompt?: string;
+	model?: string;
+	thinking?: string;
+	acpSelection?: AcpModelSelection;
 }
 
 export interface RunParamOption {

@@ -146,6 +146,17 @@ export function parseRunGenerationResponse(
 					...(typeof rawReport.aiPrompt === "string" && rawReport.aiPrompt.trim()
 						? { aiPrompt: rawReport.aiPrompt.trim() }
 						: {}),
+					...(typeof rawReport.model === "string" && rawReport.model.trim()
+						? { model: rawReport.model.trim() }
+						: {}),
+					...(typeof rawReport.thinking === "string" && rawReport.thinking.trim()
+						? { thinking: rawReport.thinking.trim() }
+						: {}),
+					...(rawReport.acpSelection &&
+					typeof rawReport.acpSelection === "object" &&
+					typeof rawReport.acpSelection.clientId === "string"
+						? { acpSelection: rawReport.acpSelection }
+						: {}),
 				}
 			: null;
 	return {
