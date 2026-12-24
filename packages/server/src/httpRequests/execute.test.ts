@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HTTP_REQUEST_LIMITS } from "@thinkrail/contracts";
@@ -182,4 +182,57 @@ test("saved requests reject empty names and oversized payloads", () => {
 			},
 		}),
 	).toThrow("too large");
+});
+
+test("skipTlsVerify allows self-signed HTTPS per request without changing default verification", async () => {
+	const keyPath = join(dataDir, "key.pem");
+	const certPath = join(dataDir, "cert.pem");
+	const certProc = Bun.spawnSync(
+		[
+			"openssl",
+			"req",
+			"-x509",
+			"-newkey",
+			"rsa:2048",
+			"-nodes",
+			"-keyout",
+			keyPath,
+			"-out",
+			certPath,
+			"-days",
+			"1",
+			"-subj",
+			"/CN=127.0.0.1",
+		],
+		{ stdout: "pipe", stderr: "pipe" },
+	);
+	if (!certProc.success) return;
+	server = Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		tls: {
+			key: readFileSync(keyPath),
+			cert: readFileSync(certPath),
+		},
+		fetch() {
+			return Response.json({ secure: true });
+		},
+	});
+	const origin = `https://127.0.0.1:${server.port}`;
+
+	const strictResult = await executeHttpRequest({
+		workspaceId: "w1",
+		source: "user",
+		request: { method: "GET", url: origin },
+	});
+	expect(strictResult.status).toBe(0);
+	expect(strictResult.statusText).toBe("Network error");
+
+	const insecureResult = await executeHttpRequest({
+		workspaceId: "w1",
+		source: "user",
+		request: { method: "GET", url: origin, skipTlsVerify: true },
+	});
+	expect(insecureResult.status).toBe(200);
+	expect(JSON.parse(insecureResult.body)).toEqual({ secure: true });
 });

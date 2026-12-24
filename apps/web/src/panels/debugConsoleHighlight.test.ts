@@ -64,7 +64,7 @@ describe("highlightConsoleLine", () => {
 			{
 				id: "api",
 				label: "Internal API",
-				pattern: "pricetravelinternal.com",
+				pattern: "internal.example.com",
 				isRegex: false,
 				caseSensitive: false,
 				enabled: true,
@@ -84,11 +84,7 @@ describe("highlightConsoleLine", () => {
 				style: "background" as const,
 			},
 		];
-		const res = highlightConsoleLine(
-			"GET https://frontend.pricetravelinternal.com/x",
-			custom,
-			true,
-		);
+		const res = highlightConsoleLine("GET https://frontend.internal.example.com/x", custom, true);
 		expect(res.lineRule).toBeNull();
 		expect(res.segments.some((s) => s.highlight?.id === "api")).toBe(true);
 		expect(validateHighlightPattern("[unclosed", true)).toBe(false);

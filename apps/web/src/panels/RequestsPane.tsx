@@ -3,11 +3,13 @@ import {
 	RiCheckLine,
 	RiDeleteBinLine,
 	RiFileCopyLine,
+	RiLockUnlockLine,
 	RiMarkPenLine,
 	RiPlayFill,
 	RiRefreshLine,
 	RiSaveLine,
 	RiSendPlaneFill,
+	RiShieldCheckLine,
 	RiSparklingLine,
 } from "@remixicon/react";
 import {
@@ -65,6 +67,7 @@ interface Draft {
 	authUser: string;
 	authPassword: string;
 	authHeader: string;
+	skipTlsVerify: boolean;
 }
 
 interface JsonIssue {
@@ -122,6 +125,7 @@ function emptyDraft(): Draft {
 		authUser: "",
 		authPassword: "",
 		authHeader: "X-API-Key",
+		skipTlsVerify: false,
 	};
 }
 
@@ -165,6 +169,7 @@ function buildRequest(draft: Draft) {
 		headers,
 		query: pair(draft.params),
 		...(draft.bodyType === "none" ? {} : { body: draft.body, bodyType: draft.bodyType }),
+		...(draft.skipTlsVerify ? { skipTlsVerify: true } : {}),
 	};
 }
 
@@ -221,7 +226,9 @@ async function curlFor(draft: Draft): Promise<string> {
 	const request = buildRequest(draft);
 	const url = new URL(request.url);
 	for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value);
-	const lines = [`curl -sS -X ${request.method} '${url.toString()}'`];
+	const lines = [
+		`curl -sS${request.skipTlsVerify ? " -k" : ""} -X ${request.method} '${url.toString()}'`,
+	];
 	for (const [key, value] of Object.entries(request.headers ?? {})) {
 		lines.push(`  -H '${key}: ${value.replaceAll("'", "'\\''")}'`);
 	}
@@ -449,6 +456,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 				authUser: "",
 				authPassword: "",
 				authHeader: "X-API-Key",
+				skipTlsVerify: false,
 			});
 			setResponse({
 				id: detail.id,
@@ -485,6 +493,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 			authUser: "",
 			authPassword: "",
 			authHeader: "X-API-Key",
+			skipTlsVerify: request.skipTlsVerify === true,
 		});
 		setSaveName(entry.name);
 		setSaveCollection(entry.collection);
@@ -807,22 +816,44 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 									/>
 								</div>
 
-								<div className="flex min-w-0 flex-wrap gap-2 border-border-muted border-b">
-									{(Object.keys(REQUEST_TABS) as RequestTab[]).map((candidate) => (
-										<button
-											key={candidate}
-											type="button"
-											className={cn(
-												"border-b-2 px-8 py-4 tr-text-metadata",
-												tab === candidate
-													? "border-primary text-text-default"
-													: "border-transparent text-text-muted hover:text-text-default",
-											)}
-											onClick={() => setTab(candidate)}
-										>
-											{t(REQUEST_TABS[candidate])}
-										</button>
-									))}
+								<div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-border-muted border-b">
+									<div className="flex min-w-0 flex-wrap gap-2">
+										{(Object.keys(REQUEST_TABS) as RequestTab[]).map((candidate) => (
+											<button
+												key={candidate}
+												type="button"
+												className={cn(
+													"border-b-2 px-8 py-4 tr-text-metadata",
+													tab === candidate
+														? "border-primary text-text-default"
+														: "border-transparent text-text-muted hover:text-text-default",
+												)}
+												onClick={() => setTab(candidate)}
+											>
+												{t(REQUEST_TABS[candidate])}
+											</button>
+										))}
+									</div>
+									<button
+										type="button"
+										data-testid="requests-skip-tls"
+										aria-pressed={draft.skipTlsVerify}
+										title={t("requests.skipTlsVerifyHint")}
+										onClick={() => patch({ skipTlsVerify: !draft.skipTlsVerify })}
+										className={cn(
+											"mb-2 flex shrink-0 items-center gap-4 rounded-sm px-6 py-2 tr-text-metadata transition-colors hover:bg-control-bg-hovered",
+											draft.skipTlsVerify
+												? "bg-control-bg text-feedback-warning"
+												: "text-text-subtle hover:text-text-default",
+										)}
+									>
+										{draft.skipTlsVerify ? (
+											<RiLockUnlockLine className="size-12" />
+										) : (
+											<RiShieldCheckLine className="size-12" />
+										)}
+										<span>{t("requests.skipTlsVerify")}</span>
+									</button>
 								</div>
 
 								<div className="min-w-0">

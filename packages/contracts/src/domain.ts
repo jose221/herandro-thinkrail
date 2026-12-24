@@ -3928,6 +3928,8 @@ export interface HttpRequestInput {
 	body?: string;
 	bodyType?: HttpBodyType;
 	timeoutMs?: number;
+	/** Opt-in per-request TLS verification bypass (for self-signed local dev certs). Defaults to false. */
+	skipTlsVerify?: boolean;
 }
 
 export interface HttpCookie {

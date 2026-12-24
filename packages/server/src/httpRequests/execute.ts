@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import http from "node:http";
+import https from "node:https";
 import {
 	HTTP_REQUEST_LIMITS,
 	type HttpBodyType,
@@ -37,6 +39,7 @@ function normalizeRequest(input: HttpRequestInput): {
 	headers: Record<string, string>;
 	body: string;
 	timeoutMs: number;
+	skipTlsVerify: boolean;
 } {
 	const method = String(input.method ?? "GET")
 		.trim()
@@ -76,7 +79,103 @@ function normalizeRequest(input: HttpRequestInput): {
 		headers: { ...(input.headers ?? {}) },
 		body: method === "GET" || method === "HEAD" ? "" : body,
 		timeoutMs,
+		skipTlsVerify: input.skipTlsVerify === true,
 	};
+}
+
+const MAX_INSECURE_REDIRECTS = 10;
+
+async function fetchWithoutTlsVerify(input: {
+	url: string;
+	method: string;
+	headers: Record<string, string>;
+	body: string | undefined;
+	signal: AbortSignal;
+}): Promise<Response> {
+	let currentUrl = new URL(input.url);
+	let currentMethod = input.method;
+	let currentBody = input.body;
+	const currentHeaders = { ...input.headers };
+
+	for (let hop = 0; hop <= MAX_INSECURE_REDIRECTS; hop += 1) {
+		if (currentUrl.protocol !== "http:" && currentUrl.protocol !== "https:") {
+			throw new Error("Unsupported redirect protocol");
+		}
+		const response = await new Promise<Response>((resolve, reject) => {
+			const transport = currentUrl.protocol === "https:" ? https : http;
+			const req = transport.request(
+				currentUrl,
+				{
+					method: currentMethod,
+					headers: currentHeaders,
+					signal: input.signal,
+					...(currentUrl.protocol === "https:" ? { rejectUnauthorized: false } : {}),
+				},
+				(res) => {
+					const responseHeaders = new Headers();
+					for (const [key, value] of Object.entries(res.headers)) {
+						if (Array.isArray(value)) {
+							for (const item of value) responseHeaders.append(key, item);
+						} else if (value !== undefined) {
+							responseHeaders.set(key, value);
+						}
+					}
+					const chunks: Buffer[] = [];
+					let total = 0;
+					res.on("data", (chunk: Buffer) => {
+						total += chunk.length;
+						chunks.push(chunk);
+						if (total >= HTTP_REQUEST_LIMITS.responseChars * 2) res.destroy();
+					});
+					const finish = () => {
+						const payload = Buffer.concat(chunks);
+						const status = res.statusCode ?? 0;
+						const noBody =
+							status === 204 || status === 205 || status === 304 || currentMethod === "HEAD";
+						resolve(
+							new Response(noBody ? null : payload, {
+								status,
+								statusText: res.statusMessage ?? "",
+								headers: responseHeaders,
+							}),
+						);
+					};
+					res.on("end", finish);
+					res.on("close", finish);
+					res.on("error", reject);
+				},
+			);
+			req.on("error", reject);
+			if (currentBody !== undefined) req.write(currentBody);
+			req.end();
+		});
+
+		const location = response.headers.get("location");
+		const isRedirect =
+			response.status === 301 ||
+			response.status === 302 ||
+			response.status === 303 ||
+			response.status === 307 ||
+			response.status === 308;
+		if (!isRedirect || !location || hop === MAX_INSECURE_REDIRECTS) {
+			return response;
+		}
+		currentUrl = new URL(location, currentUrl);
+		if (
+			(response.status === 301 || response.status === 302 || response.status === 303) &&
+			currentMethod !== "GET" &&
+			currentMethod !== "HEAD"
+		) {
+			currentMethod = "GET";
+			currentBody = undefined;
+			for (const key of Object.keys(currentHeaders)) {
+				if (key.toLowerCase() === "content-length" || key.toLowerCase() === "content-type") {
+					delete currentHeaders[key];
+				}
+			}
+		}
+	}
+	throw new Error("Too many redirects");
 }
 
 function bodyFor(
@@ -202,13 +301,21 @@ export async function executeHttpRequest({
 	let bytes = 0;
 	let contentType = "";
 	try {
-		const response = await fetch(normalized.url, {
-			method: normalized.method,
-			headers,
-			...(body === undefined ? {} : { body }),
-			redirect: "follow",
-			signal: controller.signal,
-		});
+		const response = normalized.skipTlsVerify
+			? await fetchWithoutTlsVerify({
+					url: normalized.url,
+					method: normalized.method,
+					headers,
+					body,
+					signal: controller.signal,
+				})
+			: await fetch(normalized.url, {
+					method: normalized.method,
+					headers,
+					...(body === undefined ? {} : { body }),
+					redirect: "follow",
+					signal: controller.signal,
+				});
 		status = response.status;
 		statusText = response.statusText;
 		responseHeaders = headerRecord(response.headers);
