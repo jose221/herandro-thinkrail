@@ -4,6 +4,14 @@ import { getTransport } from "../transport";
 
 const NO_BRANCHES: BranchList = { local: [], remote: [], defaultBranch: "" };
 
+/** Primary branches (`main`, `master`, or the remote default branch) cannot be renamed. */
+export function isProtectedBranch(branch: string, defaultBranch = ""): boolean {
+	const lower = branch.trim().toLowerCase();
+	if (!lower) return true;
+	if (lower === "main" || lower === "master") return true;
+	return Boolean(defaultBranch) && lower === defaultBranch.trim().toLowerCase();
+}
+
 async function listBranchesOrEmpty(projectId: string): Promise<BranchList | null> {
 	try {
 		return await getTransport().request("git.listBranches", { projectId });

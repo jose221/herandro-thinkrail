@@ -8,18 +8,28 @@ import {
 	RiExternalLinkLine as ExternalLink,
 	RiGitBranchLine as GitBranch,
 	RiLoader4Line as Loader,
+	RiPencilLine as Pencil,
 	RiGitPullRequestLine as PullRequest,
 } from "@remixicon/react";
 import type { OpenBranchReview, ReviewChecks, Workspace } from "@thinkrail/contracts";
 import { T, type Translator, useT } from "@thinkrail/locales/react";
-import { buttonVariants, IconButton } from "@thinkrail/ui/button";
+import { Button, buttonVariants, IconButton } from "@thinkrail/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@thinkrail/ui/dialog";
+import { Input } from "@thinkrail/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { copyText } from "../../lib";
 import { BranchPicker } from "../../panels/BranchPicker";
-import { useBranchList } from "../../panels/branches";
+import { isProtectedBranch, useBranchList } from "../../panels/branches";
 import type { BranchFacts } from "../../panels/branchStatusState";
 import { isOpenBranchReview, openReviewLabel } from "../../panels/useBranchStatus";
 import { isUserOwnedWorkspace, selectDiffBaseRef, toast, useAppStore } from "../../store";
@@ -96,6 +106,9 @@ export function BranchSegment({
 	const baseId = useId();
 	const [open, setOpen] = useState(false);
 	const [switchingBranch, setSwitchingBranch] = useState(false);
+	const [renameOpen, setRenameOpen] = useState(false);
+	const [renameValue, setRenameValue] = useState("");
+	const [renaming, setRenaming] = useState(false);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const diffBase = useAppStore((s) => selectDiffBaseRef(s, workspace.id));
 	const { branches, failed, refreshing, refresh } = useBranchList(
@@ -117,6 +130,34 @@ export function BranchSegment({
 			if (ok) toast.success(t("shell.location.branch.copied", { branch: workspace.branch }));
 			else toast.error(t("shell.location.branch.clipboardFailed"));
 		});
+	};
+	const canRenameBranch =
+		workspace.branch.trim().length > 0 &&
+		!isProtectedBranch(workspace.branch, branches?.defaultBranch ?? "");
+	const openRenameDialog = () => {
+		if (!canRenameBranch) return;
+		setRenameValue(workspace.branch);
+		setOpen(false);
+		setRenameOpen(true);
+	};
+	const submitRename = async () => {
+		const next = renameValue.trim();
+		if (!next || next === workspace.branch || renaming) return;
+		setRenaming(true);
+		try {
+			await getTransport().request("git.control.renameBranch", {
+				workspaceId: workspace.id,
+				name: workspace.branch,
+				newName: next,
+			});
+			setRenameOpen(false);
+			await refresh();
+			toast.success(t("git.branchRenamed", { branch: next }));
+		} catch (error) {
+			toast.error(errorText(error));
+		} finally {
+			setRenaming(false);
+		}
 	};
 	const pointDiffBaseAt = async (ref: string) => {
 		try {
@@ -215,15 +256,29 @@ export function BranchSegment({
 				<Row
 					label={t("shell.location.branch.caption")}
 					action={
-						<IconButton
-							variant="ghost"
-							size="m"
-							icon={Copy}
-							label={t("shell.location.branch.copyName")}
-							data-testid="scope-branch-copy"
-							className="shrink-0"
-							onClick={copyBranch}
-						/>
+						<div className="flex shrink-0 items-center gap-2">
+							{canRenameBranch ? (
+								<IconButton
+									variant="ghost"
+									size="m"
+									icon={Pencil}
+									label={t("git.renameBranch")}
+									tooltip={t("git.renameBranch")}
+									data-testid="scope-branch-rename"
+									className="shrink-0"
+									onClick={openRenameDialog}
+								/>
+							) : null}
+							<IconButton
+								variant="ghost"
+								size="m"
+								icon={Copy}
+								label={t("shell.location.branch.copyName")}
+								data-testid="scope-branch-copy"
+								className="shrink-0"
+								onClick={copyBranch}
+							/>
+						</div>
 					}
 				>
 					<BranchPicker
@@ -348,6 +403,60 @@ export function BranchSegment({
 					</Row>
 				) : null}
 			</PopoverContent>
+			<Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+				<DialogContent className="max-w-[28rem]" data-testid="scope-branch-rename-modal">
+					<DialogHeader>
+						<DialogTitle>{t("git.renameBranchTitle", { branch: workspace.branch })}</DialogTitle>
+						<DialogDescription>{t("git.renameBranchDescription")}</DialogDescription>
+					</DialogHeader>
+					<form
+						className="flex flex-col gap-12"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void submitRename();
+						}}
+					>
+						<Input
+							type="text"
+							value={renameValue}
+							autoFocus
+							placeholder={t("git.renameBranchPlaceholder")}
+							aria-label={t("git.renameBranchPlaceholder")}
+							data-testid="scope-branch-rename-input"
+							className="bg-control-bg"
+							onChange={(event) => {
+								const value = event.currentTarget.value;
+								setRenameValue(value);
+							}}
+						/>
+						<DialogFooter>
+							<Button
+								type="button"
+								variant="ghost"
+								size="m"
+								disabled={renaming}
+								onClick={() => setRenameOpen(false)}
+							>
+								{t("common.cancel")}
+							</Button>
+							<Button
+								type="submit"
+								variant="primary"
+								size="m"
+								loading={renaming}
+								data-testid="scope-branch-rename-save"
+								disabled={
+									renaming ||
+									renameValue.trim().length === 0 ||
+									renameValue.trim() === workspace.branch
+								}
+							>
+								{t("git.renameBranch")}
+							</Button>
+						</DialogFooter>
+					</form>
+				</DialogContent>
+			</Dialog>
 		</Popover>
 	);
 }

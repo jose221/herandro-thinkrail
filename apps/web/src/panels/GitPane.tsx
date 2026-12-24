@@ -56,6 +56,7 @@ import {
 	toSelectedAcpModel,
 } from "./AiModelConfigControl";
 import { BranchPicker } from "./BranchPicker";
+import { isProtectedBranch } from "./branches";
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { GitActionsMenu } from "./GitActionsMenu";
@@ -1305,6 +1306,20 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								selected={createOpen}
 								onClick={() => setCreateOpen((open) => !open)}
 							/>
+							{canManageWorktrees &&
+							branches?.current &&
+							!isProtectedBranch(branches.current, branchList.defaultBranch) ? (
+								<IconButton
+									icon={RiPencilLine}
+									label={t("git.renameBranch")}
+									tooltip={t("git.renameBranch")}
+									variant="ghost"
+									size="s"
+									disabled={busy !== null}
+									data-testid="git-current-branch-rename"
+									onClick={() => openRenameBranch(branches.current)}
+								/>
+							) : null}
 							{(status.ahead ?? 0) > 0 || (status.behind ?? 0) > 0 ? (
 								<span className="shrink-0 rounded-sm bg-control-bg px-6 py-2 tr-code-text text-text-muted">
 									{status.ahead ? `↑${status.ahead}` : ""}
@@ -1449,7 +1464,8 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 																onClick={() => void merge(name)}
 															/>
 														) : null}
-														{canManageWorktrees ? (
+														{canManageWorktrees &&
+														!isProtectedBranch(name, branchList.defaultBranch) ? (
 															<IconButton
 																icon={RiPencilLine}
 																label={t("git.renameBranch")}
@@ -2303,7 +2319,9 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 													{t("git.mergeIntoCurrent")}
 												</Button>
 											) : null}
-											{canManageWorktrees && selectedWorktree.branch ? (
+											{canManageWorktrees &&
+											selectedWorktree.branch &&
+											!isProtectedBranch(selectedWorktree.branch, branchList.defaultBranch) ? (
 												<Button
 													variant="ghost"
 													size="s"

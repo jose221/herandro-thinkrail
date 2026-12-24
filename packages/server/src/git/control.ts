@@ -597,6 +597,18 @@ export function gitControlDeleteBranch(
 	return localOutput(workspaceId, ["branch", force ? "-D" : "-d", name]);
 }
 
+async function defaultBranchName(cwd: string): Promise<string> {
+	const sym = await gitAsync(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+	if (!sym.ok) return "";
+	return sym.out.trim().replace(/^origin\//, "");
+}
+
+function isProtectedBranchName(name: string, defaultBranch: string): boolean {
+	const lower = name.trim().toLowerCase();
+	if (lower === "main" || lower === "master") return true;
+	return Boolean(defaultBranch) && lower === defaultBranch.trim().toLowerCase();
+}
+
 export async function gitControlRenameBranch(
 	workspaceId: string,
 	name: string,
@@ -607,6 +619,10 @@ export async function gitControlRenameBranch(
 	if (!isSafeRef(next)) throw new Error("Invalid branch name");
 	if (next === name) throw new Error("Choose a different branch name");
 	const ws = getWorkspace(workspaceId);
+	const defaultBranch = await defaultBranchName(ws.worktreePath);
+	if (isProtectedBranchName(name, defaultBranch)) {
+		throw new Error(`The primary branch '${name}' cannot be renamed.`);
+	}
 	const exists = await gitAsync(ws.worktreePath, [
 		"show-ref",
 		"--verify",
