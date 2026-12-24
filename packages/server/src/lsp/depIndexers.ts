@@ -122,11 +122,13 @@ export function parseNugetXmlDoc(
 		const cleaned = fullName.replace(/`\d+/g, "");
 		const lastDot = cleaned.lastIndexOf(".");
 		const shortName = lastDot >= 0 ? cleaned.slice(lastDot + 1) : cleaned;
+		const namespace = lastDot > 0 ? cleaned.slice(0, lastDot) : undefined;
 		let decl = typeMap.get(shortName);
 		if (!decl) {
 			decl = {
 				name: shortName,
 				kind: /^I[A-Z]/.test(shortName) ? LSP_KIND.Interface : LSP_KIND.Class,
+				...(namespace ? { namespace } : {}),
 				parents: [],
 				members: [],
 				path: relPath,
@@ -173,14 +175,13 @@ export function parseNugetXmlDoc(
 						? LSP_KIND.Event
 						: LSP_KIND.Field;
 
-		const signature = summary
-			? `${memberName}${paramsPart} — ${summary.slice(0, 120)}`
-			: `${memberName}${paramsPart}`;
+		const signature = `${memberName}${paramsPart}`;
 
 		const member: TypeMember = {
 			name: memberName,
 			kind,
 			signature: signature.slice(0, 140),
+			...(summary ? { doc: summary.slice(0, 180) } : {}),
 			line: 1,
 			path: relPath,
 		};

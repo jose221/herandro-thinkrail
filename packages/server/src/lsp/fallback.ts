@@ -282,12 +282,18 @@ LANGUAGE_DEFAULTS.less = LANGUAGE_DEFAULTS.css ?? [];
 
 type CompletionMode = "member" | "attribute" | "import" | "identifier";
 
+export interface ChainStep {
+	name: string;
+	isCall: boolean;
+}
+
 export interface CompletionContext {
 	mode: CompletionMode;
 	prefix: string;
 	separator?: string;
 	receiverRaw?: string;
 	receiverChain: string[];
+	receiverSteps?: ChainStep[] | undefined;
 	newType?: string;
 }
 
@@ -302,8 +308,12 @@ export interface LocalBinding {
 	iterableChain?: string[] | undefined;
 	/** Deferred dictionary TryGetValue out var expression. */
 	dictValueChain?: string[] | undefined;
-	/** Deferred simple copy/member assignment (e.g. var x = a.b;). */
+	/** Deferred simple copy/member assignment (e.g. var x = a.b?.FirstOrDefault();). */
 	assignChain?: string[] | undefined;
+	/** True when the assignment ends with a collection element extractor (e.g. FirstOrDefault/find/first). */
+	assignUnwrapElement?: boolean | undefined;
+	/** True when the assignment ends with a dictionary value extractor (e.g. GetValueOrDefault). */
+	assignUnwrapValue?: boolean | undefined;
 	line: number;
 }
 
@@ -348,16 +358,52 @@ const NOT_LOCAL_NAMES = new Set([
 	"set",
 ]);
 
-export function splitChain(expr: string): string[] {
+const ELEMENT_EXTRACTORS = new Set([
+	"FirstOrDefault",
+	"First",
+	"LastOrDefault",
+	"Last",
+	"SingleOrDefault",
+	"Single",
+	"ElementAt",
+	"ElementAtOrDefault",
+	"find",
+	"at",
+	"pop",
+	"shift",
+	"first",
+	"last",
+	"next",
+	"firstOrNull",
+	"lastOrNull",
+	"single",
+	"singleOrNull",
+	"get",
+]);
+
+const VALUE_EXTRACTORS = new Set(["GetValueOrDefault", "getOrDefault"]);
+
+function splitChainWithCalls(expr: string): { name: string; isCall: boolean }[] {
 	return expr
 		.split(/(?:\?\.|\.|->|\?->|::)/)
-		.map((s) =>
-			s
-				.replace(/^\$/, "")
-				.replace(/\([^)]*\)$/, "")
-				.trim(),
-		)
-		.filter(Boolean);
+		.map((raw) => raw.trim().replace(/^\$/, ""))
+		.filter(Boolean)
+		.map((seg) => {
+			const callIdx = seg.indexOf("(");
+			if (callIdx >= 0) {
+				return { name: seg.slice(0, callIdx).trim(), isCall: true };
+			}
+			const bracketIdx = seg.indexOf("[");
+			if (bracketIdx >= 0) {
+				return { name: seg.slice(0, bracketIdx).trim(), isCall: false };
+			}
+			return { name: seg, isCall: false };
+		})
+		.filter((s) => s.name.length > 0);
+}
+
+export function splitChain(expr: string): string[] {
+	return splitChainWithCalls(expr).map((s) => s.name);
 }
 
 export function parseCompletionContext(
@@ -385,18 +431,20 @@ export function parseCompletionContext(
 		};
 	}
 
-	// Member access: response.R, this.service.find, $user->name, Route::get, tokio::
+	// Member access: response.R, this.service.find, $user->name, Route::get, tokio::, list.FirstOrDefault().
 	const memberMatch =
-		/((?:\$?[A-Za-z_][\w]*(?:\(\))?)(?:(?:\?\.|\.|->|\?->|::)\$?[A-Za-z_][\w]*(?:\(\))?)*)(\?\.|\.|->|\?->|::)([A-Za-z0-9_]*)$/.exec(
+		/((?:\$?[A-Za-z_][\w]*(?:\([^()]*\))?)(?:(?:\?\.|\.|->|\?->|::)\$?[A-Za-z_][\w]*(?:\([^()]*\))?)*)(\?\.|\.|->|\?->|::)([A-Za-z0-9_]*)$/.exec(
 			before,
 		);
 	if (memberMatch?.[1] && memberMatch[2]) {
+		const steps = splitChainWithCalls(memberMatch[1]);
 		return {
 			mode: "member",
 			prefix: memberMatch[3] ?? "",
 			separator: memberMatch[2],
 			receiverRaw: memberMatch[1],
-			receiverChain: splitChain(memberMatch[1]),
+			receiverChain: steps.map((s) => s.name),
+			receiverSteps: steps,
 		};
 	}
 
@@ -759,19 +807,43 @@ export function analyzeLocalScope(
 			continue;
 		}
 
-		// var x = a.b; (simple member/variable alias)
+		// var x = a.b?.FirstOrDefault(); or var x = a.b; (member/call chain inference)
 		const aliasMatch =
-			/^(?:using|const|let|var|val|final|mut)?\s*\$?([A-Za-z_]\w*)\s*:?=\s*(?:await\s+)?(\$?[A-Za-z_]\w*(?:(?:\?\.|\.|->|\?->|::)[A-Za-z_]\w*)+)\s*;?$/.exec(
+			/^(?:using|const|let|var|val|final|mut)?\s*\$?([A-Za-z_]\w*)\s*:?=\s*(?:await\s+)?(\$?[A-Za-z_]\w*(?:(?:\?\.|\.|->|\?->|::)[A-Za-z_]\w*(?:\([^)]*\))?)+)\s*;?$/.exec(
 				trimmed,
 			);
 		if (aliasMatch?.[1] && aliasMatch[2] && !NOT_LOCAL_NAMES.has(aliasMatch[1])) {
-			locals.set(aliasMatch[1], {
-				name: aliasMatch[1],
-				kind: "variable",
-				assignChain: splitChain(aliasMatch[2]),
-				line: lineNo,
-			});
-			continue;
+			const steps = splitChainWithCalls(aliasMatch[2]);
+			const last = steps.at(-1);
+			if (last?.isCall && ELEMENT_EXTRACTORS.has(last.name) && steps.length >= 2) {
+				locals.set(aliasMatch[1], {
+					name: aliasMatch[1],
+					kind: "variable",
+					assignChain: steps.slice(0, -1).map((s) => s.name),
+					assignUnwrapElement: true,
+					line: lineNo,
+				});
+				continue;
+			}
+			if (last?.isCall && VALUE_EXTRACTORS.has(last.name) && steps.length >= 2) {
+				locals.set(aliasMatch[1], {
+					name: aliasMatch[1],
+					kind: "variable",
+					assignChain: steps.slice(0, -1).map((s) => s.name),
+					assignUnwrapValue: true,
+					line: lineNo,
+				});
+				continue;
+			}
+			if (!last?.isCall) {
+				locals.set(aliasMatch[1], {
+					name: aliasMatch[1],
+					kind: "variable",
+					assignChain: steps.map((s) => s.name),
+					line: lineNo,
+				});
+				continue;
+			}
 		}
 
 		// Generic fallback untyped var/const/let/val
@@ -845,9 +917,35 @@ function resolveBindingType(
 
 	if (binding.assignChain) {
 		const target = resolveChainType(binding.assignChain, scope, cache, activeSnapshot, visiting);
-		if (target) return target;
+		if (!target) return null;
+		if (binding.assignUnwrapElement) {
+			const elem = unwrapCollectionElementType(target.rawType ?? target.typeName);
+			return elem ? { typeName: elem, rawType: elem } : null;
+		}
+		if (binding.assignUnwrapValue) {
+			const valRaw = unwrapDictionaryValueType(target.rawType);
+			if (!valRaw) return null;
+			const valType = cleanTypeName(valRaw);
+			return { rawType: valRaw, ...(valType ? { typeName: valType } : {}) };
+		}
+		return target;
 	}
 
+	return null;
+}
+
+function resolveStepUnwrap(current: ResolvedType, step: ChainStep): ResolvedType | null {
+	if (!step.isCall) return null;
+	if (ELEMENT_EXTRACTORS.has(step.name)) {
+		const elem = unwrapCollectionElementType(current.rawType ?? current.typeName);
+		return elem ? { typeName: elem, rawType: elem } : null;
+	}
+	if (VALUE_EXTRACTORS.has(step.name)) {
+		const valRaw = unwrapDictionaryValueType(current.rawType);
+		if (!valRaw) return null;
+		const valType = cleanTypeName(valRaw);
+		return { rawType: valRaw, ...(valType ? { typeName: valType } : {}) };
+	}
 	return null;
 }
 
@@ -857,6 +955,7 @@ export function resolveChainType(
 	cache: Awaited<ReturnType<typeof loadWorkspaceTypeCache>>,
 	activeSnapshot: { path: string; types: TypeDecl[]; functions: FunctionDecl[] },
 	visiting: Set<string>,
+	steps?: ChainStep[],
 ): ResolvedType | null {
 	if (chain.length === 0) return null;
 	const head = chain[0];
@@ -900,6 +999,14 @@ export function resolveChainType(
 	for (let i = 1; i < chain.length; i++) {
 		const seg = chain[i];
 		if (!seg || !current.typeName) return null;
+		const step = steps?.[i];
+		if (step) {
+			const unwrapped = resolveStepUnwrap(current, step);
+			if (unwrapped) {
+				current = unwrapped;
+				continue;
+			}
+		}
 		const members = resolveTypeMembers(cache, current.typeName, activeSnapshot);
 		const member = members.find((m) => m.name === seg);
 		if (!member) return null;
@@ -965,19 +1072,50 @@ function makeSortText(bucket: string, score: number, rank: number, label: string
 	return `${bucket}_${score}_${String(Math.min(rank, 9999)).padStart(4, "0")}_${label.toLowerCase()}`;
 }
 
+function memberKindLabel(kind: number): string {
+	switch (kind) {
+		case KIND.Method:
+			return "Method";
+		case KIND.Function:
+			return "Function";
+		case KIND.Property:
+			return "Property";
+		case KIND.Field:
+			return "Field";
+		case KIND.EnumMember:
+			return "Enum member";
+		case KIND.Event:
+			return "Event";
+		default:
+			return "Member";
+	}
+}
+
 function memberToItem(
-	member: TypeMember,
+	member: TypeMember & { namespace?: string },
 	ownerType: string,
 	bucket: string,
 	score: number,
 	rank: number,
+	languageId?: string,
 ): EditorCompletionItem {
 	const detailParts: string[] = [];
 	if (member.rawType) detailParts.push(member.rawType);
 	detailParts.push(member.inheritedFrom ? `${member.inheritedFrom} (inherited)` : ownerType);
-	const docs = [member.signature, member.path ? `${member.path}:${member.line}` : undefined]
-		.filter(Boolean)
-		.join("\n");
+	const qualifiedOwner = member.namespace ? `${member.namespace}.${ownerType}` : ownerType;
+	const docSections: string[] = [];
+	if (member.signature) {
+		const fence = languageId ? `\`\`\`${languageId}` : "```";
+		docSections.push(`${fence}\n${member.signature}\n\`\`\``);
+	}
+	docSections.push(`${memberKindLabel(member.kind)} in \`${qualifiedOwner}\``);
+	if (member.doc && member.doc !== member.signature) {
+		docSections.push(member.doc);
+	}
+	if (member.path) {
+		docSections.push(`${member.path}:${member.line}`);
+	}
+	const docs = docSections.join("\n\n");
 	return {
 		label: member.name,
 		kind: member.kind,
@@ -1021,99 +1159,150 @@ export async function fallbackCompletions(input: {
 	const defaults = LANGUAGE_DEFAULTS[input.languageId] ?? [];
 	const libs = libsByLang.get(input.languageId) ?? [];
 
-	if (context.mode === "member") {
-		const isStaticAccess = context.separator === "::";
-		const resolveIndexedLocal = (
-			name: string,
-			visiting: Set<string>,
-		): { typeName?: string | undefined; rawType?: string | undefined } | null => {
-			if (visiting.has(name)) return null;
-			visiting.add(name);
-			const local = scope.locals.get(name);
-			if (local) {
-				if (local.typeName || local.rawType) {
-					return {
-						...(local.typeName ? { typeName: local.typeName } : {}),
-						...(local.rawType ? { rawType: local.rawType } : {}),
-					};
-				}
-				if (local.callExpr) {
-					const recvName = local.callExpr.receiverChain[0];
-					if (recvName) {
-						const recvType = resolveIndexedLocal(recvName, visiting)?.typeName;
-						if (recvType) {
-							const member = queryIndexedTypeMembers(
-								input.workspaceRoot,
-								recvType,
-								activeSnapshot,
-							).find((m) => m.name === local.callExpr?.funcName);
-							if (member?.typeName || member?.rawType) {
-								return {
-									...(member.typeName ? { typeName: member.typeName } : {}),
-									...(member.rawType ? { rawType: member.rawType } : {}),
-								};
-							}
+	const resolveIndexedLocal = (
+		name: string,
+		visiting: Set<string>,
+	): { typeName?: string | undefined; rawType?: string | undefined } | null => {
+		if (visiting.has(name)) return null;
+		visiting.add(name);
+		const local = scope.locals.get(name);
+		if (local) {
+			if (local.typeName || local.rawType) {
+				return {
+					...(local.typeName ? { typeName: local.typeName } : {}),
+					...(local.rawType ? { rawType: local.rawType } : {}),
+				};
+			}
+			if (local.callExpr) {
+				const recvName = local.callExpr.receiverChain[0];
+				if (recvName) {
+					const recvType = resolveIndexedLocal(recvName, visiting)?.typeName;
+					if (recvType) {
+						const member = queryIndexedTypeMembers(
+							input.workspaceRoot,
+							recvType,
+							activeSnapshot,
+						).find((m) => m.name === local.callExpr?.funcName);
+						if (member?.typeName || member?.rawType) {
+							return {
+								...(member.typeName ? { typeName: member.typeName } : {}),
+								...(member.rawType ? { rawType: member.rawType } : {}),
+							};
 						}
 					}
-					return findIndexedReturnType(input.workspaceRoot, local.callExpr.funcName);
 				}
-				if (local.iterableChain?.[0]) {
-					const target = resolveIndexedLocal(local.iterableChain[0], visiting);
-					const elem = unwrapCollectionElementType(target?.rawType ?? target?.typeName);
-					if (elem) return { typeName: elem, rawType: elem };
-				}
-				if (local.dictValueChain?.[0]) {
-					const target = resolveIndexedLocal(local.dictValueChain[0], visiting);
-					const valRaw = unwrapDictionaryValueType(target?.rawType);
-					if (valRaw) {
-						return {
-							rawType: valRaw,
-							...(cleanTypeName(valRaw) ? { typeName: cleanTypeName(valRaw) } : {}),
-						};
-					}
-				}
-				if (local.assignChain?.[0]) {
-					return resolveIndexedLocal(local.assignChain[0], visiting);
-				}
+				return findIndexedReturnType(input.workspaceRoot, local.callExpr.funcName);
 			}
-			if (name === "this" || name === "self") {
-				return scope.enclosingType
-					? { typeName: scope.enclosingType.name, rawType: scope.enclosingType.name }
-					: null;
+			if (local.iterableChain?.[0]) {
+				const target = resolveIndexedLocal(local.iterableChain[0], visiting);
+				const elem = unwrapCollectionElementType(target?.rawType ?? target?.typeName);
+				if (elem) return { typeName: elem, rawType: elem };
 			}
-			if (scope.enclosingType) {
-				const selfMembers = queryIndexedTypeMembers(
-					input.workspaceRoot,
-					scope.enclosingType.name,
-					activeSnapshot,
-				);
-				const field = selfMembers.find((m) => m.name === name);
-				if (field?.typeName || field?.rawType) {
+			if (local.dictValueChain?.[0]) {
+				const target = resolveIndexedLocal(local.dictValueChain[0], visiting);
+				const valRaw = unwrapDictionaryValueType(target?.rawType);
+				if (valRaw) {
 					return {
-						...(field.typeName ? { typeName: field.typeName } : {}),
-						...(field.rawType ? { rawType: field.rawType } : {}),
+						rawType: valRaw,
+						...(cleanTypeName(valRaw) ? { typeName: cleanTypeName(valRaw) } : {}),
 					};
 				}
 			}
-			if (hasIndexedType(input.workspaceRoot, name)) {
-				return { typeName: name, rawType: name };
+			if (local.assignChain && local.assignChain.length > 0) {
+				const headName = local.assignChain[0];
+				if (!headName) return null;
+				let cur = resolveIndexedLocal(headName, visiting);
+				for (let i = 1; i < local.assignChain.length && cur?.typeName; i++) {
+					const seg = local.assignChain[i];
+					if (!seg) break;
+					const next = queryIndexedTypeMembers(
+						input.workspaceRoot,
+						cur.typeName,
+						activeSnapshot,
+					).find((m) => m.name === seg);
+					if (!next?.typeName && !next?.rawType) {
+						cur = null;
+						break;
+					}
+					cur = {
+						...(next.typeName ? { typeName: next.typeName } : {}),
+						...(next.rawType ? { rawType: next.rawType } : {}),
+					};
+				}
+				if (!cur) return null;
+				if (local.assignUnwrapElement) {
+					const elem = unwrapCollectionElementType(cur.rawType ?? cur.typeName);
+					return elem ? { typeName: elem, rawType: elem } : null;
+				}
+				if (local.assignUnwrapValue) {
+					const valRaw = unwrapDictionaryValueType(cur.rawType);
+					if (!valRaw) return null;
+					return {
+						rawType: valRaw,
+						...(cleanTypeName(valRaw) ? { typeName: cleanTypeName(valRaw) } : {}),
+					};
+				}
+				return cur;
 			}
-			return null;
-		};
+		}
+		if (name === "this" || name === "self") {
+			return scope.enclosingType
+				? { typeName: scope.enclosingType.name, rawType: scope.enclosingType.name }
+				: null;
+		}
+		if (scope.enclosingType) {
+			const selfMembers = queryIndexedTypeMembers(
+				input.workspaceRoot,
+				scope.enclosingType.name,
+				activeSnapshot,
+			);
+			const field = selfMembers.find((m) => m.name === name);
+			if (field?.typeName || field?.rawType) {
+				return {
+					...(field.typeName ? { typeName: field.typeName } : {}),
+					...(field.rawType ? { rawType: field.rawType } : {}),
+				};
+			}
+		}
+		if (hasIndexedType(input.workspaceRoot, name)) {
+			return { typeName: name, rawType: name };
+		}
+		return null;
+	};
 
+	if (context.mode === "member") {
+		const isStaticAccess = context.separator === "::";
 		const targetType = context.newType
 			? { typeName: context.newType, rawType: context.newType }
 			: cache
-				? resolveChainType(context.receiverChain, scope, cache, activeSnapshot, new Set())
+				? resolveChainType(
+						context.receiverChain,
+						scope,
+						cache,
+						activeSnapshot,
+						new Set(),
+						context.receiverSteps,
+					)
 				: (() => {
 						const head = context.receiverChain[0];
 						if (!head) return null;
 						const resolvedHead = resolveIndexedLocal(head, new Set());
 						if (!resolvedHead?.typeName) return null;
-						let current = resolvedHead;
+						let current: ResolvedType = {
+							...(resolvedHead.typeName ? { typeName: resolvedHead.typeName } : {}),
+							...(resolvedHead.rawType ? { rawType: resolvedHead.rawType } : {}),
+						};
 						for (let i = 1; i < context.receiverChain.length; i++) {
 							const seg = context.receiverChain[i];
 							if (!seg || !current.typeName) break;
+							const step = context.receiverSteps?.[i];
+							if (step) {
+								const unwrapped = resolveStepUnwrap(current, step);
+								if (unwrapped) {
+									current = unwrapped;
+									continue;
+								}
+							}
 							const members = queryIndexedTypeMembers(
 								input.workspaceRoot,
 								current.typeName,
@@ -1148,7 +1337,14 @@ export async function fallbackCompletions(input: {
 						? member.packageName
 						: undefined;
 				matches.push({
-					item: memberToItem(member, pkgLabel ?? targetType.typeName, bucket, score, rank),
+					item: memberToItem(
+						member,
+						pkgLabel ?? targetType.typeName,
+						bucket,
+						score,
+						rank,
+						input.languageId,
+					),
 					bucket,
 					score,
 				});
@@ -1269,14 +1465,7 @@ export async function fallbackCompletions(input: {
 			if (score === null) continue;
 			const resolved = cache
 				? resolveBindingType(local, scope, cache, activeSnapshot, new Set())
-				: local.typeName || local.rawType
-					? {
-							...(local.typeName ? { typeName: local.typeName } : {}),
-							...(local.rawType ? { rawType: local.rawType } : {}),
-						}
-					: local.callExpr
-						? findIndexedReturnType(input.workspaceRoot, local.callExpr.funcName)
-						: null;
+				: resolveIndexedLocal(local.name, new Set());
 			const typeLabel = resolved?.rawType ?? resolved?.typeName;
 			ranked.push({
 				label: local.name,
@@ -1302,7 +1491,9 @@ export async function fallbackCompletions(input: {
 		for (const member of members) {
 			const score = matchScore(member.name, context.prefix);
 			if (score === null) continue;
-			ranked.push(memberToItem(member, scope.enclosingType.name, "03", score, idx++));
+			ranked.push(
+				memberToItem(member, scope.enclosingType.name, "03", score, idx++, input.languageId),
+			);
 		}
 	}
 

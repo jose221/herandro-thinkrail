@@ -430,11 +430,12 @@ export function queryIndexedTypeMembers(
 	workspaceRoot: string,
 	typeName: string,
 	activeSnapshot: { path: string; types: TypeDecl[] },
-): (TypeMember & { packageName?: string; isExternal?: boolean })[] {
+): (TypeMember & { namespace?: string; packageName?: string; isExternal?: boolean })[] {
 	const root = resolve(workspaceRoot);
 	const visited = new Set<string>();
 	const seenMembers = new Set<string>();
-	const out: (TypeMember & { packageName?: string; isExternal?: boolean })[] = [];
+	const out: (TypeMember & { namespace?: string; packageName?: string; isExternal?: boolean })[] =
+		[];
 
 	let projectStore: ReturnType<typeof getProjectIndexStore> | null = null;
 	let libStores: ReturnType<typeof getLibraryIndexStore>[] = [];
@@ -470,6 +471,7 @@ export function queryIndexedTypeMembers(
 				seenMembers.add(m.name);
 				out.push({
 					...m,
+					...(entry.decl.namespace ? { namespace: entry.decl.namespace } : {}),
 					...(inheritedFrom ? { inheritedFrom } : {}),
 					...(entry.packageName ? { packageName: entry.packageName } : {}),
 					...(entry.isExternal ? { isExternal: true } : {}),

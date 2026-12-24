@@ -45,6 +45,7 @@ export interface TypeMember {
 	typeName?: string | undefined;
 	rawType?: string | undefined;
 	signature: string;
+	doc?: string | undefined;
 	isStatic?: boolean | undefined;
 	inheritedFrom?: string | undefined;
 	line: number;
@@ -54,6 +55,7 @@ export interface TypeMember {
 export interface TypeDecl {
 	name: string;
 	kind: number;
+	namespace?: string | undefined;
 	parents: string[];
 	members: TypeMember[];
 	path: string;

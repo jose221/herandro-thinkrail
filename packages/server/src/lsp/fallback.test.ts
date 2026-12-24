@@ -356,4 +356,88 @@ class Invoice {
 		});
 		expect(items.some((i) => i.label === "destinationCode")).toBe(true);
 	});
+
+	test("C#: unwraps chained FirstOrDefault() calls to infer element type across properties", async () => {
+		const ws = makeWorkspace();
+		writeFileSync(
+			join(ws, "Models.cs"),
+			`public class HotelResponse
+{
+    public List<Hotel> Hotels { get; set; }
+}
+public class Hotel
+{
+    public string HotelId { get; set; }
+    public List<Room> Rooms { get; set; }
+}
+public class Room
+{
+    public string RoomId { get; set; }
+    public List<Rate> Rates { get; set; }
+}
+public class Rate
+{
+    public decimal Total { get; set; }
+}`,
+		);
+		const code = `public class Mapper
+{
+    public void Map(HotelResponse hotelResponse)
+    {
+        var firstHotel = hotelResponse?.Hotels?.FirstOrDefault();
+        var firstRoom = firstHotel?.Rooms?.FirstOrDefault();
+        var x = firstRoom?.
+    }
+}`;
+		const items = await fallbackCompletions({
+			workspaceRoot: ws,
+			languageId: "csharp",
+			path: "Mapper.cs",
+			text: code,
+			line: 6,
+			character: 27,
+		});
+		expect(items.map((i) => i.label)).toEqual(expect.arrayContaining(["RoomId", "Rates"]));
+		const roomId = items.find((i) => i.label === "RoomId");
+		expect(roomId?.documentation).toContain("```csharp");
+		expect(roomId?.documentation).toContain("Property in `Room`");
+
+		// Inline call unwrapping without intermediate local variable
+		const inlineCode = `public class Mapper
+{
+    public void Map(HotelResponse hotelResponse)
+    {
+        var x = hotelResponse?.Hotels?.FirstOrDefault()?.
+    }
+}`;
+		const inlineItems = await fallbackCompletions({
+			workspaceRoot: ws,
+			languageId: "csharp",
+			path: "Mapper.cs",
+			text: inlineCode,
+			line: 4,
+			character: 57,
+		});
+		expect(inlineItems.map((i) => i.label)).toEqual(expect.arrayContaining(["HotelId", "Rooms"]));
+
+		// Local variable identifier suggestion carries inferred type in detail
+		const identCode = `public class Mapper
+{
+    public void Map(HotelResponse hotelResponse)
+    {
+        var firstHotel = hotelResponse?.Hotels?.FirstOrDefault();
+        var firstRoom = firstHotel?.Rooms?.FirstOrDefault();
+        var x = fi
+    }
+}`;
+		const identItems = await fallbackCompletions({
+			workspaceRoot: ws,
+			languageId: "csharp",
+			path: "Mapper.cs",
+			text: identCode,
+			line: 6,
+			character: 18,
+		});
+		expect(identItems.find((i) => i.label === "firstRoom")?.detail).toContain("Room");
+	});
 });

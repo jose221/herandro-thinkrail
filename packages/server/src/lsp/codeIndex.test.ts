@@ -58,7 +58,9 @@ describe("parseNugetXmlDoc", () => {
 		expect(parsed.types).toHaveLength(1);
 		expect(parsed.types[0]?.name).toBe("JsonHelper");
 		expect(parsed.types[0]?.members.map((m) => m.name)).toEqual(["Serialize", "DefaultIndent"]);
-		expect(parsed.types[0]?.members[0]?.signature).toContain("Serializes an object.");
+		expect(parsed.types[0]?.members[0]?.signature).toContain("Serialize(System.Object)");
+		expect(parsed.types[0]?.members[0]?.doc).toContain("Serializes an object.");
+		expect(parsed.types[0]?.namespace).toBeDefined();
 	});
 });
 

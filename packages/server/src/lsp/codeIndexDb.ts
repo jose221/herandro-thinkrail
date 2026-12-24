@@ -364,7 +364,7 @@ export class CodeIndexStore {
 					t.name.toLowerCase(),
 					computeInitials(t.name),
 					t.kind,
-					namespace ?? null,
+					t.namespace ?? namespace ?? null,
 					JSON.stringify(t.parents),
 					t.line,
 				);
@@ -379,7 +379,7 @@ export class CodeIndexStore {
 						m.rawType ?? null,
 						m.typeName ?? null,
 						m.signature.slice(0, MAX_SIG_CHARS),
-						m.signature.slice(0, MAX_DOC_CHARS),
+						(m.doc ?? m.signature).slice(0, MAX_DOC_CHARS),
 						m.isStatic ? 1 : 0,
 						m.line,
 					);
@@ -449,19 +449,20 @@ export class CodeIndexStore {
 		const db = this.db();
 		const rows = db
 			.query(
-				"SELECT t.id, t.name, t.kind, t.parents_json, t.line, f.path FROM types t JOIN files f ON f.id = t.file_id WHERE t.name = ?",
+				"SELECT t.id, t.name, t.kind, t.namespace, t.parents_json, t.line, f.path FROM types t JOIN files f ON f.id = t.file_id WHERE t.name = ?",
 			)
 			.all(typeName) as {
 			id: number;
 			name: string;
 			kind: number;
+			namespace: string | null;
 			parents_json: string;
 			line: number;
 			path: string;
 		}[];
 		const out: TypeDecl[] = [];
 		const memberQuery = db.query(
-			"SELECT name, kind, raw_type, type_name, signature, is_static, line FROM members WHERE type_id = ?",
+			"SELECT name, kind, raw_type, type_name, signature, doc, is_static, line FROM members WHERE type_id = ?",
 		);
 		for (const r of rows) {
 			let parents: string[] = [];
@@ -474,12 +475,14 @@ export class CodeIndexStore {
 				raw_type: string | null;
 				type_name: string | null;
 				signature: string;
+				doc: string | null;
 				is_static: number;
 				line: number;
 			}[];
 			out.push({
 				name: r.name,
 				kind: r.kind,
+				...(r.namespace ? { namespace: r.namespace } : {}),
 				parents,
 				path: r.path,
 				line: r.line,
@@ -489,6 +492,7 @@ export class CodeIndexStore {
 					...(m.raw_type ? { rawType: m.raw_type } : {}),
 					...(m.type_name ? { typeName: m.type_name } : {}),
 					signature: m.signature,
+					...(m.doc && m.doc !== m.signature ? { doc: m.doc } : {}),
 					isStatic: m.is_static === 1,
 					line: m.line,
 					path: r.path,

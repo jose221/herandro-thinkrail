@@ -19,6 +19,9 @@ import "monaco-editor/features/readOnlyMessage/register.js";
 import "monaco-editor/features/smartSelect/register.js";
 import "monaco-editor/features/stickyScroll/register.js";
 import "monaco-editor/features/suggest/register.js";
+import "monaco-editor/editor/contrib/suggest/browser/suggestController.js";
+import "monaco-editor/features/inlineCompletions/register.js";
+import "monaco-editor/features/parameterHints/register.js";
 import "monaco-editor/features/unicodeHighlighter/register.js";
 import "monaco-editor/features/wordHighlighter/register.js";
 import "monaco-editor/features/wordOperations/register.js";
@@ -53,6 +56,7 @@ import type { ResourceCodeHost, ResourceCodeLanguage, ResourceHost } from "../ho
 import { readingAnchor } from "./codeReading";
 import { editorLanguages } from "./editorLanguages";
 import { editorWrappingOptions } from "./editorWrapping";
+import { computeLocalInlineCompletion } from "./localInlineCompletions";
 import { registerCodeNavigation, registerCodeNavigationOpener } from "./monacoNavigation";
 import { createPierreTokens } from "./pierreTokens";
 
@@ -182,11 +186,14 @@ export function fileEditorOptions(
 					tabCompletion: "on",
 					wordBasedSuggestions: "currentDocument",
 					parameterHints: { enabled: true },
+					inlineSuggest: { enabled: true },
 					suggestLineHeight: 24,
 					suggestFontSize: 12,
 					suggest: {
 						showIcons: true,
+						showInlineDetails: true,
 						preview: true,
+						previewMode: "subwordSmart",
 						filterGraceful: true,
 						snippetsPreventQuickSuggestions: false,
 						showStatusBar: true,
@@ -640,7 +647,13 @@ function registerCodeCompletion(code: ResourceCodeHost): void {
 								? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet }
 								: {}),
 							...(item.detail ? { detail: item.detail } : {}),
-							...(item.documentation ? { documentation: item.documentation } : {}),
+							...(item.documentation
+								? {
+										documentation: item.documentation.includes("```")
+											? { value: item.documentation }
+											: item.documentation,
+									}
+								: {}),
 							...(item.sortText ? { sortText: item.sortText } : {}),
 							...(item.filterText ? { filterText: item.filterText } : {}),
 							range,
@@ -648,6 +661,31 @@ function registerCodeCompletion(code: ResourceCodeHost): void {
 					}),
 				};
 			},
+		});
+		monaco.languages.registerInlineCompletionsProvider(id, {
+			provideInlineCompletions(model, position) {
+				if (!modelTargets.has(model.uri.toString())) return { items: [] };
+				const suffix = computeLocalInlineCompletion(
+					model.getLinesContent(),
+					position.lineNumber - 1,
+					position.column - 1,
+				);
+				if (!suffix) return { items: [] };
+				return {
+					items: [
+						{
+							insertText: suffix,
+							range: new monaco.Range(
+								position.lineNumber,
+								position.column,
+								position.lineNumber,
+								position.column,
+							),
+						},
+					],
+				};
+			},
+			disposeInlineCompletions() {},
 		});
 	}
 }
