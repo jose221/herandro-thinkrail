@@ -377,6 +377,8 @@ export const BrowserLiveStage = memo(
 					alt={t("browser.frameTitle", { url })}
 					data-testid="browser-live-frame"
 					draggable={false}
+					decoding="async"
+					loading="eager"
 					onMouseDown={() => {
 						focusInput();
 						queueMicrotask(focusInput);
@@ -407,7 +409,7 @@ export const BrowserLiveStage = memo(
 					}}
 					onContextMenu={(event) => event.preventDefault()}
 					className={cn(
-						"cursor-pointer select-none object-contain",
+						"cursor-default select-none object-contain",
 						fill ? "h-full w-full" : "max-h-full max-w-full",
 						hasFrame ? "block" : "hidden",
 					)}

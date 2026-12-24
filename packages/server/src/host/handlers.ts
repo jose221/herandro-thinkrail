@@ -2276,7 +2276,13 @@ const handlers: WsHandlers = {
 	},
 	"browser.stream.start": (params) => {
 		getWorkspace(params.workspaceId);
-		return startBrowserStream(params.workspaceId, params.width, params.height);
+		return startBrowserStream(params.workspaceId, params.width, params.height, {
+			...(params.deviceScaleFactor !== undefined
+				? { deviceScaleFactor: params.deviceScaleFactor }
+				: {}),
+			...(params.performanceMode !== undefined ? { performanceMode: params.performanceMode } : {}),
+			...(params.losslessText !== undefined ? { losslessText: params.losslessText } : {}),
+		});
 	},
 	"browser.stream.stop": async (params) => {
 		getWorkspace(params.workspaceId);
@@ -2290,6 +2296,12 @@ const handlers: WsHandlers = {
 			params.width,
 			params.height,
 			params.deviceScaleFactor,
+			{
+				...(params.performanceMode !== undefined
+					? { performanceMode: params.performanceMode }
+					: {}),
+				...(params.losslessText !== undefined ? { losslessText: params.losslessText } : {}),
+			},
 		);
 		return { ok: true } as const;
 	},

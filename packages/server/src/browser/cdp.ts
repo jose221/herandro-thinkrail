@@ -14,6 +14,7 @@ import type {
 	BrowserFramePush,
 	BrowserNetworkEntry,
 	BrowserNetworkPush,
+	BrowserPerformanceMode,
 	BrowserStorageSnapshot,
 	CaptureFrame,
 } from "@thinkrail/contracts";
@@ -59,13 +60,90 @@ interface WorkspaceEngineState {
 	activeTabId: string;
 	streaming: boolean;
 	viewport: { width: number; height: number; deviceScaleFactor: number };
+	performanceMode: BrowserPerformanceMode;
+	losslessText: boolean;
+	activeScreencastKey: string | null;
+	activeScreencastFormat: "jpeg" | "png";
 	consoleLogs: BrowserConsoleEntry[];
 	networkLogs: Map<string, BrowserNetworkEntry>;
 	networkOrder: string[];
 	requestStarts: Map<string, number>;
 	dialog: BrowserDialogState | null;
 	lastFrameAt: number;
+	pendingFrame: BrowserFramePush | null;
+	trailingFrameTimer: ReturnType<typeof setTimeout> | null;
 	inputQueue: Promise<void>;
+}
+
+export interface BrowserStreamOptions {
+	deviceScaleFactor?: number;
+	performanceMode?: BrowserPerformanceMode;
+	losslessText?: boolean;
+}
+
+export interface BrowserScreencastProfile {
+	format: "jpeg" | "png";
+	quality?: number;
+	effectiveDpr: number;
+	maxWidth: number;
+	maxHeight: number;
+	everyNthFrame: number;
+	minFrameIntervalMs: number;
+	key: string;
+}
+
+const SCREENCAST_PRESETS: Record<
+	BrowserPerformanceMode,
+	{ scaleCap: number; quality: number; everyNthFrame: number; minFrameIntervalMs: number }
+> = {
+	eco: { scaleCap: 1, quality: 70, everyNthFrame: 2, minFrameIntervalMs: 80 },
+	balanced: { scaleCap: 2, quality: 90, everyNthFrame: 1, minFrameIntervalMs: 33 },
+	performance: { scaleCap: 3, quality: 95, everyNthFrame: 1, minFrameIntervalMs: 16 },
+};
+
+export function resolveBrowserScreencastProfile(
+	viewport: { width: number; height: number; deviceScaleFactor: number },
+	performanceMode: BrowserPerformanceMode = "balanced",
+	losslessText = false,
+): BrowserScreencastProfile {
+	const preset = SCREENCAST_PRESETS[performanceMode] ?? SCREENCAST_PRESETS.balanced;
+	const rawDpr =
+		Number.isFinite(viewport.deviceScaleFactor) && viewport.deviceScaleFactor > 0
+			? viewport.deviceScaleFactor
+			: 1;
+	const effectiveDpr = Math.max(1, Math.min(preset.scaleCap, rawDpr));
+	const format: "jpeg" | "png" = losslessText ? "png" : "jpeg";
+	const maxWidth = Math.min(2_880, Math.max(320, Math.round(viewport.width * effectiveDpr)));
+	const maxHeight = Math.min(2_160, Math.max(240, Math.round(viewport.height * effectiveDpr)));
+	const quality = format === "jpeg" ? preset.quality : undefined;
+	const key = `${format}:${quality ?? ""}:${maxWidth}x${maxHeight}:${preset.everyNthFrame}`;
+	return {
+		format,
+		...(quality !== undefined ? { quality } : {}),
+		effectiveDpr,
+		maxWidth,
+		maxHeight,
+		everyNthFrame: preset.everyNthFrame,
+		minFrameIntervalMs: preset.minFrameIntervalMs,
+		key,
+	};
+}
+
+function clearTrailingFrame(state: WorkspaceEngineState): void {
+	if (state.trailingFrameTimer !== null) {
+		clearTimeout(state.trailingFrameTimer);
+		state.trailingFrameTimer = null;
+	}
+	state.pendingFrame = null;
+}
+
+function clampViewportDimension(value: number, min: number, max: number): number {
+	return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function clampDeviceScaleFactor(value: number | undefined): number {
+	if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+	return Math.max(1, Math.min(3, value));
 }
 
 export interface BrowserRealtimePublishers {
@@ -497,9 +575,13 @@ class CdpBrowserDaemon {
 			"--no-default-browser-check",
 			"--disable-dev-shm-usage",
 			"--disable-background-networking",
-			"--disable-gpu",
+			"--disable-background-timer-throttling",
+			"--disable-renderer-backgrounding",
+			"--force-device-scale-factor=2",
 			"--window-size=1280,800",
-			...(process.platform === "linux" ? ["--no-sandbox", "--disable-setuid-sandbox"] : []),
+			...(process.platform === "linux"
+				? ["--disable-gpu", "--no-sandbox", "--disable-setuid-sandbox"]
+				: []),
 			"about:blank",
 		];
 		const proc = Bun.spawn([bin, ...args], {
@@ -607,6 +689,8 @@ class CdpBrowserDaemon {
 		for (const state of this.workspaces.values()) {
 			state.tabs.clear();
 			state.streaming = false;
+			state.activeScreencastKey = null;
+			clearTrailingFrame(state);
 		}
 	}
 
@@ -703,21 +787,42 @@ class CdpBrowserDaemon {
 					).catch(() => {});
 				}
 				if (!data || owner.tabId !== state.activeTabId) return;
-				const now = Date.now();
-				if (now - state.lastFrameAt < 25) return;
-				state.lastFrameAt = now;
 				const meta = isRecord(params.metadata) ? params.metadata : {};
 				const width =
 					typeof meta.deviceWidth === "number" ? meta.deviceWidth : state.viewport.width;
 				const height =
 					typeof meta.deviceHeight === "number" ? meta.deviceHeight : state.viewport.height;
-				publishers.onFrame({
+				const frame: BrowserFramePush = {
 					workspaceId: state.workspaceId,
-					mimeType: "image/jpeg",
+					mimeType: state.activeScreencastFormat === "png" ? "image/png" : "image/jpeg",
 					data,
 					width,
 					height,
-				});
+				};
+				const profile = resolveBrowserScreencastProfile(
+					state.viewport,
+					state.performanceMode,
+					state.losslessText,
+				);
+				const now = Date.now();
+				const elapsed = now - state.lastFrameAt;
+				if (elapsed < profile.minFrameIntervalMs) {
+					state.pendingFrame = frame;
+					if (state.trailingFrameTimer === null) {
+						state.trailingFrameTimer = setTimeout(() => {
+							state.trailingFrameTimer = null;
+							const pending = state.pendingFrame;
+							state.pendingFrame = null;
+							if (!pending || !state.streaming) return;
+							state.lastFrameAt = Date.now();
+							publishers.onFrame(pending);
+						}, profile.minFrameIntervalMs - elapsed);
+					}
+					return;
+				}
+				clearTrailingFrame(state);
+				state.lastFrameAt = now;
+				publishers.onFrame(frame);
 				return;
 			}
 			case "Runtime.consoleAPICalled": {
@@ -914,12 +1019,18 @@ class CdpBrowserDaemon {
 					height: prefs.height ?? 800,
 					deviceScaleFactor: 1,
 				},
+				performanceMode: prefs.performanceMode ?? "balanced",
+				losslessText: prefs.losslessText ?? false,
+				activeScreencastKey: null,
+				activeScreencastFormat: prefs.losslessText ? "png" : "jpeg",
 				consoleLogs: [],
 				networkLogs: new Map(),
 				networkOrder: [],
 				requestStarts: new Map(),
 				dialog: null,
 				lastFrameAt: 0,
+				pendingFrame: null,
+				trailingFrameTimer: null,
 				inputQueue: Promise.resolve(),
 			};
 			this.workspaces.set(workspaceId, state);
@@ -997,33 +1108,60 @@ class CdpBrowserDaemon {
 	}
 
 	private async applyViewportToTab(state: WorkspaceEngineState, tab: TabTarget): Promise<void> {
+		const profile = resolveBrowserScreencastProfile(
+			state.viewport,
+			state.performanceMode,
+			state.losslessText,
+		);
 		await this.sendCdp(
 			"Emulation.setDeviceMetricsOverride",
 			{
 				width: state.viewport.width,
 				height: state.viewport.height,
-				deviceScaleFactor: state.viewport.deviceScaleFactor,
+				deviceScaleFactor: profile.effectiveDpr,
 				mobile: state.viewport.width <= 820,
 			},
 			tab.sessionId,
 		).catch(() => {});
 	}
 
-	private async startScreencast(state: WorkspaceEngineState, tab: TabTarget): Promise<void> {
+	private async startScreencast(
+		state: WorkspaceEngineState,
+		tab: TabTarget,
+		forceRestart = false,
+	): Promise<void> {
+		const profile = resolveBrowserScreencastProfile(
+			state.viewport,
+			state.performanceMode,
+			state.losslessText,
+		);
+		if (!forceRestart && state.activeScreencastKey === profile.key) return;
+		if (
+			forceRestart ||
+			(state.activeScreencastKey !== null && state.activeScreencastKey !== profile.key)
+		) {
+			await this.sendCdp("Page.stopScreencast", {}, tab.sessionId).catch(() => {});
+		}
+		state.activeScreencastFormat = profile.format;
 		try {
 			await this.sendCdp(
 				"Page.startScreencast",
 				{
-					format: "jpeg",
-					quality: 82,
-					maxWidth: state.viewport.width,
-					maxHeight: state.viewport.height,
-					everyNthFrame: 1,
+					format: profile.format,
+					...(profile.quality !== undefined ? { quality: profile.quality } : {}),
+					maxWidth: profile.maxWidth,
+					maxHeight: profile.maxHeight,
+					everyNthFrame: profile.everyNthFrame,
 				},
 				tab.sessionId,
 			);
+			state.activeScreencastKey = profile.key;
 		} catch (error) {
-			if (error instanceof Error && error.message.includes("already active")) return;
+			if (error instanceof Error && error.message.includes("already active")) {
+				state.activeScreencastKey = profile.key;
+				return;
+			}
+			state.activeScreencastKey = null;
 			throw error;
 		}
 	}
@@ -1052,14 +1190,23 @@ class CdpBrowserDaemon {
 		workspaceId: string,
 		width?: number,
 		height?: number,
+		options?: BrowserStreamOptions,
 	): Promise<BrowserEngineStatus> {
 		const state = this.ensureWorkspaceState(workspaceId);
+		if (options?.performanceMode !== undefined) state.performanceMode = options.performanceMode;
+		if (options?.losslessText !== undefined) state.losslessText = options.losslessText;
+		const nextDpr =
+			options?.deviceScaleFactor !== undefined
+				? clampDeviceScaleFactor(options.deviceScaleFactor)
+				: state.viewport.deviceScaleFactor;
 		if (width && height) {
 			state.viewport = {
-				width: Math.max(320, Math.min(1920, Math.round(width))),
-				height: Math.max(240, Math.min(1440, Math.round(height))),
-				deviceScaleFactor: 1,
+				width: clampViewportDimension(width, 320, 1920),
+				height: clampViewportDimension(height, 240, 1440),
+				deviceScaleFactor: nextDpr,
 			};
+		} else {
+			state.viewport = { ...state.viewport, deviceScaleFactor: nextDpr };
 		}
 		state.streaming = true;
 		const { tab } = await this.ensureActiveTab(workspaceId);
@@ -1072,6 +1219,8 @@ class CdpBrowserDaemon {
 		const state = this.workspaces.get(workspaceId);
 		if (!state) return;
 		state.streaming = false;
+		state.activeScreencastKey = null;
+		clearTrailingFrame(state);
 		const tab = state.tabs.get(state.activeTabId);
 		if (tab && this.ws?.readyState === WebSocket.OPEN) {
 			await this.sendCdp("Page.stopScreencast", {}, tab.sessionId).catch(() => {});
@@ -1098,6 +1247,8 @@ class CdpBrowserDaemon {
 		if (!state || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 		const prev = state.tabs.get(state.activeTabId);
 		if (prev && prev.tabId !== tabId) {
+			state.activeScreencastKey = null;
+			clearTrailingFrame(state);
 			await this.sendCdp("Page.stopScreencast", {}, prev.sessionId).catch(() => {});
 		}
 		state.activeTabId = tabId;
@@ -1157,6 +1308,7 @@ class CdpBrowserDaemon {
 		}
 		const state = this.workspaces.get(workspaceId);
 		if (!state) return;
+		clearTrailingFrame(state);
 		this.workspaces.delete(workspaceId);
 		for (const tab of state.tabs.values()) {
 			this.sessionToWorkspace.delete(tab.sessionId);
@@ -1176,21 +1328,49 @@ class CdpBrowserDaemon {
 		workspaceId: string,
 		width: number,
 		height: number,
-		deviceScaleFactor = 1,
+		deviceScaleFactor?: number,
+		options?: BrowserStreamOptions,
 	): Promise<void> {
 		const state = this.ensureWorkspaceState(workspaceId);
-		state.viewport = {
-			width: Math.max(320, Math.min(1920, Math.round(width))),
-			height: Math.max(240, Math.min(1440, Math.round(height))),
-			deviceScaleFactor: Math.max(1, Math.min(3, deviceScaleFactor)),
+		const prevProfile = resolveBrowserScreencastProfile(
+			state.viewport,
+			state.performanceMode,
+			state.losslessText,
+		);
+		const prevViewport = state.viewport;
+		if (options?.performanceMode !== undefined) state.performanceMode = options.performanceMode;
+		if (options?.losslessText !== undefined) state.losslessText = options.losslessText;
+		const nextDpr =
+			deviceScaleFactor !== undefined
+				? clampDeviceScaleFactor(deviceScaleFactor)
+				: options?.deviceScaleFactor !== undefined
+					? clampDeviceScaleFactor(options.deviceScaleFactor)
+					: state.viewport.deviceScaleFactor;
+		const nextViewport = {
+			width: clampViewportDimension(width, 320, 1920),
+			height: clampViewportDimension(height, 240, 1440),
+			deviceScaleFactor: nextDpr,
 		};
+		state.viewport = nextViewport;
+		const nextProfile = resolveBrowserScreencastProfile(
+			nextViewport,
+			state.performanceMode,
+			state.losslessText,
+		);
+		const viewportChanged =
+			prevViewport.width !== nextViewport.width ||
+			prevViewport.height !== nextViewport.height ||
+			prevProfile.effectiveDpr !== nextProfile.effectiveDpr;
+		const profileChanged = prevProfile.key !== nextProfile.key;
+		if (!viewportChanged && !profileChanged) return;
 		if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 		const tab = state.tabs.get(state.activeTabId);
 		if (!tab) return;
-		await this.applyViewportToTab(state, tab);
-		if (state.streaming) {
-			await this.sendCdp("Page.stopScreencast", {}, tab.sessionId).catch(() => {});
-			await this.startScreencast(state, tab).catch(() => {});
+		if (viewportChanged) {
+			await this.applyViewportToTab(state, tab);
+		}
+		if (state.streaming && profileChanged) {
+			await this.startScreencast(state, tab, true).catch(() => {});
 		}
 	}
 
@@ -1639,8 +1819,9 @@ export function startBrowserStream(
 	workspaceId: string,
 	width?: number,
 	height?: number,
+	options?: BrowserStreamOptions,
 ): Promise<BrowserEngineStatus> {
-	return engineFor(workspaceId).startStream(workspaceId, width, height);
+	return engineFor(workspaceId).startStream(workspaceId, width, height, options);
 }
 
 export function stopBrowserStream(workspaceId: string): Promise<void> {
@@ -1652,8 +1833,9 @@ export function resizeBrowserEngine(
 	width: number,
 	height: number,
 	deviceScaleFactor?: number,
+	options?: BrowserStreamOptions,
 ): Promise<void> {
-	return engineFor(workspaceId).resize(workspaceId, width, height, deviceScaleFactor);
+	return engineFor(workspaceId).resize(workspaceId, width, height, deviceScaleFactor, options);
 }
 
 export function browserEngineNavigate(workspaceId: string, url: string): Promise<void> {

@@ -5,6 +5,7 @@ import {
 	RiCloseLine,
 	RiCodeSSlashLine,
 	RiComputerLine,
+	RiCornerDownLeftLine,
 	RiEdit2Line,
 	RiExternalLinkLine,
 	RiGlobalFill,
@@ -12,6 +13,7 @@ import {
 	RiRecordCircleLine,
 	RiRefreshLine,
 	RiScreenshotLine,
+	RiSettings3Line,
 	RiSmartphoneLine,
 	RiStopCircleLine,
 	RiTabletLine,
@@ -28,6 +30,7 @@ import {
 	type BrowserNetworkEntry,
 	type BrowserNetworkPush,
 	type BrowserPageSnapshot,
+	type BrowserPerformanceMode,
 	type BrowserPreferences,
 	type BrowserSession,
 	type BrowserViewportMode,
@@ -43,6 +46,8 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
+import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import {
 	type ReactNode,
@@ -109,7 +114,25 @@ const VIEWPORT_ICONS = {
 } as const satisfies Record<Viewport, typeof RiComputerLine>;
 
 const INPUT_CLASS =
-	"min-h-32 min-w-0 flex-1 rounded-md border-0 bg-container-elevated-bg px-12 tr-code-text text-text-default placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring";
+	"min-h-32 min-w-0 flex-1 rounded-md border-0 bg-control-bg px-12 tr-code-text text-text-default placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring";
+
+const PERF_DESC_KEYS: Record<BrowserPerformanceMode, MessageKey> = {
+	eco: "browser.perf.ecoDesc",
+	balanced: "browser.perf.balancedDesc",
+	performance: "browser.perf.performanceDesc",
+};
+
+const PERF_LABEL_KEYS: Record<BrowserPerformanceMode, MessageKey> = {
+	eco: "browser.perf.eco",
+	balanced: "browser.perf.balanced",
+	performance: "browser.perf.performance",
+};
+
+function hostDeviceScaleFactor(): number {
+	if (typeof window === "undefined") return 1;
+	const dpr = window.devicePixelRatio;
+	return Number.isFinite(dpr) && dpr > 0 ? Math.min(3, Math.max(1, dpr)) : 1;
+}
 
 const RECORDING_MAX_MS = 30_000;
 const RECORDING_FPS = 10;
@@ -359,6 +382,10 @@ function displayUrl(url: string): string {
 
 const BROWSER_PREFS_STORAGE_KEY = "thinkrail:browser:prefs";
 
+function isPerformanceMode(value: unknown): value is BrowserPerformanceMode {
+	return value === "eco" || value === "balanced" || value === "performance";
+}
+
 function loadBrowserPrefs(): Partial<BrowserPreferences> {
 	try {
 		if (typeof localStorage === "undefined") return {};
@@ -372,6 +399,8 @@ function loadBrowserPrefs(): Partial<BrowserPreferences> {
 				? { viewport: rec.viewport }
 				: {}),
 			...(typeof rec.deviceId === "string" ? { deviceId: rec.deviceId } : {}),
+			...(isPerformanceMode(rec.performanceMode) ? { performanceMode: rec.performanceMode } : {}),
+			...(typeof rec.losslessText === "boolean" ? { losslessText: rec.losslessText } : {}),
 		};
 	} catch {
 		return {};
@@ -414,6 +443,15 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 	const [deviceId, setDeviceId] = useState(
 		() => initialPrefs.current?.deviceId ?? PHONES[0]?.id ?? "",
 	);
+	const [performanceMode, setPerformanceMode] = useState<BrowserPerformanceMode>(
+		() => initialPrefs.current?.performanceMode ?? "balanced",
+	);
+	const [losslessText, setLosslessText] = useState(
+		() => initialPrefs.current?.losslessText ?? false,
+	);
+	const [settingsOpen, setSettingsOpen] = useState(false);
+	const perfRef = useRef({ performanceMode, losslessText });
+	perfRef.current = { performanceMode, losslessText };
 	const [captureIntroOpen, setCaptureIntroOpen] = useState(false);
 	const [pendingAction, setPendingAction] = useState<"capture" | "record" | null>(null);
 	const [capturing, setCapturing] = useState(false);
@@ -477,6 +515,8 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 	useEffect(() => {
 		const next: BrowserPreferences = {
 			viewport,
+			performanceMode,
+			losslessText,
 			...(device ? { deviceId: device.id, width: device.width, height: device.height } : {}),
 		};
 		saveBrowserPrefs(next);
@@ -484,7 +524,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 		void getTransport()
 			.request("browser.prefs.set", next)
 			.catch(() => {});
-	}, [viewport, device, syncSupported]);
+	}, [viewport, device, performanceMode, losslessText, syncSupported]);
 
 	useEffect(() => {
 		if (!supported || !syncSupported) {
@@ -499,6 +539,8 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 				if (!mounted) return;
 				if (prefs.viewport) setViewport(prefs.viewport);
 				if (prefs.deviceId) setDeviceId(prefs.deviceId);
+				if (isPerformanceMode(prefs.performanceMode)) setPerformanceMode(prefs.performanceMode);
+				if (typeof prefs.losslessText === "boolean") setLosslessText(prefs.losslessText);
 			})
 			.catch(() => {})
 			.finally(() => {
@@ -644,6 +686,9 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 					workspaceId,
 					width: desiredWidth,
 					height: desiredHeight,
+					deviceScaleFactor: hostDeviceScaleFactor(),
+					performanceMode: perfRef.current.performanceMode,
+					losslessText: perfRef.current.losslessText,
 				});
 				if (cancelled) return;
 				setEngineStatus(nextStatus);
@@ -683,6 +728,7 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 
 	useEffect(() => {
 		if (!devToolsSupported || !engineStatus?.available || !engineStatus.running) return;
+		const dpr = hostDeviceScaleFactor();
 		if (viewport !== "desktop") {
 			if (!device) return;
 			void getTransport()
@@ -690,6 +736,9 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 					workspaceId,
 					width: device.width,
 					height: device.height,
+					deviceScaleFactor: dpr,
+					performanceMode,
+					losslessText,
 				})
 				.catch(() => {});
 			return;
@@ -703,7 +752,14 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 				const w = Math.max(360, Math.round(host.clientWidth));
 				const h = Math.max(240, Math.round(host.clientHeight));
 				void getTransport()
-					.request("browser.resize", { workspaceId, width: w, height: h })
+					.request("browser.resize", {
+						workspaceId,
+						width: w,
+						height: h,
+						deviceScaleFactor: hostDeviceScaleFactor(),
+						performanceMode,
+						losslessText,
+					})
 					.catch(() => {});
 			}, 140);
 		};
@@ -719,6 +775,8 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 		device,
 		engineStatus?.available,
 		engineStatus?.running,
+		losslessText,
+		performanceMode,
 		viewport,
 		workspaceId,
 	]);
@@ -1328,45 +1386,49 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 	const iframeVisible =
 		supported && !suspended && activeTab !== null && activeTab.url !== "about:blank";
 
+	const hostDpr = hostDeviceScaleFactor();
+
 	return (
 		<section
 			ref={rootRef}
 			data-testid="browser-pane"
 			aria-label={t("browser.title")}
-			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+			className="@container flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
 		>
 			<video ref={captureVideo} className="hidden" muted playsInline />
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-				<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-muted border-b px-8 py-4">
-					<IconButton
-						icon={RiArrowLeftLine}
-						label={t("browser.back")}
-						variant="ghost"
-						size="s"
-						disabled={!cdpActive && historyInfo.index <= 0}
-						onClick={back}
-					/>
-					<IconButton
-						icon={RiArrowRightLine}
-						label={t("browser.forward")}
-						variant="ghost"
-						size="s"
-						disabled={!cdpActive && historyInfo.index >= historyInfo.length - 1}
-						onClick={forward}
-					/>
-					<IconButton
-						icon={RiRefreshLine}
-						label={t("browser.reload")}
-						variant="ghost"
-						size="s"
-						disabled={!iframeVisible}
-						onClick={reload}
-					/>
+				<div className="flex min-w-0 items-center gap-4 px-8 pt-6 pb-2">
+					<div className="flex shrink-0 items-center gap-2">
+						<IconButton
+							icon={RiArrowLeftLine}
+							label={t("browser.back")}
+							variant="ghost"
+							size="s"
+							disabled={!cdpActive && historyInfo.index <= 0}
+							onClick={back}
+						/>
+						<IconButton
+							icon={RiArrowRightLine}
+							label={t("browser.forward")}
+							variant="ghost"
+							size="s"
+							disabled={!cdpActive && historyInfo.index >= historyInfo.length - 1}
+							onClick={forward}
+						/>
+						<IconButton
+							icon={RiRefreshLine}
+							label={t("browser.reload")}
+							variant="ghost"
+							size="s"
+							disabled={!iframeVisible}
+							onClick={reload}
+						/>
+					</div>
 					<form className="flex min-w-0 flex-1 items-center gap-4" onSubmit={submitUrl}>
 						<input
 							data-testid="browser-url"
-							className={cn(INPUT_CLASS, "min-h-28")}
+							className={cn(INPUT_CLASS, "min-h-28 rounded-full px-12")}
 							value={urlInput}
 							onFocus={() => setEditingUrl(true)}
 							onBlur={() => setEditingUrl(false)}
@@ -1377,16 +1439,52 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 							aria-label={t("browser.urlPlaceholder")}
 							maxLength={BROWSER_LIMITS.urlLength}
 						/>
-						<Button type="submit" size="s" disabled={!supported || urlInput.trim() === ""}>
-							{t("browser.go")}
-						</Button>
+						<IconButton
+							type="submit"
+							icon={RiCornerDownLeftLine}
+							label={t("browser.go")}
+							variant="ghost"
+							size="s"
+							disabled={!supported || urlInput.trim() === ""}
+						/>
 					</form>
+					<IconButton
+						icon={RiSettings3Line}
+						label={t("browser.settingsOpen")}
+						tooltip={t("browser.settingsOpen")}
+						variant={settingsOpen ? "primary" : "ghost"}
+						size="s"
+						data-testid="browser-settings-toggle"
+						onClick={() => setSettingsOpen(true)}
+					/>
+				</div>
+
+				<div className="flex min-w-0 flex-wrap items-center gap-6 border-border-muted border-b px-8 py-4">
+					<div className="flex shrink-0 items-center gap-2 rounded-md bg-control-bg p-2">
+						{(["desktop", "tablet", "mobile"] as const).map((preset) => (
+							<Button
+								key={preset}
+								variant="ghost"
+								size="s"
+								selected={viewport === preset}
+								iconLeft={VIEWPORT_ICONS[preset]}
+								data-testid={`browser-viewport-${preset}`}
+								onClick={() => changeViewport(preset)}
+								aria-label={t(VIEWPORT_KEYS[preset])}
+							>
+								<span className="hidden @sm:inline">{t(VIEWPORT_KEYS[preset])}</span>
+							</Button>
+						))}
+					</div>
 					{activeTab && activeTab.url !== "about:blank" ? (
-						<>
+						<div className="ml-auto flex shrink-0 items-center gap-2">
 							{cdpActive && engineStatus?.running ? (
-								<span className="flex shrink-0 items-center gap-4 rounded-sm bg-feedback-success-subtle px-8 py-2 text-feedback-success tr-text-metadata">
+								<span
+									title={t("browser.engine.live")}
+									className="flex shrink-0 items-center gap-4 rounded-full bg-feedback-success-subtle px-6 py-2 text-feedback-success tr-text-metadata"
+								>
 									<span className="size-6 rounded-full bg-feedback-success" aria-hidden="true" />
-									{t("browser.engine.live")}
+									<span className="hidden @lg:inline">{t("browser.engine.live")}</span>
 								</span>
 							) : null}
 							{devToolsSupported ? (
@@ -1416,29 +1514,14 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 								size="s"
 								onClick={() => void copyUrl()}
 							/>
-						</>
-					) : null}
-				</div>
-
-				<div className="flex min-w-0 flex-wrap items-center gap-8 border-border-muted border-b px-8 py-4">
-					<div className="flex shrink-0 items-center gap-2 rounded-md bg-container-elevated-bg p-2">
-						{(["desktop", "tablet", "mobile"] as const).map((preset) => (
-							<Button
-								key={preset}
-								variant="ghost"
-								size="s"
-								selected={viewport === preset}
-								iconLeft={VIEWPORT_ICONS[preset]}
-								data-testid={`browser-viewport-${preset}`}
-								onClick={() => changeViewport(preset)}
-								aria-label={t(VIEWPORT_KEYS[preset])}
-							>
-								{t(VIEWPORT_KEYS[preset])}
-							</Button>
-						))}
-					</div>
+						</div>
+					) : (
+						<span className="ml-auto hidden text-text-subtle tr-text-metadata @md:inline">
+							{t(PERF_LABEL_KEYS[performanceMode])}
+						</span>
+					)}
 					{devices ? (
-						<div className="ml-auto flex min-w-0 flex-wrap items-center gap-4">
+						<div className="flex w-full min-w-0 flex-wrap items-center gap-4">
 							{devices.map((candidate) => (
 								<Button
 									key={candidate.id}
@@ -1796,6 +1879,56 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 					</section>
 				) : null}
 			</div>
+			<Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+				<DialogContent className="max-w-[30rem]" data-testid="browser-settings-modal">
+					<DialogHeader>
+						<DialogTitle>{t("browser.settingsTitle")}</DialogTitle>
+					</DialogHeader>
+					<div className="flex min-w-0 flex-col gap-12">
+						<div className="flex flex-col gap-6">
+							<span className="tr-text-metadata text-text-muted">{t("browser.perf.label")}</span>
+							<div className="flex flex-wrap items-center gap-4 rounded-md bg-control-bg p-2">
+								{(["eco", "balanced", "performance"] as const).map((mode) => (
+									<ToggleSegment
+										key={mode}
+										testid={`browser-perf-${mode}`}
+										label={t(PERF_LABEL_KEYS[mode])}
+										active={performanceMode === mode}
+										onClick={() => setPerformanceMode(mode)}
+									/>
+								))}
+							</div>
+							<p className="tr-text-metadata text-text-subtle">
+								{t(PERF_DESC_KEYS[performanceMode])}
+							</p>
+						</div>
+
+						<label className="flex cursor-pointer items-start gap-8 rounded-md bg-control-bg p-8 transition-colors hover:bg-control-bg-hovered">
+							<input
+								type="checkbox"
+								data-testid="browser-perf-lossless"
+								className="mt-2 size-14 shrink-0 accent-primary"
+								checked={losslessText}
+								onChange={(event) => {
+									const checked = event.currentTarget.checked;
+									setLosslessText(checked);
+								}}
+							/>
+							<span className="flex min-w-0 flex-col gap-2">
+								<span className="tr-text-ui text-text-default">{t("browser.perf.lossless")}</span>
+								<span className="tr-text-metadata text-text-subtle">
+									{t("browser.perf.losslessDesc")}
+								</span>
+							</span>
+						</label>
+
+						<p className="tr-text-metadata text-text-subtle">
+							{t("browser.perf.dprNote", { dpr: String(Math.round(hostDpr * 100) / 100) })}
+						</p>
+					</div>
+				</DialogContent>
+			</Dialog>
+
 			<ConfirmDialog
 				open={captureIntroOpen}
 				onOpenChange={setCaptureIntroOpen}

@@ -2,9 +2,17 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { BrowserPreferences, BrowserViewportMode } from "@thinkrail/contracts";
+import type {
+	BrowserPerformanceMode,
+	BrowserPreferences,
+	BrowserViewportMode,
+} from "@thinkrail/contracts";
 
-const DEFAULT_PREFS: BrowserPreferences = { viewport: "desktop" };
+const DEFAULT_PREFS: BrowserPreferences = {
+	viewport: "desktop",
+	performanceMode: "balanced",
+	losslessText: false,
+};
 
 function prefsPath(): string {
 	const baseDir = process.env.THINKRAIL_DATA_DIR || join(homedir(), ".thinkrail");
@@ -15,10 +23,16 @@ function isViewportMode(value: unknown): value is BrowserViewportMode {
 	return value === "desktop" || value === "tablet" || value === "mobile";
 }
 
+function isPerformanceMode(value: unknown): value is BrowserPerformanceMode {
+	return value === "eco" || value === "balanced" || value === "performance";
+}
+
 function sanitizeBrowserPreferences(raw: unknown): BrowserPreferences {
 	if (!raw || typeof raw !== "object") return { ...DEFAULT_PREFS };
 	const rec = raw as Record<string, unknown>;
 	const viewport = isViewportMode(rec.viewport) ? rec.viewport : "desktop";
+	const performanceMode = isPerformanceMode(rec.performanceMode) ? rec.performanceMode : "balanced";
+	const losslessText = typeof rec.losslessText === "boolean" ? rec.losslessText : false;
 	const deviceId =
 		typeof rec.deviceId === "string" && rec.deviceId.trim().length > 0 && rec.deviceId.length <= 64
 			? rec.deviceId.trim()
@@ -39,6 +53,8 @@ function sanitizeBrowserPreferences(raw: unknown): BrowserPreferences {
 			: undefined;
 	return {
 		viewport,
+		performanceMode,
+		losslessText,
 		...(deviceId ? { deviceId } : {}),
 		...(width !== undefined ? { width } : {}),
 		...(height !== undefined ? { height } : {}),

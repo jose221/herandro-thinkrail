@@ -3560,11 +3560,15 @@ export interface BrowserSession {
 
 export type BrowserViewportMode = "desktop" | "tablet" | "mobile";
 
+export type BrowserPerformanceMode = "eco" | "balanced" | "performance";
+
 export interface BrowserPreferences {
 	viewport: BrowserViewportMode;
 	deviceId?: string;
 	width?: number;
 	height?: number;
+	performanceMode?: BrowserPerformanceMode;
+	losslessText?: boolean;
 }
 
 export interface ToolRevealPush {
@@ -3710,7 +3714,7 @@ export interface BrowserEngineStatus {
 
 export interface BrowserFramePush {
 	workspaceId: string;
-	mimeType: "image/jpeg";
+	mimeType: "image/jpeg" | "image/png";
 	data: string;
 	width: number;
 	height: number;

@@ -35,6 +35,7 @@ import type {
 	BrowserEngineStatus,
 	BrowserNetworkEntry,
 	BrowserPageSnapshot,
+	BrowserPerformanceMode,
 	BrowserPreferences,
 	BrowserSession,
 	BrowserStorageSnapshot,
@@ -2454,12 +2455,26 @@ export interface WsMethodMap {
 	};
 	"browser.engine.status": { params: { workspaceId: string }; result: BrowserEngineStatus };
 	"browser.stream.start": {
-		params: { workspaceId: string; width?: number; height?: number };
+		params: {
+			workspaceId: string;
+			width?: number;
+			height?: number;
+			deviceScaleFactor?: number;
+			performanceMode?: BrowserPerformanceMode;
+			losslessText?: boolean;
+		};
 		result: BrowserEngineStatus;
 	};
 	"browser.stream.stop": { params: { workspaceId: string }; result: Ack };
 	"browser.resize": {
-		params: { workspaceId: string; width: number; height: number; deviceScaleFactor?: number };
+		params: {
+			workspaceId: string;
+			width: number;
+			height: number;
+			deviceScaleFactor?: number;
+			performanceMode?: BrowserPerformanceMode;
+			losslessText?: boolean;
+		};
 		result: Ack;
 	};
 	"browser.back": { params: { workspaceId: string }; result: BrowserSession };
