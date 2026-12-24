@@ -16,8 +16,10 @@ import type {
 import { DEFAULT_SANDBOX_ALLOW } from "@thinkrail/contracts";
 import {
 	type DockerActionOutcome,
+	friendlyDaemonStoppedMessage,
 	installDockerEngine,
 	startDockerEngineDaemon,
+	startHeadlessDockerDaemon,
 } from "./dockerSetup";
 import type { SandboxContainerSpec, SandboxEngine, SandboxExecOptions } from "./engine";
 import type { SandboxGitBroker } from "./gitBroker";
@@ -160,6 +162,7 @@ export interface SandboxManagerOptions {
 	id?: () => string;
 	gitBroker?: SandboxGitBroker;
 	startDaemon?: () => Promise<DockerActionOutcome>;
+	startHeadlessDaemon?: () => Promise<DockerActionOutcome>;
 }
 
 function containerName(environment: Pick<SandboxEnvironment, "id" | "name">): string {
@@ -197,6 +200,7 @@ export class SandboxManager {
 		{ count: number; environmentId: string; browserName: string; bridgeName: string }
 	>();
 	private readonly startDaemon: () => Promise<DockerActionOutcome>;
+	private readonly startHeadlessDaemon: () => Promise<DockerActionOutcome>;
 
 	constructor(options: SandboxManagerOptions) {
 		this.engine = options.engine;
@@ -206,6 +210,7 @@ export class SandboxManager {
 		this.id = options.id ?? randomUUID;
 		this.gitBroker = options.gitBroker;
 		this.startDaemon = options.startDaemon ?? startDockerEngineDaemon;
+		this.startHeadlessDaemon = options.startHeadlessDaemon ?? startHeadlessDockerDaemon;
 	}
 
 	async status(): Promise<SandboxStatus> {
@@ -918,10 +923,10 @@ export class SandboxManager {
 		if (initial.state === "missing") {
 			throw new Error("Docker is not installed. Install Docker from Settings › Sandbox.");
 		}
-		throw new Error(
-			initial.detail ||
-				"Docker daemon is not running. Start Docker in Settings › Sandbox and try again.",
-		);
+		const started = await this.startHeadlessDaemon();
+		const after = await this.engine.status();
+		if (after.available) return;
+		throw new Error(friendlyDaemonStoppedMessage(after.detail || initial.detail, started.output));
 	}
 
 	private async startEnvironment(

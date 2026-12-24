@@ -508,43 +508,80 @@ test("sandbox bash refuses a cwd outside the mounted workspace", async () => {
 	).rejects.toThrow("escapes the workspace");
 });
 
-test("start and ensureEnvironment do not auto-start a stopped Docker daemon", async () => {
+test("start and ensureEnvironment wake headless Docker daemons without launching Docker Desktop", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
 	dirs.push(dir);
 	const store = new SandboxStore(join(dir, "sandbox.json"));
 	store.updateSettings({ enabled: true });
 
+	let headlessReady = false;
 	const engine = new FakeEngine();
-	engine.status = async () => ({
-		kind: "docker",
-		available: false,
-		state: "daemon-stopped",
-		canStartDaemon: true,
-		detail: "Docker daemon stopped",
-	});
+	engine.status = async () =>
+		headlessReady
+			? { kind: "docker", available: true, version: "29.0.0", state: "ready" }
+			: {
+					kind: "docker",
+					available: false,
+					state: "daemon-stopped",
+					canStartDaemon: true,
+					detail:
+						"failed to connect to the docker API at unix:///Users/test/.docker/run/docker.sock: connect: no such file or directory",
+				};
 
-	let startCalls = 0;
+	let guiCalls = 0;
+	let headlessCalls = 0;
 	const manager = new SandboxManager({
 		engine,
 		store,
 		id: () => "env-wake",
 		startDaemon: async () => {
-			startCalls += 1;
-			return { ok: true, output: "started" };
+			guiCalls += 1;
+			return { ok: true, output: "gui started" };
+		},
+		startHeadlessDaemon: async () => {
+			headlessCalls += 1;
+			headlessReady = true;
+			return { ok: true, output: "colima started" };
 		},
 	});
 
+	const env = await manager.ensureEnvironment({
+		workspaceId: "ws-1",
+		projectId: "p-1",
+		projectName: "Project",
+		worktreePath: "/projects/app/workspace-1",
+		projectPath: "/projects/app",
+		kind: "managed",
+	});
+	expect(guiCalls).toBe(0);
+	expect(headlessCalls).toBe(1);
+	expect(env?.state).toBe("running");
+
+	headlessReady = false;
+	const noHeadlessManager = new SandboxManager({
+		engine,
+		store,
+		id: () => "env-no-headless",
+		startDaemon: async () => {
+			guiCalls += 1;
+			return { ok: true, output: "gui started" };
+		},
+		startHeadlessDaemon: async () => ({
+			ok: false,
+			output: "",
+		}),
+	});
 	await expect(
-		manager.ensureEnvironment({
-			workspaceId: "ws-1",
+		noHeadlessManager.ensureEnvironment({
+			workspaceId: "ws-2",
 			projectId: "p-1",
 			projectName: "Project",
-			worktreePath: "/projects/app/workspace-1",
+			worktreePath: "/projects/app/workspace-2",
 			projectPath: "/projects/app",
 			kind: "managed",
 		}),
-	).rejects.toThrow("Docker daemon stopped");
-	expect(startCalls).toBe(0);
+	).rejects.toThrow(/Docker daemon is not running/);
+	expect(guiCalls).toBe(0);
 });
 
 test("start and ensureEnvironment recreate the container when the previous container no longer exists", async () => {

@@ -202,14 +202,21 @@ function hasMacRuntimeApp(): string | null {
 function hasStartableDaemon(platform: SandboxEnginePlatform, binaryPath: string | null): boolean {
 	if (!binaryPath) return false;
 	if (platform === "darwin") {
-		return Boolean(resolveCommand("colima", "darwin") || hasMacRuntimeApp());
+		return Boolean(
+			resolveCommand("colima", "darwin") ||
+				resolveCommand("orbctl", "darwin") ||
+				hasMacRuntimeApp(),
+		);
 	}
 	if (platform === "win32") {
 		return Boolean(windowsDockerDesktopExe());
 	}
 	return Boolean(
-		resolveCommand("systemctl", "linux") &&
-			(process.getuid?.() === 0 || resolveCommand("pkexec", "linux")),
+		resolveCommand("colima", "linux") ||
+			(resolveCommand("systemctl", "linux") &&
+				(process.getuid?.() === 0 ||
+					resolveCommand("pkexec", "linux") ||
+					resolveCommand("sudo", "linux"))),
 	);
 }
 
@@ -355,6 +362,104 @@ async function withSetupLock(
 	return pendingSetup;
 }
 
+export function friendlyDaemonStoppedMessage(
+	rawDetail?: string,
+	headlessOutput?: string,
+	platform: SandboxEnginePlatform = currentPlatform(),
+): string {
+	const isRawSocketError =
+		!rawDetail ||
+		/docker\.sock|dockerDesktopLinuxEngine|connect:\s*no such file|Cannot connect to the Docker daemon|Is the docker daemon running/i.test(
+			rawDetail,
+		);
+	if (headlessOutput?.trim() && !/docker\.sock|connect:\s*no such file/i.test(headlessOutput)) {
+		return headlessOutput.trim();
+	}
+	if (!isRawSocketError && rawDetail) {
+		return rawDetail;
+	}
+	if (platform === "darwin") {
+		return "Docker daemon is not running (Docker Desktop was not opened automatically). Open Docker Desktop or click Start Docker in Settings › Sandbox — or install Colima for automatic background startup.";
+	}
+	if (platform === "linux") {
+		return "Docker daemon is not running. Start it with `sudo systemctl start docker` or click Start Docker in Settings › Sandbox — or install Colima for automatic background startup.";
+	}
+	return "Docker daemon is not running (Docker Desktop was not opened automatically). Open Docker Desktop or click Start Docker in Settings › Sandbox.";
+}
+
+export function startHeadlessDockerDaemon(): Promise<DockerActionOutcome> {
+	return withSetupLock(async () => {
+		const platform = currentPlatform();
+		const outputs: string[] = [];
+
+		if (platform === "darwin") {
+			const colima = resolveCommand("colima", "darwin");
+			if (colima) {
+				const started = await runSetupCommand([colima, "start"], 180_000);
+				if (started.output) outputs.push(started.output);
+				const ready = await waitForDockerReady(20_000);
+				if (ready) return { ok: true, output: outputs.join("\n") };
+			}
+			const orbctl = resolveCommand("orbctl", "darwin");
+			if (orbctl) {
+				const started = await runSetupCommand([orbctl, "start"], 60_000);
+				if (started.output) outputs.push(started.output);
+				const ready = await waitForDockerReady(20_000);
+				if (ready) return { ok: true, output: outputs.join("\n") };
+			}
+			return {
+				ok: false,
+				output: friendlyDaemonStoppedMessage(undefined, outputs.join("\n"), "darwin"),
+			};
+		}
+
+		if (platform === "linux") {
+			const colima = resolveCommand("colima", "linux");
+			if (colima) {
+				const started = await runSetupCommand([colima, "start"], 180_000);
+				if (started.output) outputs.push(started.output);
+				const ready = await waitForDockerReady(20_000);
+				if (ready) return { ok: true, output: outputs.join("\n") };
+			}
+			const systemctl = resolveCommand("systemctl", "linux");
+			if (systemctl) {
+				const userDocker = await runSetupCommand([systemctl, "--user", "start", "docker"], 20_000);
+				if (userDocker.ok && (await waitForDockerReady(15_000))) {
+					return { ok: true, output: userDocker.output };
+				}
+				const isRoot = process.getuid?.() === 0;
+				if (isRoot) {
+					const started = await runSetupCommand([systemctl, "start", "docker"], 60_000);
+					if (started.output) outputs.push(started.output);
+					if (started.ok && (await waitForDockerReady(15_000))) {
+						return { ok: true, output: outputs.join("\n") };
+					}
+				} else {
+					const sudo = resolveCommand("sudo", "linux");
+					if (sudo) {
+						const started = await runSetupCommand(
+							[sudo, "-n", systemctl, "start", "docker"],
+							30_000,
+						);
+						if (started.ok && (await waitForDockerReady(15_000))) {
+							return { ok: true, output: started.output };
+						}
+					}
+				}
+			}
+			return {
+				ok: false,
+				output: friendlyDaemonStoppedMessage(undefined, outputs.join("\n"), "linux"),
+			};
+		}
+
+		return {
+			ok: false,
+			output: friendlyDaemonStoppedMessage(undefined, undefined, "win32"),
+		};
+	});
+}
+
 export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 	return withSetupLock(async () => {
 		const platform = currentPlatform();
@@ -362,6 +467,7 @@ export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 
 		if (platform === "darwin") {
 			const colima = resolveCommand("colima", "darwin");
+			const orbctl = resolveCommand("orbctl", "darwin");
 			const runtimeApp = hasMacRuntimeApp();
 			if (colima) {
 				const started = await runSetupCommand([colima, "start"], 180_000);
@@ -370,6 +476,12 @@ export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 				if (dockerBin) {
 					await runSetupCommand([dockerBin, "context", "use", "colima"], 10_000);
 				}
+				const ready = await waitForDockerReady(20_000);
+				if (ready) return { ok: true, output: outputs.join("\n") };
+			}
+			if (orbctl) {
+				const started = await runSetupCommand([orbctl, "start"], 60_000);
+				if (started.output) outputs.push(started.output);
 				const ready = await waitForDockerReady(20_000);
 				if (ready) return { ok: true, output: outputs.join("\n") };
 			}
