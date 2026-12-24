@@ -15,6 +15,7 @@ import { resolveLspBinary } from "./catalog";
 import { fallbackDiagnostics } from "./diagnosticsFallback";
 import { fallbackCompletions } from "./fallback";
 import { hoverToMarkdown, toHoverRange, toIdeLocations, wordAtPosition } from "./navigation";
+import { semanticFallbackDiagnostics } from "./semanticDiagnostics";
 import { treeSitterDiagnostics } from "./treeSitterDiagnostics";
 
 const IDLE_TTL_MS = 5 * 60_000;
@@ -167,6 +168,83 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 		candidates: [["csharp-ls"], ["roslyn-language-server"], ["OmniSharp", "-lsp"]],
 		rootMarkers: CSHARP_ROOT_MARKERS,
 	},
+	".csx": {
+		serverKey: "csharp",
+		languageId: "csharp",
+		candidates: [["csharp-ls"], ["roslyn-language-server"], ["OmniSharp", "-lsp"]],
+		rootMarkers: CSHARP_ROOT_MARKERS,
+	},
+	".cake": {
+		serverKey: "csharp",
+		languageId: "csharp",
+		candidates: [["csharp-ls"], ["roslyn-language-server"], ["OmniSharp", "-lsp"]],
+		rootMarkers: CSHARP_ROOT_MARKERS,
+	},
+	".scala": {
+		serverKey: "scala",
+		languageId: "scala",
+		candidates: [["metals"]],
+		rootMarkers: GRADLE_ROOT_MARKERS,
+	},
+	".dart": {
+		serverKey: "dart",
+		languageId: "dart",
+		candidates: [["dart", "language-server", "--protocol=lsp"]],
+		rootMarkers: ["pubspec.yaml"],
+	},
+	".lua": {
+		serverKey: "lua",
+		languageId: "lua",
+		candidates: [["lua-language-server"]],
+	},
+	".sh": {
+		serverKey: "bash",
+		languageId: "shellscript",
+		candidates: [["bash-language-server", "start"]],
+	},
+	".bash": {
+		serverKey: "bash",
+		languageId: "shellscript",
+		candidates: [["bash-language-server", "start"]],
+	},
+	".zsh": {
+		serverKey: "bash",
+		languageId: "shellscript",
+		candidates: [["bash-language-server", "start"]],
+	},
+	".ex": {
+		serverKey: "elixir",
+		languageId: "elixir",
+		candidates: [["elixir-ls"]],
+		rootMarkers: ["mix.exs"],
+	},
+	".exs": {
+		serverKey: "elixir",
+		languageId: "elixir",
+		candidates: [["elixir-ls"]],
+		rootMarkers: ["mix.exs"],
+	},
+	".zig": {
+		serverKey: "zig",
+		languageId: "zig",
+		candidates: [["zls"]],
+		rootMarkers: ["build.zig"],
+	},
+	".graphql": {
+		serverKey: "graphql",
+		languageId: "graphql",
+		candidates: [["graphql-lsp", "server", "-m", "stream"]],
+	},
+	".gql": {
+		serverKey: "graphql",
+		languageId: "graphql",
+		candidates: [["graphql-lsp", "server", "-m", "stream"]],
+	},
+	".prisma": {
+		serverKey: "prisma",
+		languageId: "prisma",
+		candidates: [["prisma-language-server", "--stdio"]],
+	},
 	".razor": {
 		serverKey: "csharp",
 		languageId: "razor",
@@ -225,6 +303,18 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 		rootMarkers: CLANG_ROOT_MARKERS,
 	},
 	".hpp": {
+		serverKey: "clangd",
+		languageId: "cpp",
+		candidates: [["clangd"]],
+		rootMarkers: CLANG_ROOT_MARKERS,
+	},
+	".hxx": {
+		serverKey: "clangd",
+		languageId: "cpp",
+		candidates: [["clangd"]],
+		rootMarkers: CLANG_ROOT_MARKERS,
+	},
+	".cxx": {
 		serverKey: "clangd",
 		languageId: "cpp",
 		candidates: [["clangd"]],
@@ -291,6 +381,11 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 		languageId: "json",
 		candidates: [["vscode-json-language-server", "--stdio"]],
 	},
+	".jsonc": {
+		serverKey: "json",
+		languageId: "json",
+		candidates: [["vscode-json-language-server", "--stdio"]],
+	},
 	".yaml": {
 		serverKey: "yaml",
 		languageId: "yaml",
@@ -317,6 +412,24 @@ const LANGUAGE_SPECS: Record<string, LspSpec> = {
 		candidates: [["lemminx"], ["vscode-html-language-server", "--stdio"]],
 	},
 	".php": {
+		serverKey: "php",
+		languageId: "php",
+		candidates: [
+			["intelephense", "--stdio"],
+			["phpactor", "language-server"],
+		],
+		rootMarkers: PHP_ROOT_MARKERS,
+	},
+	".php4": {
+		serverKey: "php",
+		languageId: "php",
+		candidates: [
+			["intelephense", "--stdio"],
+			["phpactor", "language-server"],
+		],
+		rootMarkers: PHP_ROOT_MARKERS,
+	},
+	".php5": {
 		serverKey: "php",
 		languageId: "php",
 		candidates: [
@@ -1023,40 +1136,62 @@ export async function completeEditorCode(input: {
 	const spec = resolveLanguageSpec(input.path);
 	const languageId = spec?.languageId ?? "plaintext";
 
+	const fallbackPromise = fallbackCompletions({
+		workspaceRoot: input.workspaceRoot,
+		languageId,
+		path: input.path,
+		text: input.text,
+		line: input.line,
+		character: input.character,
+	});
+
 	let lspItems: EditorCompletionItem[] = [];
 	if (spec) {
 		const projectRoot = resolveProjectRoot(input.workspaceRoot, input.path, spec.rootMarkers);
 		const proc = getOrStartLsp(input.workspaceRoot, projectRoot, spec, input.sandbox);
 		if (proc) {
-			try {
-				await proc.ensureReady();
-				const fileUri = pathToFileURL(join(input.workspaceRoot, input.path)).toString();
-				proc.syncDocument(fileUri, spec.languageId, input.text);
-				lspItems = await proc.complete(
-					fileUri,
-					input.line,
-					input.character,
-					input.triggerCharacter,
-				);
-			} catch {}
+			const fileUri = pathToFileURL(join(input.workspaceRoot, input.path)).toString();
+			if (proc.isReady()) {
+				try {
+					proc.syncDocument(fileUri, spec.languageId, input.text);
+					lspItems = await proc.complete(
+						fileUri,
+						input.line,
+						input.character,
+						input.triggerCharacter,
+					);
+				} catch {}
+			} else {
+				// Never block completion UI on cold LSP startup (can take 10–45s on .NET/JVM/Rust)
+				void proc
+					.ensureReady()
+					.then(() => proc.syncDocument(fileUri, spec.languageId, input.text))
+					.catch(() => {});
+			}
 		}
 	}
 
-	const fallbackItems = await fallbackCompletions({
-		workspaceRoot: input.workspaceRoot,
-		languageId,
-		text: input.text,
-		line: input.line,
-		character: input.character,
-	});
+	const fallbackItems = await fallbackPromise;
 	if (lspItems.length === 0) return fallbackItems;
-	const seen = new Set(lspItems.map((item) => item.label));
-	const merged = [...lspItems];
+	const seen = new Set<string>();
+	const merged: EditorCompletionItem[] = [];
+	for (const item of lspItems) {
+		if (seen.has(item.label)) continue;
+		seen.add(item.label);
+		merged.push({
+			...item,
+			sortText: `0_${item.sortText ?? item.label.toLowerCase()}`,
+		});
+		if (merged.length >= MAX_COMPLETION_ITEMS) return merged;
+	}
 	for (const item of fallbackItems) {
 		if (merged.length >= MAX_COMPLETION_ITEMS) break;
 		if (seen.has(item.label)) continue;
 		seen.add(item.label);
-		merged.push(item);
+		merged.push({
+			...item,
+			sortText: `1_${item.sortText ?? item.label.toLowerCase()}`,
+		});
 	}
 	return merged;
 }
@@ -1076,6 +1211,24 @@ async function mergeWithTreeSitterSyntax(
 		}
 	}
 	return merged;
+}
+
+async function mergeWithSemanticDiagnostics(
+	syntaxDiags: EditorDiagnostic[],
+	input: { workspaceRoot: string; path: string; text: string },
+): Promise<EditorDiagnostic[]> {
+	try {
+		const semanticDiags = await semanticFallbackDiagnostics(input);
+		if (semanticDiags.length === 0) return syntaxDiags;
+		const syntaxLines = new Set(syntaxDiags.map((d) => d.startLine));
+		const merged = [...syntaxDiags];
+		for (const d of semanticDiags) {
+			if (!syntaxLines.has(d.startLine)) merged.push(d);
+		}
+		return merged;
+	} catch {
+		return syntaxDiags;
+	}
 }
 
 export async function diagnoseEditorCode(input: {
@@ -1125,9 +1278,9 @@ export async function diagnoseEditorCode(input: {
 		) {
 			return fallbackDiagnostics(languageId, input.text);
 		}
-		return tsDiags;
+		return mergeWithSemanticDiagnostics(tsDiags, input);
 	}
-	return fallbackDiagnostics(languageId, input.text);
+	return mergeWithSemanticDiagnostics(fallbackDiagnostics(languageId, input.text), input);
 }
 
 export async function findEditorDefinition(input: NavigationInput): Promise<IdeLocations> {

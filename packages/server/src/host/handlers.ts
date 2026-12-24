@@ -377,7 +377,7 @@ import {
 	findEditorReferences,
 	getRunningLspKeys,
 	installLspServer,
-	listLspCatalog,
+	listLspCatalogResolved,
 	resolveDocumentLinks,
 	uninstallLspServer,
 } from "../lsp";
@@ -1566,7 +1566,7 @@ const handlers: WsHandlers = {
 			...(sandbox ? { sandbox } : {}),
 		});
 	},
-	"lsp.list": () => listLspCatalog(getRunningLspKeys()),
+	"lsp.list": () => listLspCatalogResolved(getRunningLspKeys()),
 	"lsp.install": (p) => installLspServer(p.id, getRunningLspKeys()),
 	"lsp.uninstall": (p) => uninstallLspServer(p.id, getRunningLspKeys()),
 	"ide.symbols": (p, ctx) => {

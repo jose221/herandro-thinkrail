@@ -176,6 +176,7 @@ export function fileEditorOptions(
 		...(editable
 			? {
 					quickSuggestions: { other: true, comments: false, strings: true },
+					quickSuggestionsDelay: 30,
 					suggestOnTriggerCharacters: true,
 					acceptSuggestionOnEnter: "on",
 					tabCompletion: "on",
@@ -186,6 +187,9 @@ export function fileEditorOptions(
 					suggest: {
 						showIcons: true,
 						preview: true,
+						filterGraceful: true,
+						snippetsPreventQuickSuggestions: false,
+						showStatusBar: true,
 					},
 				}
 			: {}),
@@ -434,15 +438,19 @@ const LSP_COMPLETION_LANGUAGES = [
 	"rust",
 	"java",
 	"kotlin",
+	"scala",
 	"csharp",
 	"python",
 	"typescript",
+	"tsx",
 	"javascript",
+	"jsx",
 	"html",
 	"css",
 	"scss",
 	"less",
 	"json",
+	"jsonc",
 	"go",
 	"cpp",
 	"c",
@@ -458,6 +466,13 @@ const LSP_COMPLETION_LANGUAGES = [
 	"gradle",
 	"ruby",
 	"swift",
+	"dart",
+	"lua",
+	"shellscript",
+	"elixir",
+	"zig",
+	"graphql",
+	"prisma",
 ] as const;
 
 const DIAGNOSTICS_OWNER = "thinkrail-lsp";
@@ -526,12 +541,36 @@ function toMonacoKind(lspKind?: number): monaco.languages.CompletionItemKind {
 			return K.Module;
 		case 10:
 			return K.Property;
+		case 11:
+			return K.Unit;
+		case 12:
+			return K.Value;
+		case 13:
+			return K.Enum;
 		case 14:
 			return K.Keyword;
 		case 15:
 			return K.Snippet;
+		case 16:
+			return K.Color;
+		case 17:
+			return K.File;
+		case 18:
+			return K.Reference;
+		case 19:
+			return K.Folder;
+		case 20:
+			return K.EnumMember;
+		case 21:
+			return K.Constant;
 		case 22:
 			return K.Struct;
+		case 23:
+			return K.Event;
+		case 24:
+			return K.Operator;
+		case 25:
+			return K.TypeParameter;
 		default:
 			return K.Text;
 	}
@@ -547,16 +586,25 @@ function registerCodeCompletion(code: ResourceCodeHost): void {
 	for (const id of ids) {
 		monaco.languages.registerCompletionItemProvider(id, {
 			triggerCharacters: [".", ":", ">", "/", '"', "'", "@", "<", "$", "-"],
-			async provideCompletionItems(model, position, context) {
+			async provideCompletionItems(model, position, context, token) {
 				const target = modelTargets.get(model.uri.toString());
 				if (!target) return { suggestions: [] };
 				const word = model.getWordUntilPosition(position);
-				const range = {
+				const baseRange = {
 					startLineNumber: position.lineNumber,
 					endLineNumber: position.lineNumber,
 					startColumn: word.startColumn,
 					endColumn: word.endColumn,
 				};
+				const charBeforeWord =
+					word.startColumn > 1
+						? model.getValueInRange({
+								startLineNumber: position.lineNumber,
+								endLineNumber: position.lineNumber,
+								startColumn: word.startColumn - 1,
+								endColumn: word.startColumn,
+							})
+						: "";
 				let items: EditorCompletionItem[] = [];
 				try {
 					items = await completeCode({
@@ -570,20 +618,28 @@ function registerCodeCompletion(code: ResourceCodeHost): void {
 				} catch {
 					return { suggestions: [] };
 				}
+				if (token.isCancellationRequested) return { suggestions: [] };
 				return {
-					suggestions: items.map((item) => ({
-						label: item.label,
-						kind: toMonacoKind(item.kind),
-						insertText: item.insertText ?? item.label,
-						...(item.isSnippet
-							? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet }
-							: {}),
-						...(item.detail ? { detail: item.detail } : {}),
-						...(item.documentation ? { documentation: item.documentation } : {}),
-						...(item.sortText ? { sortText: item.sortText } : {}),
-						...(item.filterText ? { filterText: item.filterText } : {}),
-						range,
-					})),
+					suggestions: items.map((item) => {
+						const insertText = item.insertText ?? item.label;
+						const range =
+							charBeforeWord === "@" && insertText.startsWith("@")
+								? { ...baseRange, startColumn: baseRange.startColumn - 1 }
+								: baseRange;
+						return {
+							label: item.label,
+							kind: toMonacoKind(item.kind),
+							insertText,
+							...(item.isSnippet
+								? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet }
+								: {}),
+							...(item.detail ? { detail: item.detail } : {}),
+							...(item.documentation ? { documentation: item.documentation } : {}),
+							...(item.sortText ? { sortText: item.sortText } : {}),
+							...(item.filterText ? { filterText: item.filterText } : {}),
+							range,
+						};
+					}),
 				};
 			},
 		});

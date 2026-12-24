@@ -213,6 +213,30 @@ const CATALOG: readonly CatalogEntry[] = [
 	},
 ];
 
+const DOTNET_VERSION_CACHE_TTL_MS = 10 * 60_000;
+const DOTNET_FETCH_TIMEOUT_MS = 4_000;
+const MAX_NUGET_CATALOG_PROBES = 12;
+
+interface DotnetVersionCacheEntry {
+	at: number;
+	version: string | null;
+}
+
+const dotnetVersionCache = new Map<string, DotnetVersionCacheEntry>();
+const dotnetVersionInFlight = new Map<string, Promise<string | null>>();
+
+function dotnetSearchDirs(): string[] {
+	const dirs = [
+		join(homedir(), ".dotnet", "tools"),
+		join(homedir(), ".dotnet"),
+		"/usr/local/share/dotnet",
+	];
+	if (process.platform === "win32" && process.env.ProgramFiles) {
+		dirs.push(join(process.env.ProgramFiles, "dotnet"));
+	}
+	return dirs;
+}
+
 export function resolveLspBinary(bin: string): string | undefined {
 	const direct = Bun.which(bin);
 	if (direct) return direct;
@@ -220,20 +244,175 @@ export function resolveLspBinary(bin: string): string | undefined {
 		join(homedir(), ".bun", "bin"),
 		join(homedir(), ".cargo", "bin"),
 		join(homedir(), ".local", "bin"),
-		join(homedir(), ".dotnet", "tools"),
+		...dotnetSearchDirs(),
 		"/opt/homebrew/bin",
 		"/usr/local/bin",
 	];
+	const candidates = process.platform === "win32" ? [bin, `${bin}.exe`, `${bin}.cmd`] : [bin];
 	for (const dir of extraDirs) {
-		const candidate = join(dir, bin);
-		if (existsSync(candidate)) return candidate;
+		for (const name of candidates) {
+			const candidate = join(dir, name);
+			if (existsSync(candidate)) return candidate;
+		}
 	}
 	return undefined;
+}
+
+export function parseDotnetSdkMajors(output: string): number[] {
+	const majors = new Set<number>();
+	for (const rawLine of output.split(/\r?\n/)) {
+		const match = /^(\d+)\.\d+\.\d+/.exec(rawLine.trim());
+		if (match?.[1]) {
+			const major = Number.parseInt(match[1], 10);
+			if (Number.isFinite(major) && major > 0) majors.add(major);
+		}
+	}
+	return [...majors].sort((a, b) => a - b);
+}
+
+async function detectInstalledDotnetSdkMajors(): Promise<number[]> {
+	const dotnetBin = resolveLspBinary("dotnet");
+	if (!dotnetBin) return [];
+	try {
+		const proc = Bun.spawn([dotnetBin, "--list-sdks"], {
+			stdout: "pipe",
+			stderr: "ignore",
+			windowsHide: true,
+		});
+		const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+		if (code !== 0) return [];
+		return parseDotnetSdkMajors(stdout);
+	} catch {
+		return [];
+	}
+}
+
+export function extractDotnetToolTfmMajor(
+	packageEntries: readonly { fullName?: string }[],
+): number | null {
+	let best: number | null = null;
+	for (const entry of packageEntries) {
+		const name = entry.fullName ?? "";
+		const match = /^tools\/net(\d+)\.\d+\/.*DotnetToolSettings\.xml$/i.exec(name);
+		if (!match?.[1]) continue;
+		const major = Number.parseInt(match[1], 10);
+		if (Number.isFinite(major) && (best === null || major > best)) best = major;
+	}
+	return best;
+}
+
+async function fetchJsonWithTimeout(url: string): Promise<unknown> {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), DOTNET_FETCH_TIMEOUT_MS);
+	try {
+		const res = await fetch(url, { signal: controller.signal });
+		if (!res.ok) return null;
+		return await res.json();
+	} catch {
+		return null;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+interface NugetRegistrationLeaf {
+	catalogEntry?: {
+		"@id"?: string;
+		version?: string;
+		listed?: boolean;
+	};
+}
+
+interface NugetRegistrationPage {
+	"@id"?: string;
+	items?: NugetRegistrationLeaf[];
+}
+
+export async function resolveCompatibleDotnetToolVersion(
+	pkg: string,
+	installedMajorsOverride?: readonly number[],
+): Promise<string | null> {
+	const majors = installedMajorsOverride ?? (await detectInstalledDotnetSdkMajors());
+	const maxSdkMajor = majors.length > 0 ? Math.max(...majors) : null;
+	if (maxSdkMajor === null) return null;
+
+	const cacheKey = `${pkg.toLowerCase()}::${maxSdkMajor}`;
+	const cached = dotnetVersionCache.get(cacheKey);
+	if (cached && Date.now() - cached.at < DOTNET_VERSION_CACHE_TTL_MS) {
+		return cached.version;
+	}
+	const inflight = dotnetVersionInFlight.get(cacheKey);
+	if (inflight) return inflight;
+
+	const work = (async (): Promise<string | null> => {
+		const indexUrl = `https://api.nuget.org/v3/registration5-semver1/${pkg.toLowerCase()}/index.json`;
+		const indexData = (await fetchJsonWithTimeout(indexUrl)) as {
+			items?: NugetRegistrationPage[];
+		} | null;
+		const pages = indexData?.items;
+		if (!Array.isArray(pages) || pages.length === 0) return null;
+
+		let checked = 0;
+		let isLatestStable = true;
+		for (let p = pages.length - 1; p >= 0 && checked < MAX_NUGET_CATALOG_PROBES; p--) {
+			const page = pages[p];
+			if (!page) continue;
+			let leaves = page.items;
+			if ((!leaves || leaves.length === 0) && page["@id"]) {
+				const fullPage = (await fetchJsonWithTimeout(page["@id"])) as {
+					items?: NugetRegistrationLeaf[];
+				} | null;
+				leaves = fullPage?.items;
+			}
+			if (!Array.isArray(leaves)) continue;
+
+			for (let i = leaves.length - 1; i >= 0 && checked < MAX_NUGET_CATALOG_PROBES; i--) {
+				const ce = leaves[i]?.catalogEntry;
+				const version = ce?.version;
+				const catalogUrl = ce?.["@id"];
+				if (!version || !catalogUrl || version.includes("-") || ce?.listed === false) continue;
+				checked++;
+				const catalog = (await fetchJsonWithTimeout(catalogUrl)) as {
+					packageEntries?: { fullName?: string }[];
+				} | null;
+				if (!catalog?.packageEntries) continue;
+				const tfmMajor = extractDotnetToolTfmMajor(catalog.packageEntries);
+				if (tfmMajor === null) continue;
+				if (tfmMajor <= maxSdkMajor) {
+					const resolved = isLatestStable ? null : version;
+					dotnetVersionCache.set(cacheKey, { at: Date.now(), version: resolved });
+					return resolved;
+				}
+				isLatestStable = false;
+			}
+		}
+		return null;
+	})().finally(() => {
+		dotnetVersionInFlight.delete(cacheKey);
+	});
+
+	dotnetVersionInFlight.set(cacheKey, work);
+	return work;
+}
+
+function dotnetInstallArgs(pkg: string, version: string | null, noCache = false): string[] {
+	const args = ["tool", "install", "--global", pkg];
+	if (version) args.push("--version", version);
+	if (noCache) args.push("--no-cache");
+	return args;
+}
+
+function formatInstallCommand(entry: CatalogEntry, pinnedVersion: string | null = null): string {
+	if (entry.installerKind === "dotnet" && entry.packages[0] && pinnedVersion) {
+		return `dotnet tool install --global ${entry.packages[0]} --version ${pinnedVersion}`;
+	}
+	return entry.installCommand;
 }
 
 function toCatalogItem(
 	entry: CatalogEntry,
 	runningKeys: ReadonlySet<string>,
+	pinnedVersion: string | null = null,
 ): LspServerCatalogItem {
 	const resolvedPath = resolveLspBinary(entry.binary);
 	const installed = resolvedPath !== undefined;
@@ -259,7 +438,7 @@ function toCatalogItem(
 		...(resolvedPath ? { resolvedPath } : {}),
 		running: runningKeys.has(entry.serverKey),
 		installerKind: entry.installerKind,
-		installCommand: entry.installCommand,
+		installCommand: formatInstallCommand(entry, pinnedVersion),
 		canInstall,
 		canUninstall,
 	};
@@ -269,13 +448,35 @@ export function listLspCatalog(runningKeys: ReadonlySet<string>): LspServerCatal
 	return CATALOG.map((entry) => toCatalogItem(entry, runningKeys));
 }
 
+export async function listLspCatalogResolved(
+	runningKeys: ReadonlySet<string>,
+): Promise<LspServerCatalogItem[]> {
+	const sdkMajors = await detectInstalledDotnetSdkMajors();
+	return Promise.all(
+		CATALOG.map(async (entry) => {
+			if (
+				entry.installerKind === "dotnet" &&
+				entry.packages[0] &&
+				!resolveLspBinary(entry.binary) &&
+				sdkMajors.length > 0
+			) {
+				const pinned = await resolveCompatibleDotnetToolVersion(entry.packages[0], sdkMajors);
+				return toCatalogItem(entry, runningKeys, pinned);
+			}
+			return toCatalogItem(entry, runningKeys);
+		}),
+	);
+}
+
 async function runInstallerCommand(cmd: string[]): Promise<{ ok: boolean; output: string }> {
+	const dotnetPath = dotnetSearchDirs().join(process.platform === "win32" ? ";" : ":");
+	const sep = process.platform === "win32" ? ";" : ":";
 	const proc = Bun.spawn(cmd, {
 		stdout: "pipe",
 		stderr: "pipe",
 		env: {
 			...process.env,
-			PATH: `${join(homedir(), ".bun", "bin")}:${join(homedir(), ".dotnet", "tools")}:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ""}`,
+			PATH: `${join(homedir(), ".bun", "bin")}${sep}${dotnetPath}${sep}/opt/homebrew/bin${sep}/usr/local/bin${sep}${process.env.PATH ?? ""}`,
 		},
 	});
 	const [stdout, stderr, code] = await Promise.all([
@@ -302,12 +503,30 @@ export async function installLspServer(
 		};
 	}
 
+	if (entry.installerKind === "dotnet" && entry.packages[0]) {
+		const pkg = entry.packages[0];
+		const dotnetBin = resolveLspBinary("dotnet") ?? "dotnet";
+		const compatibleVersion = await resolveCompatibleDotnetToolVersion(pkg);
+		let result = await runInstallerCommand([
+			dotnetBin,
+			...dotnetInstallArgs(pkg, compatibleVersion, false),
+		]);
+		if (!result.ok && result.output.includes("DotnetToolSettings.xml")) {
+			result = await runInstallerCommand([
+				dotnetBin,
+				...dotnetInstallArgs(pkg, compatibleVersion, true),
+			]);
+		}
+		return {
+			...result,
+			item: toCatalogItem(entry, runningKeys, compatibleVersion),
+		};
+	}
+
 	const cmd =
 		entry.installerKind === "bun"
 			? [resolveLspBinary("bun") ?? "bun", "add", "-g", ...entry.packages]
-			: entry.installerKind === "dotnet"
-				? [resolveLspBinary("dotnet") ?? "dotnet", "tool", "install", "--global", ...entry.packages]
-				: [resolveLspBinary("brew") ?? "brew", "install", ...entry.packages];
+			: [resolveLspBinary("brew") ?? "brew", "install", ...entry.packages];
 
 	const result = await runInstallerCommand(cmd);
 	return {

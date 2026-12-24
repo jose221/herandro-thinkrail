@@ -28,7 +28,7 @@ still navigates instead of failing silently.
   markdown), and the index fallback for every navigation call.
 - **Public surface (barrel):** `completeEditorCode`, `diagnoseEditorCode`, `findEditorDefinition`, `findEditorReferences`,
   `findEditorImplementations`, `editorHover`, `resolveDocumentLinks`, `stopAllLspServers`, `setDiagnosticsPublisher`,
-  `getRunningLspKeys`, `listLspCatalog`, `installLspServer`, `uninstallLspServer`, `resolveLspBinary`, `NavigationInput`, `LspSandboxContext`.
+  `getRunningLspKeys`, `listLspCatalog`, `listLspCatalogResolved`, `installLspServer`, `uninstallLspServer`, `resolveLspBinary`, `NavigationInput`, `LspSandboxContext`.
 - **Allowed deps:** `contracts`, `search` (the shared symbol index used as fallback), `git` (its file
   list), Node/Bun APIs.
 - **Forbidden:** AI/LLM calls, Pi session state, importing host or web modules, background indexing or
@@ -43,7 +43,12 @@ still navigates instead of failing silently.
 
 A server starts only when a request needs it, is reused for the workspace's session, and is killed by
 its idle TTL or by eviction. Requests carry timeouts (completion 2.5 s, navigation 6 s, initialize
-45 s) so a wedged server can never hang the editor. Nothing is precomputed: `ide.definition`,
-`ide.references`, `ide.implementations` and `ide.hover` are issued when the user hovers, clicks or opens
-the references lens, and the index fallback reuses the mtime-cached, in-memory index from `search`.
-Dropping every language server still leaves a working IDE.
+45 s) so a wedged server can never hang the editor. Completion never blocks on a cold LSP start:
+while an LSP initializes in the background, `completeEditorCode` answers immediately from the
+on-demand workspace type/member & scope fallback (`workspaceTypes.ts` + `fallback.ts`), which infers
+local variables, multi-line parameters, `foreach`/`out var` types, chained receivers, partial/impl/
+receiver merges, inheritance, and observed member usages across all supported languages with
+mtime-cached in-memory snapshots. Nothing is precomputed: `ide.definition`, `ide.references`,
+`ide.implementations` and `ide.hover` are issued when the user hovers, clicks or opens the references
+lens, and the index fallback reuses the mtime-cached, in-memory index from `search`. Dropping every
+language server still leaves a working IDE.
