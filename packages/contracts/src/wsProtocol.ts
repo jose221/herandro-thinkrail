@@ -690,6 +690,10 @@ export const WS_METHODS = {
 	lspList: "lsp.list",
 	lspInstall: "lsp.install",
 	lspUninstall: "lsp.uninstall",
+	codeIndexStatus: "codeIndex.status",
+	codeIndexUsage: "codeIndex.usage",
+	codeIndexReindex: "codeIndex.reindex",
+	codeIndexClear: "codeIndex.clear",
 	ideSymbols: "ide.symbols",
 	ideUsages: "ide.usages",
 	ideDefinition: "ide.definition",
@@ -1085,6 +1089,7 @@ export const WS_CHANNELS = {
 	runsState: "runs.state",
 	runsGeneration: "runs.generation",
 	editorDiagnostics: "editor.diagnostics",
+	codeIndexStatus: "codeIndex.status",
 	piEvent: "pi.event",
 	piExtensionUi: "pi.extensionUi",
 	sessionCreated: "session.created",
@@ -1300,6 +1305,53 @@ export interface ClientErrorReport {
 
 export interface Ack {
 	ok: true;
+}
+
+export interface CodeIndexStatus {
+	workspaceRoot: string;
+	phase: "idle" | "indexing-project" | "indexing-deps" | "ready" | "error";
+	filesIndexed: number;
+	filesTotal: number;
+	typesCount: number;
+	membersCount: number;
+	depsIndexed: number;
+	depsTotal: number;
+	sizeBytes: number;
+	updatedAt: number;
+}
+
+export interface CodeIndexProjectUsage {
+	key: string;
+	workspaceRoot: string;
+	sizeBytes: number;
+	filesCount: number;
+	typesCount: number;
+	membersCount: number;
+	depsCount: number;
+	updatedAt: number;
+}
+
+export interface CodeIndexLibraryUsage {
+	key: string;
+	ecosystem: string;
+	packageName: string;
+	version: string;
+	sizeBytes: number;
+	typesCount: number;
+	membersCount: number;
+	referencedBy: number;
+	updatedAt: number;
+}
+
+export interface CodeIndexUsageSnapshot {
+	rootDir: string;
+	totalBytes: number;
+	projectsBytes: number;
+	librariesBytes: number;
+	orphanLibrariesCount: number;
+	orphanLibrariesBytes: number;
+	projects: CodeIndexProjectUsage[];
+	libraries: CodeIndexLibraryUsage[];
 }
 
 export interface ReviewSendResult {
@@ -1689,6 +1741,22 @@ export interface WsMethodMap {
 	"lsp.uninstall": {
 		params: { id: string };
 		result: { ok: boolean; output: string; item: LspServerCatalogItem };
+	};
+	"codeIndex.status": {
+		params: { workspaceId: string };
+		result: CodeIndexStatus;
+	};
+	"codeIndex.usage": {
+		params: Record<string, never>;
+		result: CodeIndexUsageSnapshot;
+	};
+	"codeIndex.reindex": {
+		params: { workspaceId: string };
+		result: { ok: boolean };
+	};
+	"codeIndex.clear": {
+		params: { scope: "project" | "orphans" | "all"; workspaceId?: string; projectKey?: string };
+		result: CodeIndexUsageSnapshot;
 	};
 	"ide.symbols": {
 		params: {

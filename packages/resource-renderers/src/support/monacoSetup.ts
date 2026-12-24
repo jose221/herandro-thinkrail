@@ -175,8 +175,8 @@ export function fileEditorOptions(
 		hideCursorInOverviewRuler: true,
 		...(editable
 			? {
-					quickSuggestions: { other: true, comments: false, strings: true },
-					quickSuggestionsDelay: 30,
+					quickSuggestions: { other: "on", comments: "off", strings: "on" },
+					quickSuggestionsDelay: 10,
 					suggestOnTriggerCharacters: true,
 					acceptSuggestionOnEnter: "on",
 					tabCompletion: "on",
@@ -208,7 +208,12 @@ interface FileModelInput {
 const modelTargets = new Map<string, { workspaceId: string; path: string }>();
 
 function fileModelUri({ scope, path }: FileModelInput) {
-	return monaco.Uri.parse(`${scope}/${path}`);
+	const safePath = path.startsWith("/") ? path : `/${path}`;
+	return monaco.Uri.from({
+		scheme: "thinkrail-file",
+		authority: scope.replace(/[^\w.-]/g, "_") || "editor",
+		path: safePath,
+	});
 }
 
 function createFileModel(input: FileModelInput) {
@@ -620,6 +625,7 @@ function registerCodeCompletion(code: ResourceCodeHost): void {
 				}
 				if (token.isCancellationRequested) return { suggestions: [] };
 				return {
+					incomplete: items.length >= 40,
 					suggestions: items.map((item) => {
 						const insertText = item.insertText ?? item.label;
 						const range =

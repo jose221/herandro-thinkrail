@@ -370,16 +370,22 @@ import {
 import { localesDir, readLocalLocales } from "../locales";
 import { logger } from "../log";
 import {
+	clearCodeIndex,
 	completeEditorCode,
 	diagnoseEditorCode,
 	editorHover,
 	findEditorDefinition,
 	findEditorImplementations,
 	findEditorReferences,
+	getCodeIndexStatus,
+	getCodeIndexUsage,
 	getRunningLspKeys,
 	installLspServer,
 	listLspCatalogResolved,
+	reindexWorkspaceFile,
+	removeProjectFromCodeIndex,
 	resolveDocumentLinks,
+	runWorkspaceIndex,
 	uninstallLspServer,
 } from "../lsp";
 import {
@@ -1180,8 +1186,9 @@ const handlers: WsHandlers = {
 		return { hasSpecs: project ? projectHasSpecs(project.path) : false };
 	},
 	"project.close": (params) => {
-		repositoryProject(params.id);
+		const project = repositoryProject(params.id);
 		closeProject(params.id);
+		removeProjectFromCodeIndex(project.path);
 		return { ok: true } as const;
 	},
 	"project.rename": (params) => {
@@ -1391,6 +1398,10 @@ const handlers: WsHandlers = {
 		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
 	}),
 	"workspace.remove": (params, ctx) => {
+		try {
+			const ws = getWorkspace(params.id);
+			if (ws.worktreePath) removeProjectFromCodeIndex(ws.worktreePath);
+		} catch {}
 		void archiveWorkspace(params.id, true, ctx.acp);
 		return { ok: true } as const;
 	},
@@ -1531,13 +1542,15 @@ const handlers: WsHandlers = {
 			p.maxBytes === undefined ? {} : { maxBytes: p.maxBytes },
 		);
 	},
-	"fs.writeFile": (p) => {
+	"fs.writeFile": (p, ctx) => {
 		void ensureWatch(p.workspaceId);
 		return withChangeLock(p.workspaceId, async () => {
 			const result = writeWorktreeFile(p.workspaceId, p.path, p.content, {
 				...(p.expectedHash !== undefined ? { expectedHash: p.expectedHash } : {}),
 				...(p.force ? { force: true } : {}),
 			});
+			const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+			if (workspaceRoot) reindexWorkspaceFile(workspaceRoot, p.path);
 			notifyWorkspacePathsChanged(p.workspaceId, result.written);
 			return { path: result.path, meta: result.meta };
 		});
@@ -1570,6 +1583,35 @@ const handlers: WsHandlers = {
 	"lsp.list": () => listLspCatalogResolved(getRunningLspKeys()),
 	"lsp.install": (p) => installLspServer(p.id, getRunningLspKeys()),
 	"lsp.uninstall": (p) => uninstallLspServer(p.id, getRunningLspKeys()),
+	"codeIndex.status": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) {
+			return {
+				workspaceRoot: "",
+				phase: "idle" as const,
+				filesIndexed: 0,
+				filesTotal: 0,
+				typesCount: 0,
+				membersCount: 0,
+				depsIndexed: 0,
+				depsTotal: 0,
+				sizeBytes: 0,
+				updatedAt: 0,
+			};
+		}
+		return getCodeIndexStatus(workspaceRoot);
+	},
+	"codeIndex.usage": () => getCodeIndexUsage(),
+	"codeIndex.reindex": (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (workspaceRoot) void runWorkspaceIndex(workspaceRoot, { force: true });
+		return { ok: true };
+	},
+	"codeIndex.clear": (p, ctx) => {
+		const workspaceRoot =
+			p.workspaceId && ctx.resolveWorkspaceCwd ? ctx.resolveWorkspaceCwd(p.workspaceId) : undefined;
+		return clearCodeIndex(p.scope, workspaceRoot, p.projectKey);
+	},
 	"ide.symbols": (p, ctx) => {
 		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
 		if (!workspaceRoot) return [];

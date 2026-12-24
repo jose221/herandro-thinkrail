@@ -28,12 +28,20 @@ still navigates instead of failing silently.
   markdown), and the index fallback for every navigation call.
 - **Public surface (barrel):** `completeEditorCode`, `diagnoseEditorCode`, `findEditorDefinition`, `findEditorReferences`,
   `findEditorImplementations`, `editorHover`, `resolveDocumentLinks`, `stopAllLspServers`, `setDiagnosticsPublisher`,
-  `getRunningLspKeys`, `listLspCatalog`, `listLspCatalogResolved`, `installLspServer`, `uninstallLspServer`, `resolveLspBinary`, `NavigationInput`, `LspSandboxContext`.
+  `getRunningLspKeys`, `listLspCatalog`, `listLspCatalogResolved`, `installLspServer`, `uninstallLspServer`, `resolveLspBinary`,
+  `clearCodeIndex`, `closeAllIndexDbs`, `ensureWorkspaceIndexed`, `getCodeIndexStatus`, `getCodeIndexUsage`,
+  `reindexWorkspaceFile`, `removeProjectFromCodeIndex`, `runWorkspaceIndex`, `setCodeIndexStatusPublisher`, `startAllProjectsIndexing`,
+  `NavigationInput`, `LspSandboxContext`.
 - **Allowed deps:** `contracts`, `search` (the shared symbol index used as fallback), `git` (its file
-  list), Node/Bun APIs.
-- **Forbidden:** AI/LLM calls, Pi session state, importing host or web modules, background indexing or
-  any on-disk cache — navigation is strictly on demand, so an idle editor costs no process, no RAM and
-  no bytes written.
+  list), `bun:sqlite`, Node/Bun APIs.
+- **Forbidden:** AI/LLM calls, Pi session state, importing host or web modules, or storing raw source
+  file contents inside the index.
+- **Code & library index:** compact WAL-mode `bun:sqlite` databases live under
+  `~/.thinkrail/code-index/` (`projects/<hash>.db` per workspace, `libs/<key>.db` deduplicated across
+  projects). Each connection caps its SQLite cache at ~2 MB with `mmap_size = 0` and closes after idle
+  timeout; each project DB caps at 32 MB (signatures/types/members only, no source code). Re-indexed
+  incrementally in background on startup and file save, and deleted (with orphan library pruning) when
+  a project/workspace is removed or cleared from Settings.
 - **Sandbox:** a caller that knows the workspace runs in a container passes `LspSandboxContext`; the
   server then starts as `docker exec -i -w <workspaceRoot> <container> <server>` and initializes with
   `processId: null`. Command resolution still prefers the project's `node_modules/.bin`; a bare command

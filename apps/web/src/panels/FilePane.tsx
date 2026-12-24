@@ -17,6 +17,7 @@ import {
 	RiSave3Line,
 } from "@remixicon/react";
 import {
+	type CodeIndexStatus,
 	type EditorDiagnostic,
 	type GitBlameLine,
 	type GitFileCommit,
@@ -24,6 +25,7 @@ import {
 	type IdeLocation,
 	type IdeNavigationSource,
 	type IdeUsagesMode,
+	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import {
@@ -114,6 +116,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const [historyCommits, setHistoryCommits] = useState<GitFileCommit[]>([]);
 	const [diagnostics, setDiagnostics] = useState<readonly EditorDiagnostic[]>([]);
 	const [problemsOpen, setProblemsOpen] = useState(false);
+	const [indexStatus, setIndexStatus] = useState<CodeIndexStatus | null>(null);
 	const [exportingPdf, setExportingPdf] = useState(false);
 	const viewerRef = useRef<HTMLDivElement>(null);
 	const setTabRenderer = useAppStore((state) => state.setTabRenderer);
@@ -216,6 +219,26 @@ export function FilePane({ tab }: { tab: FileTab }) {
 		window.addEventListener(IDE_USAGES_EVENT, onUsages);
 		return () => window.removeEventListener(IDE_USAGES_EVENT, onUsages);
 	}, [openUsages, tab.workspaceId, tab.path]);
+
+	useEffect(() => {
+		let cancelled = false;
+		const wsPath = selectWorkspaceById(useAppStore.getState(), tab.workspaceId)?.worktreePath;
+		void getTransport()
+			.request("codeIndex.status", { workspaceId: tab.workspaceId })
+			.then((status) => {
+				if (!cancelled && status.workspaceRoot) setIndexStatus(status);
+			})
+			.catch(() => {});
+		const unsub = getTransport().subscribe(WS_CHANNELS.codeIndexStatus, (raw) => {
+			const status = raw as CodeIndexStatus | undefined;
+			if (!status || (wsPath && status.workspaceRoot !== wsPath)) return;
+			setIndexStatus(status);
+		});
+		return () => {
+			cancelled = true;
+			unsub();
+		};
+	}, [tab.workspaceId]);
 
 	const reviews = reviewable ? [review.worktree] : [];
 	const opensInBrowser = useOpensInBrowser(tab.path);
@@ -802,6 +825,31 @@ export function FilePane({ tab }: { tab: FileTab }) {
 						</button>
 					</div>
 					<div className="flex items-center gap-12">
+						{indexStatus && indexStatus.phase !== "idle" ? (
+							<button
+								type="button"
+								data-testid="file-pane-index-status"
+								onClick={() =>
+									void getTransport().request("codeIndex.reindex", {
+										workspaceId: tab.workspaceId,
+									})
+								}
+								title={t("panels.filePane.indexReindexHint")}
+								className="rounded-xs px-4 py-2 tabular-nums text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+							>
+								{indexStatus.phase === "indexing-project"
+									? t("panels.filePane.indexingProject", {
+											done: indexStatus.filesIndexed,
+											total: indexStatus.filesTotal,
+										})
+									: indexStatus.phase === "indexing-deps"
+										? t("panels.filePane.indexingDeps", {
+												done: indexStatus.depsIndexed,
+												total: indexStatus.depsTotal,
+											})
+										: t("panels.filePane.indexReady", { types: indexStatus.typesCount })}
+							</button>
+						) : null}
 						{diagnosticSource ? <span className="text-text-subtle">{diagnosticSource}</span> : null}
 						{resource.language ? <span className="uppercase">{resource.language}</span> : null}
 						<span>

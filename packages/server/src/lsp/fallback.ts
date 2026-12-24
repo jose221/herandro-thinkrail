@@ -1,5 +1,13 @@
 import type { EditorCompletionItem } from "@thinkrail/contracts";
 import {
+	ensureWorkspaceIndexed,
+	findIndexedReturnType,
+	getCodeIndexStatus,
+	hasIndexedType,
+	queryIndexedSymbols,
+	queryIndexedTypeMembers,
+} from "./codeIndexer";
+import {
 	cleanTypeName,
 	collectObservedMembers,
 	collectWorkspaceSymbols,
@@ -994,8 +1002,11 @@ export async function fallbackCompletions(input: {
 	const activeSnapshot = { path: activePath, ...activeDecl };
 	const scope = analyzeLocalScope(input.text, input.line, activeDecl.types);
 
+	// Kick off persistent incremental SQLite + shared library indexing in background (never blocks typing)
+	ensureWorkspaceIndexed(input.workspaceRoot);
+	const indexReady = getCodeIndexStatus(input.workspaceRoot).typesCount > 0;
 	const [cache, libsByLang] = await Promise.all([
-		loadWorkspaceTypeCache(input.workspaceRoot),
+		indexReady ? Promise.resolve(null) : loadWorkspaceTypeCache(input.workspaceRoot),
 		readWorkspaceLibraries(input.workspaceRoot),
 	]);
 
@@ -1012,23 +1023,132 @@ export async function fallbackCompletions(input: {
 
 	if (context.mode === "member") {
 		const isStaticAccess = context.separator === "::";
+		const resolveIndexedLocal = (
+			name: string,
+			visiting: Set<string>,
+		): { typeName?: string | undefined; rawType?: string | undefined } | null => {
+			if (visiting.has(name)) return null;
+			visiting.add(name);
+			const local = scope.locals.get(name);
+			if (local) {
+				if (local.typeName || local.rawType) {
+					return {
+						...(local.typeName ? { typeName: local.typeName } : {}),
+						...(local.rawType ? { rawType: local.rawType } : {}),
+					};
+				}
+				if (local.callExpr) {
+					const recvName = local.callExpr.receiverChain[0];
+					if (recvName) {
+						const recvType = resolveIndexedLocal(recvName, visiting)?.typeName;
+						if (recvType) {
+							const member = queryIndexedTypeMembers(
+								input.workspaceRoot,
+								recvType,
+								activeSnapshot,
+							).find((m) => m.name === local.callExpr?.funcName);
+							if (member?.typeName || member?.rawType) {
+								return {
+									...(member.typeName ? { typeName: member.typeName } : {}),
+									...(member.rawType ? { rawType: member.rawType } : {}),
+								};
+							}
+						}
+					}
+					return findIndexedReturnType(input.workspaceRoot, local.callExpr.funcName);
+				}
+				if (local.iterableChain?.[0]) {
+					const target = resolveIndexedLocal(local.iterableChain[0], visiting);
+					const elem = unwrapCollectionElementType(target?.rawType ?? target?.typeName);
+					if (elem) return { typeName: elem, rawType: elem };
+				}
+				if (local.dictValueChain?.[0]) {
+					const target = resolveIndexedLocal(local.dictValueChain[0], visiting);
+					const valRaw = unwrapDictionaryValueType(target?.rawType);
+					if (valRaw) {
+						return {
+							rawType: valRaw,
+							...(cleanTypeName(valRaw) ? { typeName: cleanTypeName(valRaw) } : {}),
+						};
+					}
+				}
+				if (local.assignChain?.[0]) {
+					return resolveIndexedLocal(local.assignChain[0], visiting);
+				}
+			}
+			if (name === "this" || name === "self") {
+				return scope.enclosingType
+					? { typeName: scope.enclosingType.name, rawType: scope.enclosingType.name }
+					: null;
+			}
+			if (scope.enclosingType) {
+				const selfMembers = queryIndexedTypeMembers(
+					input.workspaceRoot,
+					scope.enclosingType.name,
+					activeSnapshot,
+				);
+				const field = selfMembers.find((m) => m.name === name);
+				if (field?.typeName || field?.rawType) {
+					return {
+						...(field.typeName ? { typeName: field.typeName } : {}),
+						...(field.rawType ? { rawType: field.rawType } : {}),
+					};
+				}
+			}
+			if (hasIndexedType(input.workspaceRoot, name)) {
+				return { typeName: name, rawType: name };
+			}
+			return null;
+		};
+
 		const targetType = context.newType
 			? { typeName: context.newType, rawType: context.newType }
-			: resolveChainType(context.receiverChain, scope, cache, activeSnapshot, new Set());
+			: cache
+				? resolveChainType(context.receiverChain, scope, cache, activeSnapshot, new Set())
+				: (() => {
+						const head = context.receiverChain[0];
+						if (!head) return null;
+						const resolvedHead = resolveIndexedLocal(head, new Set());
+						if (!resolvedHead?.typeName) return null;
+						let current = resolvedHead;
+						for (let i = 1; i < context.receiverChain.length; i++) {
+							const seg = context.receiverChain[i];
+							if (!seg || !current.typeName) break;
+							const members = queryIndexedTypeMembers(
+								input.workspaceRoot,
+								current.typeName,
+								activeSnapshot,
+							);
+							const next = members.find((m) => m.name === seg);
+							if (!next?.typeName) return null;
+							current = {
+								typeName: next.typeName,
+								...(next.rawType ? { rawType: next.rawType } : {}),
+							};
+						}
+						return current;
+					})();
 
 		const matches: { item: EditorCompletionItem; bucket: string; score: number }[] = [];
 
-		// 1. Resolved type members (current file + workspace + partials/impls + inheritance)
+		// 1. Resolved type members (SQLite project + shared library DBs + active file + partials/impls + inheritance)
 		if (targetType?.typeName) {
-			const members = resolveTypeMembers(cache, targetType.typeName, activeSnapshot);
+			const members =
+				indexReady || !cache
+					? queryIndexedTypeMembers(input.workspaceRoot, targetType.typeName, activeSnapshot)
+					: resolveTypeMembers(cache, targetType.typeName, activeSnapshot);
 			let idx = 0;
 			for (const member of members) {
 				const score = matchScore(member.name, context.prefix);
 				if (score === null) continue;
 				const bucket = member.inheritedFrom ? "01" : "00";
 				const rank = isStaticAccess && !member.isStatic ? idx++ + 500 : idx++;
+				const pkgLabel =
+					"packageName" in member && typeof member.packageName === "string"
+						? member.packageName
+						: undefined;
 				matches.push({
-					item: memberToItem(member, targetType.typeName, bucket, score, rank),
+					item: memberToItem(member, pkgLabel ?? targetType.typeName, bucket, score, rank),
 					bucket,
 					score,
 				});
@@ -1087,25 +1207,46 @@ export async function fallbackCompletions(input: {
 			}
 		}
 
-		// 4. If nothing resolved (e.g. namespace prefix like System.Collections), offer matching workspace symbols
+		// 4. If nothing resolved (e.g. namespace prefix or external type), query indexed project + library symbols
 		if (matches.length === 0 && context.prefix.length >= 1) {
-			const wsSymbols = collectWorkspaceSymbols(cache, activePath);
-			let idx = 0;
-			for (const sym of wsSymbols) {
-				const score = matchScore(sym.name, context.prefix);
-				if (score === null) continue;
-				matches.push({
-					item: {
-						label: sym.name,
-						kind: sym.kind,
-						detail: sym.detail,
-						filterText: sym.name,
-						sortText: makeSortText("05", score, idx++, sym.name),
-					},
-					bucket: "05",
-					score,
-				});
-				if (matches.length >= MAX_RESULTS) break;
+			if (indexReady) {
+				const idxSymbols = queryIndexedSymbols(input.workspaceRoot, context.prefix, MAX_RESULTS);
+				let idx = 0;
+				for (const sym of idxSymbols) {
+					const score = matchScore(sym.name, context.prefix);
+					if (score === null) continue;
+					matches.push({
+						item: {
+							label: sym.name,
+							kind: sym.kind,
+							detail: sym.detail,
+							filterText: sym.name,
+							sortText: makeSortText(sym.isExternal ? "06" : "05", score, idx++, sym.name),
+						},
+						bucket: sym.isExternal ? "06" : "05",
+						score,
+					});
+					if (matches.length >= MAX_RESULTS) break;
+				}
+			} else if (cache) {
+				const wsSymbols = collectWorkspaceSymbols(cache, activePath);
+				let idx = 0;
+				for (const sym of wsSymbols) {
+					const score = matchScore(sym.name, context.prefix);
+					if (score === null) continue;
+					matches.push({
+						item: {
+							label: sym.name,
+							kind: sym.kind,
+							detail: sym.detail,
+							filterText: sym.name,
+							sortText: makeSortText("05", score, idx++, sym.name),
+						},
+						bucket: "05",
+						score,
+					});
+					if (matches.length >= MAX_RESULTS) break;
+				}
 			}
 		}
 
@@ -1126,7 +1267,16 @@ export async function fallbackCompletions(input: {
 		for (const local of localsSorted) {
 			const score = matchScore(local.name, context.prefix);
 			if (score === null) continue;
-			const resolved = resolveBindingType(local, scope, cache, activeSnapshot, new Set());
+			const resolved = cache
+				? resolveBindingType(local, scope, cache, activeSnapshot, new Set())
+				: local.typeName || local.rawType
+					? {
+							...(local.typeName ? { typeName: local.typeName } : {}),
+							...(local.rawType ? { rawType: local.rawType } : {}),
+						}
+					: local.callExpr
+						? findIndexedReturnType(input.workspaceRoot, local.callExpr.funcName)
+						: null;
 			const typeLabel = resolved?.rawType ?? resolved?.typeName;
 			ranked.push({
 				label: local.name,
@@ -1144,7 +1294,10 @@ export async function fallbackCompletions(input: {
 
 	// 2. Enclosing class / struct / impl members
 	if (scope.enclosingType && context.mode === "identifier") {
-		const members = resolveTypeMembers(cache, scope.enclosingType.name, activeSnapshot);
+		const members =
+			indexReady || !cache
+				? queryIndexedTypeMembers(input.workspaceRoot, scope.enclosingType.name, activeSnapshot)
+				: resolveTypeMembers(cache, scope.enclosingType.name, activeSnapshot);
 		let idx = 0;
 		for (const member of members) {
 			const score = matchScore(member.name, context.prefix);
@@ -1192,21 +1345,38 @@ export async function fallbackCompletions(input: {
 		}
 	}
 
-	// 4. Workspace declarations (classes, interfaces, structs, functions)
+	// 4. Workspace & installed library declarations (SQLite index when ready, else in-memory fallback)
 	if (context.mode === "identifier" || context.mode === "import" || context.mode === "attribute") {
-		const wsSymbols = collectWorkspaceSymbols(cache, activePath);
-		let idx = 0;
-		const bucket = context.mode === "import" ? "02" : "05";
-		for (const sym of wsSymbols) {
-			const score = matchScore(sym.name, context.prefix);
-			if (score === null) continue;
-			ranked.push({
-				label: sym.name,
-				kind: sym.kind,
-				detail: sym.detail,
-				filterText: sym.name,
-				sortText: makeSortText(bucket, score, sym.sameDir ? idx++ : idx++ + 500, sym.name),
-			});
+		if (indexReady) {
+			const idxSymbols = queryIndexedSymbols(input.workspaceRoot, context.prefix, MAX_RESULTS);
+			let idx = 0;
+			for (const sym of idxSymbols) {
+				const score = matchScore(sym.name, context.prefix);
+				if (score === null) continue;
+				const bucket = context.mode === "import" ? "02" : sym.isExternal ? "06" : "05";
+				ranked.push({
+					label: sym.name,
+					kind: sym.kind,
+					detail: sym.importHint ? `${sym.importHint} · ${sym.detail}` : sym.detail,
+					filterText: sym.name,
+					sortText: makeSortText(bucket, score, idx++, sym.name),
+				});
+			}
+		} else if (cache) {
+			const wsSymbols = collectWorkspaceSymbols(cache, activePath);
+			let idx = 0;
+			const bucket = context.mode === "import" ? "02" : "05";
+			for (const sym of wsSymbols) {
+				const score = matchScore(sym.name, context.prefix);
+				if (score === null) continue;
+				ranked.push({
+					label: sym.name,
+					kind: sym.kind,
+					detail: sym.detail,
+					filterText: sym.name,
+					sortText: makeSortText(bucket, score, sym.sameDir ? idx++ : idx++ + 500, sym.name),
+				});
+			}
 		}
 	}
 

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { SettingsNotice, SettingsPage } from "@/settingsKit";
 import { toast } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { CodeIndexSettingsSection } from "./CodeIndexSettingsSection";
 
 type CatalogFilter = "all" | "installed" | "available";
 
@@ -113,6 +114,8 @@ export function CodeLanguagesSettings() {
 					<span>{t("settings.codeLanguages.treeSitterNote")}</span>
 				</span>
 			</SettingsNotice>
+
+			<CodeIndexSettingsSection />
 
 			{failed && (
 				<SettingsNotice variant="warning">{t("settings.codeLanguages.loadFailed")}</SettingsNotice>

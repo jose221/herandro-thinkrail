@@ -196,7 +196,13 @@ import { ignoredPaths } from "../git";
 import { forgetImageSession, resetImages, serveImage, setImageSource } from "../images";
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
-import { setDiagnosticsPublisher, stopAllLspServers } from "../lsp";
+import {
+	closeAllIndexDbs,
+	setCodeIndexStatusPublisher,
+	setDiagnosticsPublisher,
+	startAllProjectsIndexing,
+	stopAllLspServers,
+} from "../lsp";
 import { dataDir, loadWorkspaces } from "../persistence";
 import {
 	getProjects,
@@ -1997,6 +2003,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setDiagnosticsPublisher((push) => {
 		publishScoped(WS_CHANNELS.editorDiagnostics, push);
 	});
+	setCodeIndexStatusPublisher((status) => {
+		publishScoped(WS_CHANNELS.codeIndexStatus, status);
+	});
+	startAllProjectsIndexing(
+		listProjects()
+			.filter((p) => !isChatsContainer(p))
+			.map((p) => p.path),
+	);
 	setModelListingPublisher(publishProviderChanged);
 
 	const initialConfig = getConfig();
@@ -2204,6 +2218,7 @@ function restoreSeamDefaults(): void {
 	setAndroidStatusPublisher(null);
 	setToolRevealPublisher(null);
 	stopAllLspServers();
+	closeAllIndexDbs();
 }
 
 async function serveStatic(pathname: string, staticDir: string): Promise<Response> {
