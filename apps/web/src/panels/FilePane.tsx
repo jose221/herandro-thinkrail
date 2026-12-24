@@ -3,10 +3,17 @@ import {
 	RiCloseCircleLine,
 	RiCloseLine,
 	RiCodeSSlashLine,
+	RiDownloadLine,
 	RiErrorWarningLine,
+	RiExternalLinkLine,
+	RiFileCopyLine,
+	RiFilePdf2Line,
+	RiFolderOpenLine,
 	RiGroupLine,
 	RiHistoryLine,
 	RiInformationLine,
+	RiLinkM,
+	RiMoreFill,
 	RiSave3Line,
 } from "@remixicon/react";
 import {
@@ -32,23 +39,45 @@ import {
 	useRendererSelection,
 } from "@thinkrail/resource-renderers";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@thinkrail/ui/dropdown-menu";
 import { FileTypeIcon } from "@thinkrail/ui/file-icon";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { Toolbar } from "@thinkrail/ui/toolbar";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { isPhoneViewport } from "../lib";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { copyText, fileName, isPhoneViewport } from "../lib";
 import {
 	EMPTY_WORKSPACE_DEBUG_STATE,
 	type FileTab,
 	selectWorkspaceById,
+	toast,
 	useAppStore,
 } from "../store";
-import { getTransport } from "../transport";
+import { errorText, getTransport } from "../transport";
 import { supportsDebug, toggleWorkspaceBreakpoint } from "./debugActions";
 import { FileUsagesPanel } from "./FileUsagesPanel";
-import { saveFileTab, supportsEditorCoding } from "./fileTreeActions";
+import {
+	copyWorkspacePath,
+	openWithDefaultApp,
+	revealInFileManager,
+	saveFileTab,
+	supportsEditorCoding,
+	supportsFsOpenExternally,
+	supportsFsReveal,
+} from "./fileTreeActions";
+import {
+	copyRichMarkdownHtml,
+	extractReportTitle,
+	triggerFileDownload,
+} from "./markdownReportExport";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
-import { openFileAtLine } from "./openTabs";
+import { openFileAtLine, openFileInTab } from "./openTabs";
+import { useFileManagerReveal } from "./RevealMenuItems";
 import { resourceBytesUrl, useResetViewStateOnImplementationChange } from "./resourcePane";
 import { reviewFlagFor } from "./reviewModel";
 import { SendReviewButton } from "./SendReviewButton";
@@ -85,8 +114,15 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const [historyCommits, setHistoryCommits] = useState<GitFileCommit[]>([]);
 	const [diagnostics, setDiagnostics] = useState<readonly EditorDiagnostic[]>([]);
 	const [problemsOpen, setProblemsOpen] = useState(false);
+	const [exportingPdf, setExportingPdf] = useState(false);
+	const viewerRef = useRef<HTMLDivElement>(null);
 	const setTabRenderer = useAppStore((state) => state.setTabRenderer);
 	const codingSupported = useAppStore((state) => supportsEditorCoding(state.protocolVersion));
+	const revealSupported = useAppStore((state) => supportsFsReveal(state.protocolVersion));
+	const openExternalSupported = useAppStore((state) =>
+		supportsFsOpenExternally(state.protocolVersion),
+	);
+	const revealLabel = useFileManagerReveal().label;
 	const debugSupported = useAppStore((state) => supportsDebug(state.protocolVersion));
 	const debugState = useAppStore(
 		(state) => state.debugByWorkspace[tab.workspaceId] ?? EMPTY_WORKSPACE_DEBUG_STATE,
@@ -269,8 +305,67 @@ export function FilePane({ tab }: { tab: FileTab }) {
 		}
 	};
 
+	const isMarkdown = /\.(md|mdx)$/i.test(tab.path);
+	const handleCopyMarkdown = useCallback(() => {
+		void copyText(displayedText ?? "").then((ok) => {
+			if (ok) toast.success(t("panels.filePane.copyMarkdownDone"));
+		});
+	}, [displayedText, t]);
+
+	const handleCopyRichHtml = useCallback(() => {
+		const article = viewerRef.current?.querySelector("article") ?? null;
+		void copyRichMarkdownHtml(article, displayedText ?? "").then((ok) => {
+			if (ok) toast.success(t("panels.filePane.copyRichHtmlDone"));
+		});
+	}, [displayedText, t]);
+
+	const handleDownloadMarkdown = useCallback(() => {
+		triggerFileDownload(fileName(tab.path), displayedText ?? "", "text/markdown;charset=utf-8");
+	}, [displayedText, tab.path]);
+
+	const handleExportPdf = useCallback(async () => {
+		if (exportingPdf) return;
+		const article = viewerRef.current?.querySelector("article");
+		const fallbackHtml = `<pre class="tr-code-text">${(displayedText ?? "")
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")}</pre>`;
+		const bodyHtml = article?.innerHTML ?? fallbackHtml;
+		const title = extractReportTitle(displayedText ?? "", tab.path);
+		setExportingPdf(true);
+		try {
+			const res = await getTransport().request("fs.exportPdf", {
+				workspaceId: tab.workspaceId,
+				path: tab.path,
+				bodyHtml,
+				title,
+			});
+			if (res.ok && res.path) {
+				toast.success(t("panels.filePane.exportPdfDone", { path: res.path }));
+				void openFileInTab(tab.workspaceId, res.path, "keep");
+				return;
+			}
+			if (res.fallbackHtml) {
+				const stem = fileName(tab.path).replace(/\.(md|mdx)$/i, "");
+				triggerFileDownload(`${stem}.report.html`, res.fallbackHtml, "text/html;charset=utf-8");
+				toast.info(t("panels.filePane.exportHtmlFallback"));
+				return;
+			}
+			toast.error(t("panels.filePane.exportPdfFailed"));
+		} catch (error) {
+			toast.error(errorText(error), t("panels.filePane.exportPdfFailed"));
+		} finally {
+			setExportingPdf(false);
+		}
+	}, [displayedText, exportingPdf, t, tab.path, tab.workspaceId]);
+
 	const showToolbar =
-		canEdit || candidates.length >= 2 || fileHasDraft || opensInBrowser || Boolean(tab.dirty);
+		canEdit ||
+		isMarkdown ||
+		candidates.length >= 2 ||
+		fileHasDraft ||
+		opensInBrowser ||
+		Boolean(tab.dirty);
 
 	return (
 		<div data-file-pane className="flex h-full min-h-0 flex-col">
@@ -323,6 +418,88 @@ export function FilePane({ tab }: { tab: FileTab }) {
 						) : null}
 						<OpenInBrowserButton workspaceId={tab.workspaceId} path={tab.path} />
 						<SendReviewButton workspaceId={tab.workspaceId} path={tab.path} />
+						{isMarkdown ? (
+							<>
+								<IconButton
+									size="s"
+									variant="ghost"
+									icon={RiFileCopyLine}
+									label={t("panels.filePane.copyMarkdown")}
+									data-testid="file-pane-copy-md"
+									onClick={handleCopyMarkdown}
+								/>
+								<Button
+									size="s"
+									variant="ghost"
+									iconLeft={RiFilePdf2Line}
+									data-testid="file-pane-export-pdf"
+									disabled={exportingPdf}
+									onClick={() => void handleExportPdf()}
+								>
+									{exportingPdf
+										? t("panels.filePane.exportingPdf")
+										: t("panels.filePane.exportPdf")}
+								</Button>
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<IconButton
+											size="s"
+											variant="ghost"
+											icon={RiMoreFill}
+											label={t("panels.filePane.exportActions")}
+											data-testid="file-pane-md-actions"
+										/>
+									</DropdownMenuTrigger>
+									<DropdownMenuContent align="end" className="min-w-192">
+										<DropdownMenuItem onSelect={handleCopyMarkdown}>
+											<RiFileCopyLine className="size-14" aria-hidden="true" />
+											{t("panels.filePane.copyMarkdown")}
+										</DropdownMenuItem>
+										<DropdownMenuItem onSelect={handleCopyRichHtml}>
+											<RiCodeSSlashLine className="size-14" aria-hidden="true" />
+											{t("panels.filePane.copyRichHtml")}
+										</DropdownMenuItem>
+										<DropdownMenuItem onSelect={handleDownloadMarkdown}>
+											<RiDownloadLine className="size-14" aria-hidden="true" />
+											{t("panels.filePane.downloadMd")}
+										</DropdownMenuItem>
+										<DropdownMenuItem onSelect={() => void handleExportPdf()}>
+											<RiFilePdf2Line className="size-14" aria-hidden="true" />
+											{t("panels.filePane.exportPdf")}
+										</DropdownMenuItem>
+										<DropdownMenuSeparator />
+										<DropdownMenuItem
+											onSelect={() => copyWorkspacePath(tab.workspaceId, tab.path, true)}
+										>
+											<RiLinkM className="size-14" aria-hidden="true" />
+											{t("panels.filePane.copyAbsPath")}
+										</DropdownMenuItem>
+										<DropdownMenuItem
+											onSelect={() => copyWorkspacePath(tab.workspaceId, tab.path, false)}
+										>
+											<RiLinkM className="size-14" aria-hidden="true" />
+											{t("panels.filePane.copyRelPath")}
+										</DropdownMenuItem>
+										{revealSupported ? (
+											<DropdownMenuItem
+												onSelect={() => revealInFileManager(tab.workspaceId, tab.path)}
+											>
+												<RiFolderOpenLine className="size-14" aria-hidden="true" />
+												{t(revealLabel)}
+											</DropdownMenuItem>
+										) : null}
+										{openExternalSupported ? (
+											<DropdownMenuItem
+												onSelect={() => openWithDefaultApp(tab.workspaceId, tab.path)}
+											>
+												<RiExternalLinkLine className="size-14" aria-hidden="true" />
+												{t("panels.filePane.openDefault")}
+											</DropdownMenuItem>
+										) : null}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							</>
+						) : null}
 						{sourceSurface ? (
 							<>
 								<Button
@@ -416,7 +593,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				{...(placedThreadIds ? { placedThreadIds } : {})}
 				onSelectRenderer={(rendererId) => setTabRenderer(tab.workspaceId, tab.id, rendererId)}
 			/>
-			<div className="relative min-h-0 flex-1">
+			<div ref={viewerRef} className="relative min-h-0 flex-1">
 				<Suspense fallback={loading}>
 					<RendererView
 						key={implementationKey}

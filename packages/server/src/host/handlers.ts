@@ -302,6 +302,7 @@ import {
 	createWorktreeDir,
 	createWorktreeFile,
 	deleteWorktreeEntry,
+	exportHtmlToPdf,
 	moveWorktreeEntry,
 	readDir,
 	readFile,
@@ -1700,6 +1701,20 @@ const handlers: WsHandlers = {
 	"fs.openExternally": (p) => {
 		openWithDefaultApp(resolveWorktreeFile(p.workspaceId, p.path));
 		return { ok: true };
+	},
+	"fs.exportPdf": async (p, ctx) => {
+		const workspaceRoot = ctx.resolveWorkspaceCwd?.(p.workspaceId);
+		if (!workspaceRoot) return { ok: false, error: "INVALID_PATH" as const };
+		const result = await exportHtmlToPdf({
+			worktreeRoot: workspaceRoot,
+			sourcePath: p.path,
+			bodyHtml: p.bodyHtml,
+			title: p.title,
+		});
+		if (result.ok && result.path) {
+			notifyWorkspacePathsChanged(p.workspaceId, [result.path]);
+		}
+		return result;
 	},
 	"artifacts.list": (p) => {
 		void ensureWatch(p.workspaceId);

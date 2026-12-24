@@ -708,6 +708,7 @@ export const WS_METHODS = {
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
 	fsOpenExternally: "fs.openExternally",
+	fsExportPdf: "fs.exportPdf",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -1789,6 +1790,17 @@ export interface WsMethodMap {
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
 	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.exportPdf": {
+		params: { workspaceId: string; path: string; bodyHtml: string; title: string };
+		result: {
+			ok: boolean;
+			path?: string;
+			absolutePath?: string;
+			engine?: string;
+			fallbackHtml?: string;
+			error?: "NO_BROWSER" | "RENDER_FAILED" | "INVALID_PATH";
+		};
+	};
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };

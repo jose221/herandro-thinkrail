@@ -227,7 +227,10 @@ export default function MarkdownPreview({
 					{...reading}
 					className={`${PREVIEW_SCROLLER} ${READING_SURFACE_CLASS}`}
 				>
-					<article ref={articleRef} className="mx-auto max-w-[78ch] px-24 py-16">
+					<article
+						ref={articleRef}
+						className="mx-auto max-w-[78ch] cursor-text select-text px-24 py-16"
+					>
 						<MarkdownDocument
 							content={text}
 							workspaceId={workspaceId}
@@ -286,7 +289,10 @@ export default function MarkdownPreview({
 						: cards;
 					const segments = splicedSegments(stripped, rawOffset, inserts);
 					return (
-						<article ref={articleRef} className="mx-auto max-w-[78ch] px-24 py-16">
+						<article
+							ref={articleRef}
+							className="mx-auto max-w-[78ch] cursor-text select-text px-24 py-16"
+						>
 							{segments.map((segment) => (
 								<div key={segment.key}>
 									{segment.text && (

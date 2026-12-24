@@ -7,6 +7,12 @@ export {
 	resourceMeta,
 } from "./content";
 export {
+	type ExportPdfResult,
+	exportHtmlToPdf,
+	findPdfBrowser,
+	resolvePdfOutputPath,
+} from "./exportPdf";
+export {
 	readableFileSize,
 	readDir,
 	readFile,
@@ -24,3 +30,8 @@ export {
 	renameWorktreeEntry,
 	writeWorktreeFile,
 } from "./mutations";
+export {
+	buildStyledReportHtml,
+	extractReportTitle,
+	stripUnsafeHtml,
+} from "./reportTemplate";
