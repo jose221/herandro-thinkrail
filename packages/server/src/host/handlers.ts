@@ -2524,6 +2524,12 @@ const handlers: WsHandlers = {
 	},
 	"sandbox.usage": (params) => sandboxManager().usage(params.environmentId),
 	"sandbox.denials": (params) => sandboxManager().denials(params.environmentId, params.limit),
+	"sandbox.links.list": () => sandboxManager().serviceLinks(),
+	"sandbox.links.create": (params) => sandboxManager().createServiceLink(params),
+	"sandbox.links.remove": async (params) => {
+		await sandboxManager().removeServiceLink(params.id);
+		return { ok: true } as const;
+	},
 	"sandbox.terminal.status": (params) => {
 		getWorkspace(params.workspaceId);
 		const target = sandboxTargetForWorkspace(params.workspaceId);

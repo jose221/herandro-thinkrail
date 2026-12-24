@@ -4,6 +4,7 @@ import {
 	DEFAULT_SANDBOX_SETTINGS,
 	type ProjectSandboxPolicy,
 	type SandboxEnvironment,
+	type SandboxServiceLink,
 	type SandboxSettings,
 	type WorkspaceSandboxOverride,
 } from "@thinkrail/contracts";
@@ -15,6 +16,7 @@ export interface SandboxStoreFile {
 	environments: SandboxEnvironment[];
 	projects: Record<string, ProjectSandboxPolicy>;
 	workspaces: Record<string, WorkspaceSandboxOverride>;
+	links?: SandboxServiceLink[];
 }
 
 function emptyValue(): SandboxStoreFile {
@@ -28,6 +30,7 @@ function emptyValue(): SandboxStoreFile {
 		environments: [],
 		projects: {},
 		workspaces: {},
+		links: [],
 	};
 }
 
@@ -68,6 +71,18 @@ function normalize(value: unknown): SandboxStoreFile {
 		workspaces: isRecord(value.workspaces)
 			? (value.workspaces as Record<string, WorkspaceSandboxOverride>)
 			: {},
+		links: Array.isArray(value.links)
+			? value.links.filter(
+					(entry): entry is SandboxServiceLink =>
+						isRecord(entry) &&
+						typeof entry.id === "string" &&
+						typeof entry.sourceEnvironmentId === "string" &&
+						typeof entry.targetEnvironmentId === "string" &&
+						typeof entry.targetPort === "number" &&
+						typeof entry.alias === "string" &&
+						typeof entry.listenPort === "number",
+				)
+			: [],
 	};
 }
 
@@ -99,6 +114,24 @@ export class SandboxStore {
 
 	environments(): SandboxEnvironment[] {
 		return this.value.environments;
+	}
+
+	links(): SandboxServiceLink[] {
+		return this.value.links ?? [];
+	}
+
+	upsertLink(link: SandboxServiceLink): void {
+		const current = this.value.links ?? [];
+		const index = current.findIndex((entry) => entry.id === link.id);
+		if (index >= 0) current[index] = link;
+		else current.push(link);
+		this.value.links = current;
+		this.save();
+	}
+
+	removeLink(id: string): void {
+		this.value.links = (this.value.links ?? []).filter((entry) => entry.id !== id);
+		this.save();
 	}
 
 	projectPolicy(projectId: string): ProjectSandboxPolicy | undefined {

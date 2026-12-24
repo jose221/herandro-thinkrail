@@ -20,7 +20,9 @@ lazily on first use.
   (create/start/stop/remove), resource limits, the container mount policy, and usage readings.
 - **Public surface (barrel):** `SandboxManager`, `DockerSandboxEngine`, `SandboxStore`,
   `defaultSandboxStore`, `sandboxContainerName`, `normalizeSandboxHost`, `hostMatchesAllowlist`,
-  `extractDeniedHosts`, `SandboxTarget`, `SandboxWorkspaceKind`, `SandboxEngine`,
+  `extractDeniedHosts`, `normalizeSandboxLinkAlias`, `normalizeSandboxPrivateCidr`,
+  `SANDBOX_LINK_DOMAIN`, `sandboxServiceLinkBridgeName`, `sandboxServiceLinkHost`,
+  `SandboxTarget`, `SandboxWorkspaceKind`, `SandboxEngine`,
   `SandboxContainerSpec`, `sandboxMcpTransport`, `parseGitCommand`, `gitBrokerRefusal`, `runGitBroker`,
   `resolveDockerBinary`, `dockerSpawnEnv`, `augmentedDockerPath`, `inspectDockerMetadata`,
   `resolveDockerHost`, `resolveLiveDockerSocketHost`.

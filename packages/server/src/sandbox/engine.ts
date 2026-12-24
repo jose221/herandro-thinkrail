@@ -102,6 +102,20 @@ export interface SandboxEngine {
 	}): Promise<number>;
 	removeTcpBridge(name: string): Promise<void>;
 	removeTcpBridges(environmentId: string): Promise<void>;
+	createServiceLink?(spec: {
+		bridgeName: string;
+		linkId: string;
+		sourceEnvironmentId: string;
+		sourceNetworkName: string;
+		targetEnvironmentId: string;
+		targetNetworkName: string;
+		targetContainerName: string;
+		targetPort: number;
+		listenPort: number;
+		aliasHost: string;
+		image: string;
+	}): Promise<void>;
+	removeServiceLink?(bridgeName: string): Promise<void>;
 	createBrowser(spec: {
 		name: string;
 		environmentId: string;
@@ -409,9 +423,9 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"--env",
 				`https_proxy=http://${spec.proxyName}:8080`,
 				"--env",
-				"NO_PROXY=git-broker,localhost,127.0.0.1",
+				"NO_PROXY=git-broker,localhost,127.0.0.1,.sandbox.internal",
 				"--env",
-				"no_proxy=git-broker,localhost,127.0.0.1",
+				"no_proxy=git-broker,localhost,127.0.0.1,.sandbox.internal",
 			);
 		}
 		const identity = sandboxIdentity();
@@ -609,9 +623,9 @@ export class DockerSandboxEngine implements SandboxEngine {
 							"--env",
 							`THINKRAIL_EGRESS_PROXY=http://${spec.proxyName}:8080`,
 							"--env",
-							"NO_PROXY=git-broker,localhost,127.0.0.1",
+							"NO_PROXY=git-broker,localhost,127.0.0.1,.sandbox.internal",
 							"--env",
-							"no_proxy=git-broker,localhost,127.0.0.1",
+							"no_proxy=git-broker,localhost,127.0.0.1,.sandbox.internal",
 						]
 					: []),
 				"--entrypoint",
@@ -1217,6 +1231,84 @@ export class DockerSandboxEngine implements SandboxEngine {
 		]);
 		const ids = listed.stdout.split("\n").filter(Boolean);
 		if (ids.length > 0) await command(["docker", "rm", "-f", ...ids], 30_000);
+	}
+
+	async createServiceLink(spec: {
+		bridgeName: string;
+		linkId: string;
+		sourceEnvironmentId: string;
+		sourceNetworkName: string;
+		targetEnvironmentId: string;
+		targetNetworkName: string;
+		targetContainerName: string;
+		targetPort: number;
+		listenPort: number;
+		aliasHost: string;
+		image: string;
+	}): Promise<void> {
+		await this.ensureImage(spec.image);
+		await command(["docker", "rm", "-f", spec.bridgeName], 30_000);
+		const created = await command(
+			[
+				"docker",
+				"run",
+				"-d",
+				"--name",
+				spec.bridgeName,
+				"--label",
+				"thinkrail.sandbox=1",
+				"--label",
+				"thinkrail.kind=service-link",
+				"--label",
+				`thinkrail.link=${spec.linkId}`,
+				"--label",
+				`thinkrail.environment=${spec.sourceEnvironmentId}`,
+				"--label",
+				`thinkrail.target-environment=${spec.targetEnvironmentId}`,
+				"--network",
+				spec.targetNetworkName,
+				"--user",
+				"1000:1000",
+				"--cap-drop=ALL",
+				"--security-opt",
+				"no-new-privileges",
+				"--read-only",
+				"--pids-limit",
+				"64",
+				"--memory",
+				"128m",
+				"--env",
+				`SANDBOX_TCP_TARGET=${spec.targetContainerName}`,
+				"--env",
+				`SANDBOX_TCP_TARGET_PORT=${spec.targetPort}`,
+				"--env",
+				`SANDBOX_TCP_LISTEN_PORT=${spec.listenPort}`,
+				spec.image,
+			],
+			60_000,
+		);
+		if (!created.ok) {
+			throw new Error(created.stderr || "Could not create the sandbox service link bridge.");
+		}
+		const attached = await command([
+			"docker",
+			"network",
+			"connect",
+			"--alias",
+			spec.aliasHost,
+			spec.sourceNetworkName,
+			spec.bridgeName,
+		]);
+		if (!attached.ok && !attached.stderr.includes("already exists")) {
+			await command(["docker", "rm", "-f", spec.bridgeName], 30_000).catch(() => {});
+			throw new Error(
+				attached.stderr || "Could not attach the service link bridge to the source network.",
+			);
+		}
+	}
+
+	async removeServiceLink(bridgeName: string): Promise<void> {
+		await command(["docker", "rm", "-f", bridgeName], 30_000);
 	}
 
 	async logs(name: string, tail: number): Promise<string[]> {

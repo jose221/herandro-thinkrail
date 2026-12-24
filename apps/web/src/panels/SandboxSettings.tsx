@@ -6,6 +6,7 @@ import {
 	RiExternalLinkLine,
 	RiFileListLine,
 	RiGlobalLine,
+	RiLinksLine,
 	RiPlayLine,
 	RiRefreshLine,
 	RiShieldCheckLine,
@@ -74,6 +75,10 @@ export function SandboxSettings() {
 	const [denials, setDenials] = useState<Record<string, string[]>>({});
 	const [domain, setDomain] = useState("");
 	const [privateCidr, setPrivateCidr] = useState("");
+	const [linkSourceId, setLinkSourceId] = useState("");
+	const [linkTargetId, setLinkTargetId] = useState("");
+	const [linkPort, setLinkPort] = useState("");
+	const [linkAlias, setLinkAlias] = useState("");
 
 	const load = useCallback(() => {
 		if (!supported) {
@@ -214,6 +219,51 @@ export function SandboxSettings() {
 				privateCidrs: privateCidrs.filter((item) => item !== entry),
 			},
 		});
+	};
+
+	const links = status?.links ?? [];
+	const parsedLinkPort = Number.parseInt(linkPort.trim(), 10);
+	const canCreateLink =
+		Boolean(linkSourceId && linkTargetId && linkSourceId !== linkTargetId) &&
+		Number.isInteger(parsedLinkPort) &&
+		parsedLinkPort > 0 &&
+		parsedLinkPort <= 65535 &&
+		linkAlias.trim().length > 0;
+
+	const createLink = () => {
+		if (!canCreateLink) return;
+		setBusy("links");
+		getTransport()
+			.request("sandbox.links.create", {
+				sourceEnvironmentId: linkSourceId,
+				targetEnvironmentId: linkTargetId,
+				targetPort: parsedLinkPort,
+				alias: linkAlias.trim(),
+			})
+			.then(
+				() => {
+					setLinkPort("");
+					setLinkAlias("");
+					load();
+				},
+				(error: unknown) => {
+					toast.error(errorText(error), t("settings.sandbox.changeFailed"));
+				},
+			)
+			.finally(() => setBusy(null));
+	};
+
+	const removeLink = (id: string) => {
+		setBusy(id);
+		getTransport()
+			.request("sandbox.links.remove", { id })
+			.then(
+				() => load(),
+				(error: unknown) => {
+					toast.error(errorText(error), t("settings.sandbox.actionFailed"));
+				},
+			)
+			.finally(() => setBusy(null));
 	};
 
 	const run = (environment: SandboxEnvironment, action: "start" | "stop" | "remove") => {
@@ -619,6 +669,153 @@ export function SandboxSettings() {
 					<SettingsNotice variant="info" rowId="sandbox-host-bridges" testId="sandbox-host-bridges">
 						{t("settings.sandbox.hostBridges")}
 					</SettingsNotice>
+
+					<section className="flex flex-col gap-12 rounded-md border border-border-default bg-control-bg p-16">
+						<div className="flex flex-wrap items-center justify-between gap-8">
+							<div className="flex items-center gap-8">
+								<RiLinksLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
+								<span className="tr-title-compact text-text-default">
+									{t("settings.sandbox.links.title")}
+								</span>
+							</div>
+							<span className="rounded-sm border border-border-default bg-container-content-bg px-8 py-2 tr-text-metadata text-text-muted">
+								{t("settings.sandbox.links.count", { count: links.length })}
+							</span>
+						</div>
+						<p className="m-0 border-t border-border-muted pt-12 tr-text-metadata text-text-muted">
+							{t("settings.sandbox.links.description")}
+						</p>
+
+						<div className="flex flex-col gap-6 rounded-sm border border-border-default bg-container-content-bg p-12">
+							{links.length === 0 ? (
+								<span className="tr-text-metadata text-text-muted">
+									{t("settings.sandbox.links.empty")}
+								</span>
+							) : (
+								links.map((link) => {
+									const sourceEnv = status.environments.find(
+										(e) => e.id === link.sourceEnvironmentId,
+									);
+									const targetEnv = status.environments.find(
+										(e) => e.id === link.targetEnvironmentId,
+									);
+									const url = `http://${link.alias}.sandbox.internal:${link.listenPort}`;
+									return (
+										<div
+											key={link.id}
+											className="flex flex-wrap items-center gap-8 rounded-sm border border-border-default bg-control-bg px-8 py-6"
+										>
+											<span className="tr-text-ui text-text-default">
+												{sourceEnv?.name ?? link.sourceEnvironmentId.slice(0, 8)} →{" "}
+												{targetEnv?.name ?? link.targetEnvironmentId.slice(0, 8)}:{link.targetPort}
+											</span>
+											<code className="rounded-xs bg-container-content-bg px-6 py-2 tr-code-text-small text-text-muted">
+												{url}
+											</code>
+											<div className="ml-auto">
+												<IconButton
+													variant="ghost"
+													size="s"
+													icon={RiDeleteBinLine}
+													label={t("settings.sandbox.links.remove", { alias: link.alias })}
+													tooltip={t("settings.sandbox.links.remove", { alias: link.alias })}
+													disabled={busy === link.id}
+													onClick={() => removeLink(link.id)}
+												/>
+											</div>
+										</div>
+									);
+								})
+							)}
+						</div>
+
+						{status.environments.length >= 2 ? (
+							<div className="grid gap-8 sm:grid-cols-2">
+								<label className="flex flex-col gap-4">
+									<span className="tr-text-metadata text-text-muted">
+										{t("settings.sandbox.links.source")}
+									</span>
+									<select
+										value={linkSourceId}
+										onChange={(event) => {
+											const value = event.currentTarget.value;
+											setLinkSourceId(value);
+										}}
+										className="min-h-32 rounded-sm border border-control-border-default bg-container-content-bg px-8 tr-text-ui text-text-default focus-visible:focus-ring"
+									>
+										<option value="">{t("settings.sandbox.links.source")}</option>
+										{status.environments.map((env) => (
+											<option key={env.id} value={env.id}>
+												{env.name}
+											</option>
+										))}
+									</select>
+								</label>
+								<label className="flex flex-col gap-4">
+									<span className="tr-text-metadata text-text-muted">
+										{t("settings.sandbox.links.target")}
+									</span>
+									<select
+										value={linkTargetId}
+										onChange={(event) => {
+											const value = event.currentTarget.value;
+											setLinkTargetId(value);
+										}}
+										className="min-h-32 rounded-sm border border-control-border-default bg-container-content-bg px-8 tr-text-ui text-text-default focus-visible:focus-ring"
+									>
+										<option value="">{t("settings.sandbox.links.target")}</option>
+										{status.environments.map((env) => (
+											<option key={env.id} value={env.id}>
+												{env.name}
+											</option>
+										))}
+									</select>
+								</label>
+								<label htmlFor="sandbox-link-port" className="flex flex-col gap-4">
+									<span className="tr-text-metadata text-text-muted">
+										{t("settings.sandbox.links.port")}
+									</span>
+									<Input
+										id="sandbox-link-port"
+										type="number"
+										value={linkPort}
+										placeholder={t("settings.sandbox.links.portPlaceholder")}
+										onChange={(event) => {
+											const value = event.currentTarget.value;
+											setLinkPort(value);
+										}}
+									/>
+								</label>
+								<label htmlFor="sandbox-link-alias" className="flex flex-col gap-4">
+									<span className="tr-text-metadata text-text-muted">
+										{t("settings.sandbox.links.alias")}
+									</span>
+									<Input
+										id="sandbox-link-alias"
+										type="text"
+										value={linkAlias}
+										placeholder={t("settings.sandbox.links.aliasPlaceholder")}
+										onChange={(event) => {
+											const value = event.currentTarget.value;
+											setLinkAlias(value);
+										}}
+									/>
+								</label>
+								<div className="sm:col-span-2 flex justify-end">
+									<Button
+										variant="outline"
+										size="m"
+										iconLeft={RiAddLine}
+										disabled={!canCreateLink || busy === "links"}
+										data-testid="sandbox-link-create"
+										onClick={createLink}
+									>
+										{t("settings.sandbox.links.add")}
+									</Button>
+								</div>
+							</div>
+						) : null}
+					</section>
 
 					<section className="flex flex-col gap-12 rounded-md border border-border-default bg-control-bg p-16">
 						<div className="flex items-center justify-between gap-8">

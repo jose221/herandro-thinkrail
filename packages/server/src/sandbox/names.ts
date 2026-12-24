@@ -56,3 +56,14 @@ export function legacySandboxResourceNames(environmentId: string): SandboxResour
 		homeVolume: `tr-sandbox-home-${environmentId}`,
 	};
 }
+
+/** Canonical internal DNS suffix for unidirectional sandbox-to-sandbox service links. */
+export const SANDBOX_LINK_DOMAIN = "sandbox.internal";
+
+export function sandboxServiceLinkBridgeName(linkId: string): string {
+	return `tr-sandbox-link-${sandboxShortId(linkId)}`;
+}
+
+export function sandboxServiceLinkHost(alias: string): string {
+	return `${alias}.${SANDBOX_LINK_DOMAIN}`;
+}

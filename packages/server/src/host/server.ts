@@ -216,6 +216,7 @@ import {
 	hostMatchesAllowlist,
 	looksLikeBrowserAutomation,
 	normalizeSandboxHost,
+	normalizeSandboxLinkAlias,
 	resetSandboxManager,
 	SandboxBashOperations,
 	SandboxExtensionHost,
@@ -226,6 +227,7 @@ import {
 	sandboxManager,
 	sandboxMcpTransport,
 	sandboxRunSpawn,
+	sandboxServiceLinkHost,
 	sandboxTerminalPty,
 	setSandboxTerminalPublisher,
 } from "../sandbox";
@@ -1556,6 +1558,87 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				addedHosts: result.added,
 				allowedHosts: result.effectiveAllowlist,
 				hotReloaded: true,
+			};
+		},
+		async listLinks() {
+			const st = await sandbox.status();
+			return {
+				environments: st.environments.map((env) => ({
+					id: env.id,
+					name: env.name,
+					state: env.state,
+				})),
+				links: (st.links ?? []).map((link) => ({
+					...link,
+					url: `http://${sandboxServiceLinkHost(link.alias)}:${link.listenPort}`,
+				})),
+			};
+		},
+		async planServiceLink(workspaceId, input) {
+			const target = sandboxTargetForWorkspace(workspaceId);
+			if (!target) {
+				return { kind: "not-sandboxed", reason: "Workspace is not associated with a project." };
+			}
+			const source = await sandbox.ensureEnvironment(target);
+			if (!source) {
+				return { kind: "not-sandboxed", reason: "Sandbox is disabled for this workspace." };
+			}
+			const st = await sandbox.status();
+			const dest = st.environments.find((env) => env.id === input.targetEnvironmentId);
+			if (!dest) {
+				throw new Error(`Unknown target sandbox environment: ${input.targetEnvironmentId}`);
+			}
+			if (source.id === dest.id) {
+				throw new Error("Source and target sandbox environments must be different.");
+			}
+			const alias = normalizeSandboxLinkAlias(input.alias);
+			if (!alias) {
+				throw new Error(`Invalid service link alias "${input.alias}".`);
+			}
+			const listenPort = input.listenPort ?? input.targetPort;
+			const url = `http://${sandboxServiceLinkHost(alias)}:${listenPort}`;
+			const existing = sandbox
+				.serviceLinks()
+				.find(
+					(link) =>
+						link.sourceEnvironmentId === source.id &&
+						link.targetEnvironmentId === dest.id &&
+						link.targetPort === input.targetPort,
+				);
+			if (existing) {
+				return {
+					kind: "already-linked",
+					url: `http://${sandboxServiceLinkHost(existing.alias)}:${existing.listenPort}`,
+					link: existing,
+				};
+			}
+			return {
+				kind: "needs-approval",
+				sourceEnvironmentId: source.id,
+				sourceEnvironmentName: source.name,
+				targetEnvironmentId: dest.id,
+				targetEnvironmentName: dest.name,
+				targetPort: input.targetPort,
+				listenPort,
+				alias,
+				url,
+			};
+		},
+		async approveServiceLink(workspaceId, input) {
+			const target = sandboxTargetForWorkspace(workspaceId);
+			if (!target) throw new Error("Workspace is not associated with a project.");
+			const source = await sandbox.ensureEnvironment(target);
+			if (!source) throw new Error("Sandbox is disabled for this workspace.");
+			const link = await sandbox.createServiceLink({
+				sourceEnvironmentId: source.id,
+				targetEnvironmentId: input.targetEnvironmentId,
+				targetPort: input.targetPort,
+				alias: input.alias,
+				...(input.listenPort !== undefined ? { listenPort: input.listenPort } : {}),
+			});
+			return {
+				link,
+				url: `http://${sandboxServiceLinkHost(link.alias)}:${link.listenPort}`,
 			};
 		},
 	});

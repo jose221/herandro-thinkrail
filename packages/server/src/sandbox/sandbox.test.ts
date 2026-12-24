@@ -19,6 +19,7 @@ import {
 	extractDeniedHosts,
 	hostMatchesAllowlist,
 	normalizeSandboxHost,
+	normalizeSandboxLinkAlias,
 	normalizeSandboxPrivateCidr,
 	SandboxManager,
 	type SandboxTarget,
@@ -125,11 +126,23 @@ class FakeEngine implements SandboxEngine {
 			...(spec.proxyConfigDir ? { proxyConfigDir: spec.proxyConfigDir } : {}),
 		});
 	}
+	readonly createdLinks: Array<{ aliasHost: string; targetPort: number; listenPort: number }> = [];
+	readonly removedLinks: string[] = [];
 	async createTcpBridge() {
 		return 49200;
 	}
 	async removeTcpBridge() {}
 	async removeTcpBridges() {}
+	async createServiceLink(spec: { aliasHost: string; targetPort: number; listenPort: number }) {
+		this.createdLinks.push({
+			aliasHost: spec.aliasHost,
+			targetPort: spec.targetPort,
+			listenPort: spec.listenPort,
+		});
+	}
+	async removeServiceLink(bridgeName: string) {
+		this.removedLinks.push(bridgeName);
+	}
 	async createBrowser() {}
 	async removeBrowser() {}
 	async removeBrowsers() {}
@@ -759,4 +772,65 @@ test("privateCidrs validates on update and syncs private-cidrs.json alongside al
 	});
 	await manager.syncRunningAllowlists();
 	expect(JSON.parse(readFileSync(cidrsFile, "utf8"))).toEqual(["100.64.0.0/10"]);
+});
+
+test("sandbox service links validate aliases, prevent self-links, and clean up on removal", async () => {
+	const { store, manager, engine } = fixture();
+	store.updateSettings({ enabled: true });
+	const frontTarget: SandboxTarget = {
+		workspaceId: "ws-front",
+		projectId: "p-front",
+		projectName: "Front",
+		worktreePath: "/worktrees/front/w1",
+		projectPath: "/projects/front",
+		kind: "managed",
+	};
+	const apiTarget: SandboxTarget = {
+		workspaceId: "ws-api",
+		projectId: "p-api",
+		projectName: "API",
+		worktreePath: "/worktrees/api/w1",
+		projectPath: "/projects/api",
+		kind: "managed",
+	};
+	const front = await manager.ensureEnvironment(frontTarget);
+	if (!front) throw new Error("expected environment");
+	const api = {
+		...front,
+		id: "env-api-2",
+		name: "API",
+		projectIds: [apiTarget.projectId],
+		workspaceIds: [apiTarget.workspaceId],
+	};
+	store.upsertEnvironment(api);
+
+	expect(normalizeSandboxLinkAlias("Hotels-API.sandbox.internal")).toBe("hotels-api");
+	expect(normalizeSandboxLinkAlias("localhost")).toBeNull();
+	expect(normalizeSandboxLinkAlias("bad_alias!")).toBeNull();
+
+	await expect(
+		manager.createServiceLink({
+			sourceEnvironmentId: front.id,
+			targetEnvironmentId: front.id,
+			targetPort: 5001,
+			alias: "self",
+		}),
+	).rejects.toThrow(/different/);
+
+	const link = await manager.createServiceLink({
+		sourceEnvironmentId: front.id,
+		targetEnvironmentId: api.id,
+		targetPort: 5001,
+		alias: "Hotels-API",
+	});
+	expect(link.alias).toBe("hotels-api");
+	expect(link.listenPort).toBe(5001);
+	expect(engine.createdLinks).toEqual([
+		{ aliasHost: "hotels-api.sandbox.internal", targetPort: 5001, listenPort: 5001 },
+	]);
+	expect(manager.serviceLinks()).toHaveLength(1);
+
+	await manager.remove(api.id);
+	expect(engine.removedLinks).toHaveLength(1);
+	expect(manager.serviceLinks()).toHaveLength(0);
 });

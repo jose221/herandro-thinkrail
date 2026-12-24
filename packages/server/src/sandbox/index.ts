@@ -24,6 +24,8 @@ export {
 	extractDeniedHosts,
 	hostMatchesAllowlist,
 	normalizeSandboxHost,
+	normalizeSandboxLinkAlias,
+	normalizeSandboxPrivateCidr,
 	SandboxManager,
 	type SandboxManagerOptions,
 	type SandboxTarget,
@@ -31,6 +33,11 @@ export {
 	sandboxContainerName,
 } from "./manager";
 export { sandboxMcpTransport } from "./mcp";
+export {
+	SANDBOX_LINK_DOMAIN,
+	sandboxServiceLinkBridgeName,
+	sandboxServiceLinkHost,
+} from "./names";
 export {
 	acquireSandboxBrowserAutomation,
 	looksLikeBrowserAutomation,

@@ -3,15 +3,22 @@ import type {
 	ExtensionAPI,
 	ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { SandboxAllowScope } from "@thinkrail/contracts";
+import type {
+	SandboxAllowScope,
+	SandboxEnvironment,
+	SandboxServiceLink,
+} from "@thinkrail/contracts";
 import { type Static, Type } from "typebox";
 import { selectForToolCall } from "./webUiContext";
 import { workspaceIdAt } from "./workspaceTools";
 
 export const SANDBOX_REQUEST_NETWORK_TOOL_NAME = "sandbox_request_network";
+export const SANDBOX_LIST_LINKS_TOOL_NAME = "sandbox_list_links";
+export const SANDBOX_REQUEST_SERVICE_LINK_TOOL_NAME = "sandbox_request_service_link";
 export const ALLOW_TEMPORARY_CHOICE = "Allow temporarily (until sandbox stops)";
 export const ALLOW_PROJECT_CHOICE = "Allow for this project";
 export const ALLOW_GLOBAL_CHOICE = "Allow globally";
+export const ALLOW_SERVICE_LINK_CHOICE = "Allow service link";
 export const DENY_CHOICE = "Deny";
 
 export const SandboxRequestNetworkSchema = Type.Object({
@@ -57,6 +64,72 @@ export type SandboxRequestNetworkDetails =
 	| { approved: false; scope: "denied"; deniedHosts: string[] }
 	| { stage: "approval"; hosts: string[]; reason: string; environmentName: string };
 
+export const SandboxListLinksSchema = Type.Object({});
+
+export const SandboxRequestServiceLinkSchema = Type.Object({
+	targetEnvironmentId: Type.String({
+		minLength: 1,
+		maxLength: 128,
+		description:
+			"Target sandbox environment ID (from sandbox_list_links) exposing the single TCP port.",
+	}),
+	targetPort: Type.Integer({
+		minimum: 1,
+		maximum: 65535,
+		description: "Single TCP port exposed from the target sandbox (for example, 5001 or 3000).",
+	}),
+	alias: Type.String({
+		minLength: 1,
+		maxLength: 48,
+		description:
+			"Short DNS alias for the link inside this workspace's sandbox (reachable as http://<alias>.sandbox.internal:<listenPort>).",
+	}),
+	listenPort: Type.Optional(
+		Type.Integer({
+			minimum: 1,
+			maximum: 65535,
+			description: "Optional port exposed inside the source sandbox; defaults to targetPort.",
+		}),
+	),
+	reason: Type.String({
+		minLength: 1,
+		maxLength: 300,
+		description: "Short explanation shown to the user describing why this service link is needed.",
+	}),
+});
+
+export type SandboxRequestServiceLinkParams = Static<typeof SandboxRequestServiceLinkSchema>;
+
+export interface SandboxLinksSnapshot {
+	environments: Array<{
+		id: string;
+		name: string;
+		state: SandboxEnvironment["state"];
+	}>;
+	links: Array<SandboxServiceLink & { url: string }>;
+}
+
+export type SandboxServiceLinkPlan =
+	| { kind: "not-sandboxed"; reason: string }
+	| { kind: "already-linked"; url: string; link: SandboxServiceLink }
+	| {
+			kind: "needs-approval";
+			sourceEnvironmentId: string;
+			sourceEnvironmentName: string;
+			targetEnvironmentId: string;
+			targetEnvironmentName: string;
+			targetPort: number;
+			listenPort: number;
+			alias: string;
+			url: string;
+	  };
+
+export type SandboxRequestServiceLinkDetails =
+	| SandboxServiceLinkPlan
+	| { approved: true; link: SandboxServiceLink; url: string }
+	| { approved: false; scope: "denied"; targetEnvironmentId: string; targetPort: number }
+	| { stage: "approval"; alias: string; url: string; reason: string };
+
 export interface SandboxToolsHost {
 	plan: (
 		workspaceId: string,
@@ -69,12 +142,39 @@ export interface SandboxToolsHost {
 		scope: SandboxAllowScope,
 		signal?: AbortSignal,
 	) => Promise<SandboxNetworkApprovalResult>;
+	listLinks?: () => Promise<SandboxLinksSnapshot>;
+	planServiceLink?: (
+		workspaceId: string,
+		input: {
+			targetEnvironmentId: string;
+			targetPort: number;
+			alias: string;
+			listenPort?: number;
+		},
+	) => Promise<SandboxServiceLinkPlan>;
+	approveServiceLink?: (
+		workspaceId: string,
+		input: {
+			targetEnvironmentId: string;
+			targetPort: number;
+			alias: string;
+			listenPort?: number;
+		},
+	) => Promise<{ link: SandboxServiceLink; url: string }>;
 }
 
 export type AskToAllowSandboxNetwork = (
 	sessionId: string,
 	toolCallId: string,
 	plan: Extract<SandboxNetworkPlan, { kind: "needs-approval" }>,
+	reason: string,
+	signal?: AbortSignal,
+) => Promise<string | undefined>;
+
+export type AskToAllowSandboxServiceLink = (
+	sessionId: string,
+	toolCallId: string,
+	plan: Extract<SandboxServiceLinkPlan, { kind: "needs-approval" }>,
 	reason: string,
 	signal?: AbortSignal,
 ) => Promise<string | undefined>;
@@ -224,6 +324,155 @@ export function createSandboxRequestNetworkTool(
 	};
 }
 
+export function sandboxServiceLinkQuestion(
+	plan: Extract<SandboxServiceLinkPlan, { kind: "needs-approval" }>,
+	reason: string,
+): string {
+	return `Allow unidirectional TCP link from "${plan.sourceEnvironmentName}" to "${plan.targetEnvironmentName}:${plan.targetPort}" at ${plan.url}?\n${reason}`;
+}
+
+export const askToAllowSandboxServiceLink: AskToAllowSandboxServiceLink = (
+	sessionId,
+	toolCallId,
+	plan,
+	reason,
+	signal,
+) =>
+	selectForToolCall(
+		sessionId,
+		{
+			toolCallId,
+			toolInput: {
+				source: plan.sourceEnvironmentName,
+				target: plan.targetEnvironmentName,
+				targetPort: plan.targetPort,
+				url: plan.url,
+				reason,
+			},
+		},
+		sandboxServiceLinkQuestion(plan, reason),
+		[ALLOW_SERVICE_LINK_CHOICE, DENY_CHOICE],
+		signal ? { signal } : undefined,
+	);
+
+export function createSandboxListLinksTool(): ToolDefinition<
+	typeof SandboxListLinksSchema,
+	SandboxLinksSnapshot
+> {
+	return {
+		name: SANDBOX_LIST_LINKS_TOOL_NAME,
+		label: "List Sandbox Links",
+		description:
+			"List sandbox environments and active unidirectional sandbox-to-sandbox TCP service links.",
+		promptSnippet: "Discover sandbox environments and active service links",
+		parameters: SandboxListLinksSchema,
+		async execute() {
+			if (!host.listLinks) {
+				throw new Error("Sandbox service links are not available on this host.");
+			}
+			const snapshot = await host.listLinks();
+			return {
+				content: [{ type: "text", text: JSON.stringify(snapshot, null, 2) }],
+				details: snapshot,
+			};
+		},
+	};
+}
+
+export function createSandboxRequestServiceLinkTool(
+	ask: AskToAllowSandboxServiceLink = askToAllowSandboxServiceLink,
+	resolveWorkspaceId: (cwd: string) => string = workspaceIdAt,
+): ToolDefinition<typeof SandboxRequestServiceLinkSchema, SandboxRequestServiceLinkDetails> {
+	return {
+		name: SANDBOX_REQUEST_SERVICE_LINK_TOOL_NAME,
+		label: "Request Sandbox Service Link",
+		description:
+			"Ask the user for permission to create a unidirectional TCP bridge exposing one port from another sandbox environment into this workspace's sandbox at http://<alias>.sandbox.internal:<listenPort>.",
+		promptSnippet: "Request a single-port bridge to another sandbox environment",
+		promptGuidelines: [
+			"Call sandbox_list_links first to find the exact targetEnvironmentId and check existing links.",
+			"Only request the single TCP port needed; service links are unidirectional and never share files or reverse access.",
+			"If the user denies sandbox_request_service_link, do not bypass sandbox isolation.",
+		],
+		parameters: SandboxRequestServiceLinkSchema,
+		async execute(toolCallId, params, signal, onUpdate, ctx) {
+			if (!host.planServiceLink || !host.approveServiceLink) {
+				throw new Error("Sandbox service links are not available on this host.");
+			}
+			const typed = params as SandboxRequestServiceLinkParams;
+			const workspaceId = resolveWorkspaceId(ctx.cwd);
+			const linkInput = {
+				targetEnvironmentId: typed.targetEnvironmentId,
+				targetPort: typed.targetPort,
+				alias: typed.alias,
+				...(typed.listenPort !== undefined ? { listenPort: typed.listenPort } : {}),
+			};
+			const plan = await host.planServiceLink(workspaceId, linkInput);
+			if (plan.kind === "not-sandboxed") {
+				return { content: [{ type: "text", text: plan.reason }], details: plan };
+			}
+			if (plan.kind === "already-linked") {
+				return {
+					content: [
+						{
+							type: "text",
+							text: `Service link already exists and is reachable at ${plan.url}.`,
+						},
+					],
+					details: plan,
+				};
+			}
+			onUpdate?.({
+				content: [
+					{
+						type: "text",
+						text: `Waiting for user approval to link "${plan.sourceEnvironmentName}" -> "${plan.targetEnvironmentName}:${plan.targetPort}" at ${plan.url}.`,
+					},
+				],
+				details: { stage: "approval", alias: plan.alias, url: plan.url, reason: typed.reason },
+			});
+			const choice = await ask(
+				ctx.sessionManager.getSessionId(),
+				toolCallId,
+				plan,
+				typed.reason,
+				signal,
+			);
+			if (signal?.aborted) {
+				throw new Error("Stopped; sandbox service link was not created.");
+			}
+			if (choice !== ALLOW_SERVICE_LINK_CHOICE) {
+				return {
+					content: [
+						{
+							type: "text",
+							text: `User denied sandbox service link to ${plan.targetEnvironmentName}:${plan.targetPort}.`,
+						},
+					],
+					details: {
+						approved: false,
+						scope: "denied",
+						targetEnvironmentId: plan.targetEnvironmentId,
+						targetPort: plan.targetPort,
+					},
+				};
+			}
+			const result = await host.approveServiceLink(workspaceId, linkInput);
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Approved service link created: ${result.url} (forwards strictly to ${plan.targetEnvironmentName}:${plan.targetPort}). Bypasses HTTP_PROXY via .sandbox.internal.`,
+					},
+				],
+				details: { approved: true, link: result.link, url: result.url },
+			};
+		},
+	};
+}
+
 export function sandboxToolsExtension(pi: ExtensionAPI): void {
 	pi.registerTool(createSandboxRequestNetworkTool());
+	pi.registerTool(createSandboxListLinksTool());
+	pi.registerTool(createSandboxRequestServiceLinkTool());
 }

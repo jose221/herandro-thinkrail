@@ -232,6 +232,7 @@ import type {
 	SandboxEngineActionResult,
 	SandboxEnvironment,
 	SandboxMode,
+	SandboxServiceLink,
 	SandboxSettings,
 	SandboxStatus,
 	SandboxUsage,
@@ -979,6 +980,9 @@ export const WS_METHODS = {
 	sandboxRemove: "sandbox.remove",
 	sandboxUsage: "sandbox.usage",
 	sandboxDenials: "sandbox.denials",
+	sandboxLinksList: "sandbox.links.list",
+	sandboxLinksCreate: "sandbox.links.create",
+	sandboxLinksRemove: "sandbox.links.remove",
 	gitControlBranches: "git.control.branches",
 	gitControlStatus: "git.control.status",
 	gitControlLog: "git.control.log",
@@ -2644,6 +2648,24 @@ export interface WsMethodMap {
 	"sandbox.denials": {
 		params: { environmentId: string; limit?: number };
 		result: SandboxDenials;
+	};
+	"sandbox.links.list": {
+		params: Record<string, never>;
+		result: SandboxServiceLink[];
+	};
+	"sandbox.links.create": {
+		params: {
+			sourceEnvironmentId: string;
+			targetEnvironmentId: string;
+			targetPort: number;
+			alias: string;
+			listenPort?: number;
+		};
+		result: SandboxServiceLink;
+	};
+	"sandbox.links.remove": {
+		params: { id: string };
+		result: Ack;
 	};
 	"git.control.branches": {
 		params: { workspaceId: string };

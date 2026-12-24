@@ -4,10 +4,15 @@ import { childExtensionFactories, HOST_INLINE_FACTORIES } from "./extensions";
 import {
 	ALLOW_GLOBAL_CHOICE,
 	ALLOW_PROJECT_CHOICE,
+	ALLOW_SERVICE_LINK_CHOICE,
 	ALLOW_TEMPORARY_CHOICE,
+	createSandboxListLinksTool,
 	createSandboxRequestNetworkTool,
+	createSandboxRequestServiceLinkTool,
 	DENY_CHOICE,
+	SANDBOX_LIST_LINKS_TOOL_NAME,
 	SANDBOX_REQUEST_NETWORK_TOOL_NAME,
+	SANDBOX_REQUEST_SERVICE_LINK_TOOL_NAME,
 	type SandboxNetworkPlan,
 	sandboxToolsExtension,
 	setSandboxToolsHost,
@@ -36,7 +41,11 @@ test("sandbox_request_network is a host tool for top-level chats only", () => {
 		registerTool: (tool: { name: string }) => registered.push(tool.name),
 	} as unknown as ExtensionAPI;
 	sandboxToolsExtension(pi);
-	expect(registered).toEqual([SANDBOX_REQUEST_NETWORK_TOOL_NAME]);
+	expect(registered).toEqual([
+		SANDBOX_REQUEST_NETWORK_TOOL_NAME,
+		SANDBOX_LIST_LINKS_TOOL_NAME,
+		SANDBOX_REQUEST_SERVICE_LINK_TOOL_NAME,
+	]);
 	expect(HOST_INLINE_FACTORIES).toContain(sandboxToolsExtension);
 	expect(childExtensionFactories("w1")).not.toContain(sandboxToolsExtension);
 });
@@ -158,4 +167,89 @@ test("denying or dismissing never mutates the allowlist", async () => {
 		});
 	}
 	expect(approveCalls).toBe(0);
+});
+
+test("sandbox_list_links and sandbox_request_service_link enforce explicit approval", async () => {
+	let approvedCount = 0;
+	setSandboxToolsHost({
+		plan: async () => needsApprovalPlan,
+		approve: async () => {
+			throw new Error("unused");
+		},
+		listLinks: async () => ({
+			environments: [
+				{ id: "env-front", name: "front", state: "running" },
+				{ id: "env-api", name: "api", state: "running" },
+			],
+			links: [],
+		}),
+		planServiceLink: async () => ({
+			kind: "needs-approval",
+			sourceEnvironmentId: "env-front",
+			sourceEnvironmentName: "front",
+			targetEnvironmentId: "env-api",
+			targetEnvironmentName: "api",
+			targetPort: 5001,
+			listenPort: 5001,
+			alias: "hotels-api",
+			url: "http://hotels-api.sandbox.internal:5001",
+		}),
+		approveServiceLink: async () => {
+			approvedCount += 1;
+			return {
+				url: "http://hotels-api.sandbox.internal:5001",
+				link: {
+					id: "link-1",
+					sourceEnvironmentId: "env-front",
+					targetEnvironmentId: "env-api",
+					targetPort: 5001,
+					listenPort: 5001,
+					alias: "hotels-api",
+					createdAt: 1,
+				},
+			};
+		},
+	});
+
+	const listRes = await createSandboxListLinksTool().execute("l-1", {}, undefined, undefined, ctx);
+	expect(listRes.details.environments).toHaveLength(2);
+
+	const deniedRes = await createSandboxRequestServiceLinkTool(
+		async () => DENY_CHOICE,
+		() => "ws-front",
+	).execute(
+		"l-2",
+		{
+			targetEnvironmentId: "env-api",
+			targetPort: 5001,
+			alias: "hotels-api",
+			reason: "Call internal hotels API",
+		},
+		undefined,
+		undefined,
+		ctx,
+	);
+	expect(deniedRes.details).toMatchObject({ approved: false, scope: "denied" });
+	expect(approvedCount).toBe(0);
+
+	const approvedRes = await createSandboxRequestServiceLinkTool(
+		async () => ALLOW_SERVICE_LINK_CHOICE,
+		() => "ws-front",
+	).execute(
+		"l-3",
+		{
+			targetEnvironmentId: "env-api",
+			targetPort: 5001,
+			alias: "hotels-api",
+			reason: "Call internal hotels API",
+		},
+		undefined,
+		undefined,
+		ctx,
+	);
+	expect(approvedRes.details).toMatchObject({
+		approved: true,
+		url: "http://hotels-api.sandbox.internal:5001",
+	});
+	expect(approvedCount).toBe(1);
 });

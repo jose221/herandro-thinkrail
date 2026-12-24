@@ -8,6 +8,7 @@ import type {
 	SandboxEngineActionResult,
 	SandboxEnvironment,
 	SandboxMode,
+	SandboxServiceLink,
 	SandboxSettings,
 	SandboxState,
 	SandboxStatus,
@@ -24,8 +25,11 @@ import type { SandboxGitBroker } from "./gitBroker";
 import { sandboxUser } from "./identity";
 import {
 	legacySandboxResourceNames,
+	SANDBOX_LINK_DOMAIN,
 	sandboxProjectSlug,
 	sandboxResourceNames,
+	sandboxServiceLinkBridgeName,
+	sandboxServiceLinkHost,
 	sandboxShortId,
 } from "./names";
 import type { SandboxStore } from "./store";
@@ -215,6 +219,17 @@ export function normalizeSandboxHost(raw: string): string | null {
 	return HOST_PATTERN.test(host) ? host : null;
 }
 
+const LINK_ALIAS_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
+
+/** Normalize a short DNS alias for a sandbox-to-sandbox service link (without `.sandbox.internal`). */
+export function normalizeSandboxLinkAlias(raw: string): string | null {
+	let alias = raw.trim().toLowerCase().replace(/\.$/, "");
+	const suffix = `.${SANDBOX_LINK_DOMAIN}`;
+	if (alias.endsWith(suffix)) alias = alias.slice(0, -suffix.length);
+	if (!alias || alias === "localhost" || alias === "git-broker") return null;
+	return LINK_ALIAS_PATTERN.test(alias) ? alias : null;
+}
+
 export function hostMatchesAllowlist(host: string, allowlist: readonly string[]): boolean {
 	const wanted = host.trim().toLowerCase().replace(/\.$/, "");
 	if (!wanted) return false;
@@ -344,7 +359,12 @@ export class SandboxManager {
 			seen.add(environment.id);
 			return true;
 		});
-		return { settings: this.store.settings(), engine, environments: unique };
+		return {
+			settings: this.store.settings(),
+			engine,
+			environments: unique,
+			links: this.store.links(),
+		};
 	}
 
 	async installEngine(): Promise<SandboxEngineActionResult> {
@@ -836,6 +856,7 @@ export class SandboxManager {
 
 	async remove(environmentId: string): Promise<void> {
 		const environment = this.requireEnvironment(environmentId);
+		await this.removeLinksForEnvironment(environmentId);
 		await this.gitBroker?.stop(environmentId).catch(() => {});
 		this.targets.delete(environmentId);
 		this.clearBrowserLeases(environmentId);
@@ -846,6 +867,120 @@ export class SandboxManager {
 			.catch(() => {});
 		rmSync(this.proxyConfigDir(environmentId), { recursive: true, force: true });
 		this.store.removeEnvironment(environment.id);
+	}
+
+	serviceLinks(): SandboxServiceLink[] {
+		return [...this.store.links()];
+	}
+
+	serviceLinksForEnvironment(environmentId: string): SandboxServiceLink[] {
+		return this.store
+			.links()
+			.filter(
+				(link) =>
+					link.sourceEnvironmentId === environmentId || link.targetEnvironmentId === environmentId,
+			);
+	}
+
+	async createServiceLink(input: {
+		sourceEnvironmentId: string;
+		targetEnvironmentId: string;
+		targetPort: number;
+		alias: string;
+		listenPort?: number;
+	}): Promise<SandboxServiceLink> {
+		if (input.sourceEnvironmentId === input.targetEnvironmentId) {
+			throw new Error("Source and target sandbox environments must be different.");
+		}
+		const source = this.requireEnvironment(input.sourceEnvironmentId);
+		const target = this.requireEnvironment(input.targetEnvironmentId);
+		if (!Number.isInteger(input.targetPort) || input.targetPort <= 0 || input.targetPort > 65535) {
+			throw new Error(`Invalid target port: ${input.targetPort}`);
+		}
+		const listenPort = input.listenPort ?? input.targetPort;
+		if (!Number.isInteger(listenPort) || listenPort <= 0 || listenPort > 65535) {
+			throw new Error(`Invalid listen port: ${listenPort}`);
+		}
+		const alias = normalizeSandboxLinkAlias(input.alias);
+		if (!alias) {
+			throw new Error(
+				`Invalid service link alias "${input.alias}". Use lowercase letters, numbers, and hyphens (e.g. "hotels-api").`,
+			);
+		}
+		const duplicate = this.store
+			.links()
+			.find((entry) => entry.sourceEnvironmentId === source.id && entry.alias === alias);
+		if (duplicate) {
+			throw new Error(`Alias "${alias}" is already used in sandbox "${source.name}".`);
+		}
+		const link: SandboxServiceLink = {
+			id: randomUUID(),
+			sourceEnvironmentId: source.id,
+			targetEnvironmentId: target.id,
+			targetPort: input.targetPort,
+			alias,
+			listenPort,
+			createdAt: this.now(),
+		};
+		this.store.upsertLink(link);
+		if (
+			(source.state === "running" || source.state === "idle") &&
+			(target.state === "running" || target.state === "idle")
+		) {
+			await this.ensureServiceLinkContainer(link, source, target);
+		}
+		return link;
+	}
+
+	async removeServiceLink(id: string): Promise<void> {
+		const link = this.store.links().find((entry) => entry.id === id);
+		if (!link) return;
+		await this.engine.removeServiceLink?.(sandboxServiceLinkBridgeName(link.id)).catch(() => {});
+		this.store.removeLink(id);
+	}
+
+	private async removeLinksForEnvironment(environmentId: string): Promise<void> {
+		for (const link of this.serviceLinksForEnvironment(environmentId)) {
+			await this.engine.removeServiceLink?.(sandboxServiceLinkBridgeName(link.id)).catch(() => {});
+			this.store.removeLink(link.id);
+		}
+	}
+
+	private async ensureServiceLinkContainer(
+		link: SandboxServiceLink,
+		source: SandboxEnvironment,
+		target: SandboxEnvironment,
+	): Promise<void> {
+		if (!this.engine.createServiceLink) return;
+		const sourceNames = sandboxResourceNames(source);
+		const targetNames = sandboxResourceNames(target);
+		await this.engine.createServiceLink({
+			bridgeName: sandboxServiceLinkBridgeName(link.id),
+			linkId: link.id,
+			sourceEnvironmentId: source.id,
+			sourceNetworkName: sourceNames.network,
+			targetEnvironmentId: target.id,
+			targetNetworkName: targetNames.network,
+			targetContainerName: targetNames.container,
+			targetPort: link.targetPort,
+			listenPort: link.listenPort,
+			aliasHost: sandboxServiceLinkHost(link.alias),
+			image: DEFAULT_TCP_IMAGE,
+		});
+	}
+
+	private async reconcileServiceLinksFor(environmentId: string): Promise<void> {
+		for (const link of this.serviceLinksForEnvironment(environmentId)) {
+			const source = this.store.environments().find((e) => e.id === link.sourceEnvironmentId);
+			const target = this.store.environments().find((e) => e.id === link.targetEnvironmentId);
+			if (!source || !target) continue;
+			if (
+				(source.state === "running" || source.state === "idle") &&
+				(target.state === "running" || target.state === "idle")
+			) {
+				await this.ensureServiceLinkContainer(link, source, target).catch(() => {});
+			}
+		}
 	}
 
 	async exec(
@@ -1160,6 +1295,7 @@ export class SandboxManager {
 			...(ingressPort ? { ingressPort } : {}),
 		};
 		this.store.upsertEnvironment(started);
+		await this.reconcileServiceLinksFor(started.id);
 		return started;
 	}
 

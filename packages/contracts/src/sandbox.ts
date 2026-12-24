@@ -101,10 +101,26 @@ export interface SandboxEngineStatus {
 	downloadUrl?: string;
 }
 
+/**
+ * Unidirectional TCP service link between two sandbox environments.
+ * Exposes only `targetPort` from `targetEnvironmentId` inside `sourceEnvironmentId`'s
+ * network at `<alias>.sandbox.internal:<listenPort>`.
+ */
+export interface SandboxServiceLink {
+	id: string;
+	sourceEnvironmentId: string;
+	targetEnvironmentId: string;
+	targetPort: number;
+	alias: string;
+	listenPort: number;
+	createdAt: number;
+}
+
 export interface SandboxStatus {
 	settings: SandboxSettings;
 	engine: SandboxEngineStatus;
 	environments: SandboxEnvironment[];
+	links?: SandboxServiceLink[];
 }
 
 export interface SandboxEngineActionResult {
