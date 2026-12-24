@@ -362,104 +362,6 @@ async function withSetupLock(
 	return pendingSetup;
 }
 
-export function friendlyDaemonStoppedMessage(
-	rawDetail?: string,
-	headlessOutput?: string,
-	platform: SandboxEnginePlatform = currentPlatform(),
-): string {
-	const isRawSocketError =
-		!rawDetail ||
-		/docker\.sock|dockerDesktopLinuxEngine|connect:\s*no such file|Cannot connect to the Docker daemon|Is the docker daemon running/i.test(
-			rawDetail,
-		);
-	if (headlessOutput?.trim() && !/docker\.sock|connect:\s*no such file/i.test(headlessOutput)) {
-		return headlessOutput.trim();
-	}
-	if (!isRawSocketError && rawDetail) {
-		return rawDetail;
-	}
-	if (platform === "darwin") {
-		return "Docker daemon is not running (Docker Desktop was not opened automatically). Open Docker Desktop or click Start Docker in Settings › Sandbox — or install Colima for automatic background startup.";
-	}
-	if (platform === "linux") {
-		return "Docker daemon is not running. Start it with `sudo systemctl start docker` or click Start Docker in Settings › Sandbox — or install Colima for automatic background startup.";
-	}
-	return "Docker daemon is not running (Docker Desktop was not opened automatically). Open Docker Desktop or click Start Docker in Settings › Sandbox.";
-}
-
-export function startHeadlessDockerDaemon(): Promise<DockerActionOutcome> {
-	return withSetupLock(async () => {
-		const platform = currentPlatform();
-		const outputs: string[] = [];
-
-		if (platform === "darwin") {
-			const colima = resolveCommand("colima", "darwin");
-			if (colima) {
-				const started = await runSetupCommand([colima, "start"], 180_000);
-				if (started.output) outputs.push(started.output);
-				const ready = await waitForDockerReady(20_000);
-				if (ready) return { ok: true, output: outputs.join("\n") };
-			}
-			const orbctl = resolveCommand("orbctl", "darwin");
-			if (orbctl) {
-				const started = await runSetupCommand([orbctl, "start"], 60_000);
-				if (started.output) outputs.push(started.output);
-				const ready = await waitForDockerReady(20_000);
-				if (ready) return { ok: true, output: outputs.join("\n") };
-			}
-			return {
-				ok: false,
-				output: friendlyDaemonStoppedMessage(undefined, outputs.join("\n"), "darwin"),
-			};
-		}
-
-		if (platform === "linux") {
-			const colima = resolveCommand("colima", "linux");
-			if (colima) {
-				const started = await runSetupCommand([colima, "start"], 180_000);
-				if (started.output) outputs.push(started.output);
-				const ready = await waitForDockerReady(20_000);
-				if (ready) return { ok: true, output: outputs.join("\n") };
-			}
-			const systemctl = resolveCommand("systemctl", "linux");
-			if (systemctl) {
-				const userDocker = await runSetupCommand([systemctl, "--user", "start", "docker"], 20_000);
-				if (userDocker.ok && (await waitForDockerReady(15_000))) {
-					return { ok: true, output: userDocker.output };
-				}
-				const isRoot = process.getuid?.() === 0;
-				if (isRoot) {
-					const started = await runSetupCommand([systemctl, "start", "docker"], 60_000);
-					if (started.output) outputs.push(started.output);
-					if (started.ok && (await waitForDockerReady(15_000))) {
-						return { ok: true, output: outputs.join("\n") };
-					}
-				} else {
-					const sudo = resolveCommand("sudo", "linux");
-					if (sudo) {
-						const started = await runSetupCommand(
-							[sudo, "-n", systemctl, "start", "docker"],
-							30_000,
-						);
-						if (started.ok && (await waitForDockerReady(15_000))) {
-							return { ok: true, output: started.output };
-						}
-					}
-				}
-			}
-			return {
-				ok: false,
-				output: friendlyDaemonStoppedMessage(undefined, outputs.join("\n"), "linux"),
-			};
-		}
-
-		return {
-			ok: false,
-			output: friendlyDaemonStoppedMessage(undefined, undefined, "win32"),
-		};
-	});
-}
-
 export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 	return withSetupLock(async () => {
 		const platform = currentPlatform();
@@ -469,6 +371,24 @@ export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 			const colima = resolveCommand("colima", "darwin");
 			const orbctl = resolveCommand("orbctl", "darwin");
 			const runtimeApp = hasMacRuntimeApp();
+			if (colima && !existsSync("/Applications/Docker.app")) {
+				const started = await runSetupCommand([colima, "start"], 180_000);
+				if (started.output) outputs.push(started.output);
+				const ready = await waitForDockerReady(15_000);
+				if (ready) return { ok: true, output: outputs.join("\n") };
+			}
+			if (runtimeApp) {
+				const opened = await runSetupCommand(["open", "-a", runtimeApp], 15_000);
+				if (opened.output) outputs.push(opened.output);
+				const ready = await waitForDockerReady(45_000);
+				if (ready) return { ok: true, output: outputs.join("\n") };
+				return {
+					ok: false,
+					output:
+						outputs.join("\n") ||
+						`${runtimeApp} was launched, but the Docker daemon did not become ready within 45s. Complete any first-run prompt and click Refresh.`,
+				};
+			}
 			if (colima) {
 				const started = await runSetupCommand([colima, "start"], 180_000);
 				if (started.output) outputs.push(started.output);
@@ -483,19 +403,7 @@ export function startDockerEngineDaemon(): Promise<DockerActionOutcome> {
 				const started = await runSetupCommand([orbctl, "start"], 60_000);
 				if (started.output) outputs.push(started.output);
 				const ready = await waitForDockerReady(20_000);
-				if (ready) return { ok: true, output: outputs.join("\n") };
-			}
-			if (runtimeApp) {
-				const opened = await runSetupCommand(["open", "-a", runtimeApp], 15_000);
-				if (opened.output) outputs.push(opened.output);
-				const ready = await waitForDockerReady(45_000);
-				if (ready) return { ok: true, output: outputs.join("\n") };
-				return {
-					ok: false,
-					output:
-						outputs.join("\n") ||
-						`${runtimeApp} was launched, but the Docker daemon did not become ready within 45s. Complete any first-run prompt and click Refresh.`,
-				};
+				return { ok: ready, output: outputs.join("\n") };
 			}
 			return {
 				ok: false,
