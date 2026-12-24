@@ -539,9 +539,9 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 			data-testid="runs-pane"
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-content-bg"
 		>
-			<div className="flex shrink-0 flex-wrap items-center justify-between gap-6 border-border-muted border-b bg-container-content-bg px-12 py-8">
-				<div className="flex min-w-0 flex-wrap items-center gap-6">
-					<div className="flex items-center gap-2 rounded-md bg-container-elevated-bg p-2">
+			<div className="flex shrink-0 flex-col gap-6 border-border-muted border-b bg-container-content-bg px-12 py-8">
+				<div className="flex min-w-0 flex-wrap items-center justify-between gap-6">
+					<div className="flex items-center gap-2">
 						<ToggleSegment
 							testid="runs-scope-all"
 							label={t("runs.scopeAll")}
@@ -561,71 +561,63 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 							onClick={() => setScopeFilter("global")}
 						/>
 					</div>
-					{tags.length > 0 ? (
-						<div className="flex min-w-0 flex-wrap items-center gap-4">
-							<button
-								type="button"
-								onClick={() => setTagFilter("all")}
-								className={cn(
-									"rounded-full px-8 py-2 tr-text-metadata transition-colors",
-									tagFilter === "all"
-										? "bg-control-bg-selected text-text-default"
-										: "bg-container-elevated-bg text-text-muted hover:text-text-default",
-								)}
-							>
-								{t("runs.tagAll")}
-							</button>
-							{tags.map((tag) => (
+					<div className="flex shrink-0 items-center gap-4">
+						<Button
+							type="button"
+							variant="ghost"
+							size="s"
+							iconLeft={RiAddLine}
+							onClick={openManualCreate}
+							data-testid="runs-new-manual"
+						>
+							{t("runs.newManual")}
+						</Button>
+						<Button
+							type="button"
+							variant="primary"
+							size="s"
+							iconLeft={RiSparkling2Line}
+							onClick={() => {
+								setAiOpen(true);
+								if (!aiDraft) {
+									setAiTitle("");
+									setAiInstruction("");
+									setAiScope("project");
+									setAiEnvironment("sandbox");
+									setAiTag("automation");
+									setAiAttachments([]);
+									setLastAiFeedback(undefined);
+								}
+							}}
+							data-testid="runs-new-ai"
+						>
+							{t("runs.newWithAi")}
+						</Button>
+					</div>
+				</div>
+				{tags.length > 0 ? (
+					<div className="flex min-w-0 flex-wrap items-center gap-4">
+						{tags.map((tag) => {
+							const active = tagFilter === tag;
+							return (
 								<button
 									key={tag}
 									type="button"
-									onClick={() => setTagFilter(tag)}
+									aria-pressed={active}
+									onClick={() => setTagFilter(active ? "all" : tag)}
 									className={cn(
-										"rounded-full px-8 py-2 tr-text-metadata transition-colors",
-										tagFilter === tag
+										"rounded-full border-0 px-8 py-2 tr-code-text-small transition-colors",
+										active
 											? "bg-control-bg-selected text-text-default"
-											: "bg-container-elevated-bg text-text-muted hover:text-text-default",
+											: "bg-transparent text-text-subtle hover:bg-control-bg hover:text-text-default",
 									)}
 								>
-									{tag}
+									{`#${tag}`}
 								</button>
-							))}
-						</div>
-					) : null}
-				</div>
-				<div className="flex shrink-0 items-center gap-4">
-					<Button
-						type="button"
-						variant="ghost"
-						size="s"
-						iconLeft={RiAddLine}
-						onClick={openManualCreate}
-						data-testid="runs-new-manual"
-					>
-						{t("runs.newManual")}
-					</Button>
-					<Button
-						type="button"
-						variant="primary"
-						size="s"
-						iconLeft={RiSparkling2Line}
-						onClick={() => {
-							setAiOpen(true);
-							if (!aiDraft) {
-								setAiTitle("");
-								setAiInstruction("");
-								setAiScope("project");
-								setAiEnvironment("sandbox");
-								setAiTag("automation");
-								setAiAttachments([]);
-								setLastAiFeedback(undefined);
-							}
-						}}
-						data-testid="runs-new-ai"
-					>
-						{t("runs.newWithAi")}
-					</Button>
-				</div>
+							);
+						})}
+					</div>
+				) : null}
 			</div>
 
 			{aiDraft && !aiOpen ? (
@@ -658,36 +650,89 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 					</div>
 				) : (
 					<ul className="flex flex-col gap-8">
-						{filteredRuns.map((run) => (
-							<li
-								key={`${run.scope}:${run.id}`}
-								data-testid="run-card"
-								className="flex flex-col gap-8 rounded-md bg-container-elevated-bg p-12"
-							>
-								<div className="flex flex-wrap items-start justify-between gap-8">
-									<div className="flex min-w-0 flex-1 flex-col gap-4">
-										<div className="flex flex-wrap items-center gap-6">
-											<span className="truncate tr-title-compact text-text-default">
-												{run.title}
+						{filteredRuns.map((run) => {
+							const isHost = run.environment === "host";
+							const metaParts = [
+								run.scope === "global" ? t("runs.scopeGlobal") : t("runs.scopeProject"),
+								`#${run.tag}`,
+								...(run.paramsSchema?.fields.length ? [t("runs.hasForm")] : []),
+							];
+							return (
+								<li
+									key={`${run.scope}:${run.id}`}
+									data-testid="run-card"
+									className="group flex flex-col gap-8 rounded-md bg-container-elevated-bg p-12 transition-colors hover:bg-control-bg"
+								>
+									<div className="flex min-w-0 items-center gap-8">
+										<span
+											aria-hidden
+											title={isHost ? t("runs.envHost") : t("runs.envSandbox")}
+											className={cn(
+												"size-6 shrink-0 rounded-full",
+												isHost ? "bg-feedback-error" : "bg-feedback-success",
+											)}
+										/>
+										<span className="min-w-0 flex-1 truncate tr-title-compact text-text-default">
+											{run.title}
+										</span>
+										<div className="flex shrink-0 items-center gap-2">
+											<IconButton
+												size="s"
+												variant="ghost"
+												icon={RiHistoryLine}
+												label={t("runs.history")}
+												tooltip={t("runs.history")}
+												onClick={() => void openHistory(run)}
+											/>
+											<IconButton
+												size="s"
+												variant="ghost"
+												icon={RiEdit2Line}
+												label={t("runs.edit")}
+												tooltip={t("runs.edit")}
+												onClick={() => openEdit(run)}
+											/>
+											<IconButton
+												size="s"
+												variant="ghost"
+												icon={RiDeleteBinLine}
+												label={t("runs.delete")}
+												tooltip={t("runs.delete")}
+												onClick={() => void deleteRun(run)}
+											/>
+										</div>
+									</div>
+									{run.description ? (
+										<p className="w-full break-words text-text-muted tr-text-metadata">
+											{run.description}
+										</p>
+									) : null}
+									<div className="flex min-w-0 flex-wrap items-center justify-between gap-8 pt-2">
+										<div className="flex min-w-0 flex-wrap items-center gap-6 tr-text-metadata">
+											<span
+												className={cn(
+													"shrink-0",
+													isHost ? "text-feedback-error" : "text-feedback-success",
+												)}
+											>
+												{isHost ? t("runs.envHost") : t("runs.envSandbox")}
 											</span>
-											<EnvBadge environment={run.environment} />
-											<span className="rounded-full bg-control-bg px-8 py-2 tr-text-metadata text-text-muted">
-												{run.scope === "global" ? t("runs.scopeGlobal") : t("runs.scopeProject")}
-											</span>
-											<span className="rounded-full bg-control-bg px-8 py-2 tr-code-text-small text-text-muted">
-												{run.tag}
-											</span>
-											{run.paramsSchema?.fields.length ? (
-												<span className="rounded-full bg-control-bg px-8 py-2 tr-text-metadata text-text-subtle">
-													{t("runs.hasForm")}
+											<span className="truncate text-text-subtle">{metaParts.join(" · ")}</span>
+											{run.lastRun ? (
+												<span
+													className={cn(
+														"shrink-0 tabular-nums",
+														run.lastRun.state === "succeeded"
+															? "text-feedback-success"
+															: run.lastRun.state === "failed"
+																? "text-feedback-error"
+																: "text-feedback-info",
+													)}
+												>
+													{`${run.lastRun.state}${run.lastRun.durationMs !== undefined ? ` · ${formatDuration(run.lastRun.durationMs)}` : ""}`}
 												</span>
 											) : null}
 										</div>
-										{run.description ? (
-											<p className="text-text-muted tr-text-metadata">{run.description}</p>
-										) : null}
-									</div>
-									<div className="flex shrink-0 items-center gap-2">
 										<Button
 											type="button"
 											variant="primary"
@@ -698,55 +743,10 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 										>
 											{t("runs.execute")}
 										</Button>
-										<IconButton
-											size="s"
-											variant="ghost"
-											icon={RiHistoryLine}
-											label={t("runs.history")}
-											tooltip={t("runs.history")}
-											onClick={() => void openHistory(run)}
-										/>
-										<IconButton
-											size="s"
-											variant="ghost"
-											icon={RiEdit2Line}
-											label={t("runs.edit")}
-											tooltip={t("runs.edit")}
-											onClick={() => openEdit(run)}
-										/>
-										<IconButton
-											size="s"
-											variant="ghost"
-											icon={RiDeleteBinLine}
-											label={t("runs.delete")}
-											tooltip={t("runs.delete")}
-											onClick={() => void deleteRun(run)}
-										/>
 									</div>
-								</div>
-								{run.lastRun ? (
-									<div className="flex items-center gap-6 text-text-subtle tr-text-metadata">
-										<span
-											className={cn(
-												run.lastRun.state === "succeeded"
-													? "text-feedback-success"
-													: run.lastRun.state === "failed"
-														? "text-feedback-error"
-														: "text-feedback-info",
-											)}
-										>
-											{run.lastRun.state}
-										</span>
-										{run.lastRun.exitCode !== undefined && run.lastRun.exitCode !== null ? (
-											<span>{`exit ${run.lastRun.exitCode}`}</span>
-										) : null}
-										{run.lastRun.durationMs !== undefined ? (
-											<span>{formatDuration(run.lastRun.durationMs)}</span>
-										) : null}
-									</div>
-								) : null}
-							</li>
-						))}
+								</li>
+							);
+						})}
 					</ul>
 				)}
 			</div>
