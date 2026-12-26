@@ -95,6 +95,7 @@
 		},
 		"control-border-default": {
 			"from": "border",
+			"alpha": "firm",
 			"publish": true
 		},
 		"control-border-active": {
@@ -165,11 +166,13 @@
 			"note": "disabled destructive label = the enabled label at the `strong` (60%) alpha step"
 		},
 		"border-default": {
-			"from": "borderStrong",
+			"from": "border",
+			"alpha": "firm",
 			"publish": true
 		},
 		"border-muted": {
 			"from": "border",
+			"alpha": "strong",
 			"publish": true
 		},
 		"primary": {

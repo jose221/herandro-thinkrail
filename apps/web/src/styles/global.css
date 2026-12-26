@@ -322,11 +322,111 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+	:root {
+		--motion-duration: 0ms;
+		--motion-duration-fast: 0ms;
+		--transition-fast: 0ms linear;
+		--transition-normal: 0ms linear;
+	}
 	::-webkit-scrollbar-thumb,
 	.quiet-scroll-host .xterm-scrollable-element > .scrollbar.vertical > .slider::before,
 	.quiet-scroll-curtain {
 		transition: none;
 	}
+}
+
+/* Global motion & click transitions driven by `html[data-motion]` and `--motion-*` tokens. */
+@keyframes ui-overlay-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes ui-surface-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes ui-pop-in {
+	from {
+		opacity: 0;
+		transform: translateY(3px) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes ui-panel-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+html:not([data-motion="off"]) :is(button, [role="tab"], [role="menuitem"], [role="option"], a) {
+	transition:
+		background-color var(--motion-duration-fast) var(--motion-ease),
+		color var(--motion-duration-fast) var(--motion-ease),
+		border-color var(--motion-duration-fast) var(--motion-ease),
+		opacity var(--motion-duration-fast) var(--motion-ease),
+		box-shadow var(--motion-duration-fast) var(--motion-ease),
+		transform var(--motion-duration-fast) var(--motion-ease);
+}
+
+html:not([data-motion="off"]):not([data-motion="minimal"])
+	:is(button, [role="tab"]):active:not(:disabled) {
+	transform: scale(0.985);
+}
+
+html:not([data-motion="off"]) [data-testid="dialog-overlay"][data-state="open"] {
+	animation: ui-overlay-in var(--motion-duration) var(--motion-ease) both;
+}
+
+html:not([data-motion="off"]) [role="dialog"][data-state="open"] {
+	animation: ui-surface-in var(--motion-duration) var(--motion-ease) both;
+}
+
+html:not([data-motion="off"])
+	:is(
+		[data-radix-popper-content-wrapper] > [data-state="open"],
+		[role="menu"][data-state="open"],
+		[role="listbox"][data-state="open"]
+	) {
+	animation: ui-pop-in var(--motion-duration-fast) var(--motion-ease) both;
+}
+
+html:not([data-motion="off"]) [role="tabpanel"][data-state="active"],
+html:not([data-motion="off"]) [data-motion-panel] {
+	animation: ui-panel-in var(--motion-duration) var(--motion-ease) both;
+}
+
+html[data-motion="minimal"] [role="dialog"][data-state="open"],
+html[data-motion="minimal"] [data-radix-popper-content-wrapper] > [data-state="open"],
+html[data-motion="minimal"] [role="menu"][data-state="open"],
+html[data-motion="minimal"] [role="tabpanel"][data-state="active"],
+html[data-motion="minimal"] [data-motion-panel] {
+	animation-name: ui-overlay-in;
+}
+
+html:not([data-motion="off"]) #root .monaco-editor .suggest-widget.visible,
+html:not([data-motion="off"]) #root .monaco-editor .monaco-hover:not(.hidden),
+html:not([data-motion="off"]) #root .monaco-editor .monaco-menu {
+	animation: ui-pop-in var(--motion-duration-fast) var(--motion-ease) both;
 }
 
 @media (forced-colors: active) {

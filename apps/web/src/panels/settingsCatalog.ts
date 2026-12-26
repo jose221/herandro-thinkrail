@@ -382,6 +382,27 @@ export const SETTING = {
 		description: "settings.appearance.density.description",
 		keywords: ["density", "compact", "spacing", "row height", "dense", "roomy", "padding"],
 	},
+	motionEnabled: {
+		id: "motion-enabled",
+		section: SettingsSection.Animations,
+		label: "settings.animations.enabled.label",
+		description: "settings.animations.enabled.description",
+		keywords: ["animation", "animations", "motion", "transition", "transitions", "disable"],
+	},
+	motionStyle: {
+		id: "motion-style",
+		section: SettingsSection.Animations,
+		label: "settings.animations.style.label",
+		description: "settings.animations.style.description",
+		keywords: ["easing", "smooth", "crisp", "spring", "linear", "minimal", "curve"],
+	},
+	motionDuration: {
+		id: "motion-duration",
+		section: SettingsSection.Animations,
+		label: "settings.animations.duration.label",
+		description: "settings.animations.duration.description",
+		keywords: ["speed", "duration", "ms", "milliseconds", "fast", "slow"],
+	},
 	interfaceZoom: {
 		id: "interface-zoom",
 		section: SettingsSection.Appearance,

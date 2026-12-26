@@ -59,6 +59,7 @@ describe("settingsNavGroups", () => {
 				[
 					SettingsSection.Appearance,
 					SettingsSection.Text,
+					SettingsSection.Animations,
 					SettingsSection.Chat,
 					SettingsSection.Layout,
 					SettingsSection.Keyboard,
@@ -98,6 +99,7 @@ describe("settingsNavGroups", () => {
 			[
 				SettingsSection.Appearance,
 				SettingsSection.Text,
+				SettingsSection.Animations,
 				SettingsSection.Chat,
 				SettingsSection.Layout,
 				SettingsSection.Keyboard,

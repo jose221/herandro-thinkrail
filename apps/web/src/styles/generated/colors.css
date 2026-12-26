@@ -25,7 +25,7 @@
 	--control-primary-bg: var(--accent-solid); /* the SOLID primary button fill — its own palette source (`accentSolid`), decoupled from `accent` so a theme can brighten the opaque fill without moving the alpha-derived primary tints (primary-subtle/soft/muted) or the accent used for text/ring/border; every theme maps accentSolid to its accent except regular Light, which uses the brighter dark-theme green */
 	--control-primary-bg-hovered: var(--accent-hover); /* the primary button's hover fill — its own manifest key so a theme owns the hover step instead of the button fading with an opacity utility */
 	--control-primary-text: var(--on-accent);
-	--control-border-default: var(--border);
+	--control-border-default: color-mix(in srgb, var(--border) 80%, transparent);
 	--control-border-active: var(--border-strong);
 	--control-disabled-bg: color-mix(in srgb, var(--input) 60%, transparent); /* disabled control fill = the default control fill (`input`, i.e. control-bg) at the `strong` (60%) alpha step */
 	--control-disabled-text: color-mix(in srgb, var(--text) 60%, transparent); /* disabled control label/icon = the default control text colour (`text`, i.e. text-default) at the `strong` (60%) alpha step */
@@ -38,8 +38,8 @@
 	--control-destructive-text: var(--on-danger); /* label/icon on the destructive fill; each theme picks it to clear AA on both danger and dangerHover */
 	--control-destructive-disabled-bg: color-mix(in srgb, var(--danger) 60%, transparent); /* disabled destructive fill = the enabled fill at the `strong` (60%) alpha step */
 	--control-destructive-disabled-text: color-mix(in srgb, var(--on-danger) 60%, transparent); /* disabled destructive label = the enabled label at the `strong` (60%) alpha step */
-	--border-default: var(--border-strong);
-	--border-muted: var(--border);
+	--border-default: color-mix(in srgb, var(--border) 80%, transparent);
+	--border-muted: color-mix(in srgb, var(--border) 60%, transparent);
 	--primary: var(--accent);
 	--focus-ring: var(--accent); /* the keyboard focus indicator — the control ring and the active region's line and frame (COLOR.md, Active region); its own role so it can diverge from primary. Full accent is too loud on dark surfaces, so dark appearances take the `firm` (80%) step, which still clears APCA Lc 45 (themes/schema.test.ts) */
 	--primary-subtle: color-mix(in srgb, var(--accent) 10%, transparent);

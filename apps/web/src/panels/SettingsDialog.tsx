@@ -32,6 +32,7 @@ import { SettingsSection, selectInstalledExtensions, useAppStore } from "@/store
 import { loadInAppSurvey, supportsExtensionSettings } from "@/transport";
 import { ExecutablesSettings } from "../executables/ExecutablesSettings";
 import { AcpSettings } from "./AcpSettings";
+import { AnimationsSettings } from "./AnimationsSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ChatSettings } from "./ChatSettings";
 import { CodeLanguagesSettings } from "./CodeLanguagesSettings";
@@ -109,6 +110,8 @@ function sectionContent(section: SettingsSection, injected: SectionContent): Rea
 			return <ChatSettings />;
 		case SettingsSection.Text:
 			return <TextFontsSettings />;
+		case SettingsSection.Animations:
+			return <AnimationsSettings />;
 		case SettingsSection.Language:
 			return <LanguageSettings />;
 		case SettingsSection.Layout:

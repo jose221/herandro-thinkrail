@@ -21,6 +21,7 @@ import {
 	RiPuzzle2Line,
 	RiRobot2Line,
 	RiShieldCheckLine,
+	RiSparklingLine,
 	RiTerminalBoxLine,
 	RiTranslate2,
 } from "@remixicon/react";
@@ -126,6 +127,7 @@ const NAV_GROUPS: SettingsNavGroup[] = [
 		sections: [
 			{ id: SettingsSection.Appearance, label: "settings.nav.appearance", icon: RiPaletteLine },
 			{ id: SettingsSection.Text, label: "settings.nav.text", icon: RiFontSize },
+			{ id: SettingsSection.Animations, label: "settings.nav.animations", icon: RiSparklingLine },
 			{ id: SettingsSection.Chat, label: "settings.nav.chat", icon: RiChat2Line },
 			{ id: SettingsSection.Layout, label: "settings.nav.layout", icon: RiLayoutTop2Line },
 			{ id: SettingsSection.Keyboard, label: "settings.nav.keyboard", icon: RiKeyboardLine },

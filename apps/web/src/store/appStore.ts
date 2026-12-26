@@ -318,6 +318,21 @@ export type Density = (typeof DENSITY_STOPS)[number];
 export function isDensity(value: unknown): value is Density {
 	return DENSITY_STOPS.some((stop) => stop === value);
 }
+export const MOTION_STYLES = ["smooth", "crisp", "spring", "linear", "minimal"] as const;
+export type MotionStyle = (typeof MOTION_STYLES)[number];
+export function isMotionStyle(value: unknown): value is MotionStyle {
+	return MOTION_STYLES.some((style) => style === value);
+}
+export const MOTION_DURATION_MS = { min: 80, max: 500, step: 20, default: 180 } as const;
+export function clampMotionDurationMs(value: number): number {
+	if (!Number.isFinite(value)) return MOTION_DURATION_MS.default;
+	const clamped = Math.min(MOTION_DURATION_MS.max, Math.max(MOTION_DURATION_MS.min, value));
+	return (
+		Math.round((clamped - MOTION_DURATION_MS.min) / MOTION_DURATION_MS.step) *
+			MOTION_DURATION_MS.step +
+		MOTION_DURATION_MS.min
+	);
+}
 type FilesMode = "all" | "changed";
 export type FilesScrollView = "all" | "changedList" | "changedTree";
 export interface FilesTreeView {
@@ -579,6 +594,7 @@ export const SettingsSection = {
 	Mcp: "mcp",
 	Github: "github",
 	Appearance: "appearance",
+	Animations: "animations",
 	Language: "language",
 	LineWidth: "line-width",
 	Chat: "chat",
@@ -616,6 +632,9 @@ export const RETIRED_SETTINGS_SECTIONS: Readonly<
 
 export const CLIENT_PREFERENCE_DEFAULTS = {
 	density: 0,
+	motionEnabled: true,
+	motionStyle: "smooth",
+	motionDurationMs: MOTION_DURATION_MS.default,
 	doubleShiftSearch: true,
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
@@ -624,6 +643,9 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	resourcesCardEdge: "header",
 } as const satisfies {
 	density: Density;
+	motionEnabled: boolean;
+	motionStyle: MotionStyle;
+	motionDurationMs: number;
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
@@ -1445,6 +1467,9 @@ interface AppState {
 	markdownOutlineVisible: boolean | null;
 	markdownOutlineSide: MarkdownOutlineSide;
 	density: Density;
+	motionEnabled: boolean;
+	motionStyle: MotionStyle;
+	motionDurationMs: number;
 	defaultModel: WireModel | undefined;
 	defaultEffort: ThinkingLevel | undefined;
 	defaultAcp: AcpModelSelection | undefined;
@@ -1862,6 +1887,9 @@ interface AppState {
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
 	setDensity: (density: Density) => void;
+	setMotionEnabled: (enabled: boolean) => void;
+	setMotionStyle: (style: MotionStyle) => void;
+	setMotionDurationMs: (durationMs: number) => void;
 	applyConfig: (config: AppConfig) => void;
 	requestToolView: (workspaceId: string, tool: LayoutToolId, options?: RevealOptions) => void;
 	requestChangesView: (workspaceId: string, path: string | null, scope?: GitDiffScope) => void;
@@ -3052,6 +3080,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 	markdownOutlineVisible: null,
 	markdownOutlineSide: CLIENT_PREFERENCE_DEFAULTS.markdownOutlineSide,
 	density: CLIENT_PREFERENCE_DEFAULTS.density,
+	motionEnabled: CLIENT_PREFERENCE_DEFAULTS.motionEnabled,
+	motionStyle: CLIENT_PREFERENCE_DEFAULTS.motionStyle,
+	motionDurationMs: CLIENT_PREFERENCE_DEFAULTS.motionDurationMs,
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
 	defaultModel: DEFAULT_CONFIG.defaultModel,
 	defaultEffort: DEFAULT_CONFIG.defaultEffort,
@@ -5580,6 +5611,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setMarkdownOutlineVisible: (markdownOutlineVisible) => set({ markdownOutlineVisible }),
 	setMarkdownOutlineSide: (markdownOutlineSide) => set({ markdownOutlineSide }),
 	setDensity: (density) => set((state) => (state.density === density ? state : { density })),
+	setMotionEnabled: (motionEnabled) =>
+		set((state) => (state.motionEnabled === motionEnabled ? state : { motionEnabled })),
+	setMotionStyle: (motionStyle) =>
+		set((state) => (state.motionStyle === motionStyle ? state : { motionStyle })),
+	setMotionDurationMs: (durationMs) => {
+		const motionDurationMs = clampMotionDurationMs(durationMs);
+		set((state) => (state.motionDurationMs === motionDurationMs ? state : { motionDurationMs }));
+	},
 	setTerminalCopyOnSelect: (terminalCopyOnSelect) =>
 		set((state) =>
 			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
