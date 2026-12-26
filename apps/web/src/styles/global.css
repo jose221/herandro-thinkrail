@@ -345,21 +345,41 @@ body {
 	}
 }
 
+@keyframes ui-overlay-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
 @keyframes ui-surface-in {
 	from {
 		opacity: 0;
-		transform: translateY(6px) scale(0.985);
+		transform: translateY(16px) scale(0.94);
 	}
 	to {
 		opacity: 1;
 		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes ui-surface-out {
+	from {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(10px) scale(0.95);
 	}
 }
 
 @keyframes ui-pop-in {
 	from {
 		opacity: 0;
-		transform: translateY(3px) scale(0.98);
+		transform: translateY(-6px) scale(0.93);
 	}
 	to {
 		opacity: 1;
@@ -367,15 +387,60 @@ body {
 	}
 }
 
+@keyframes ui-pop-out {
+	from {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(-4px) scale(0.94);
+	}
+}
+
 @keyframes ui-panel-in {
 	from {
 		opacity: 0;
-		transform: translateY(4px);
+		transform: translateY(10px) scale(0.992);
 	}
 	to {
 		opacity: 1;
-		transform: translateY(0);
+		transform: translateY(0) scale(1);
 	}
+}
+
+@keyframes ui-spring-in {
+	from {
+		opacity: 0;
+		transform: translateY(20px) scale(0.9);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes ui-ripple {
+	from {
+		opacity: 0.45;
+		transform: translate(-50%, -50%) scale(0.25);
+	}
+	to {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(2.4);
+	}
+}
+
+.ui-click-ripple {
+	position: fixed;
+	z-index: 9999;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	pointer-events: none;
+	background-color: color-mix(in srgb, var(--primary) 26%, transparent);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+	animation: ui-ripple calc(var(--motion-duration) * 1.45) var(--motion-ease) forwards;
 }
 
 html:not([data-motion="off"]) :is(button, [role="tab"], [role="menuitem"], [role="option"], a) {
@@ -389,16 +454,33 @@ html:not([data-motion="off"]) :is(button, [role="tab"], [role="menuitem"], [role
 }
 
 html:not([data-motion="off"]):not([data-motion="minimal"])
-	:is(button, [role="tab"]):active:not(:disabled) {
-	transform: scale(0.985);
+	:is(button, [role="tab"], [role="menuitem"]):active:not(:disabled) {
+	transform: scale(0.96);
 }
 
 html:not([data-motion="off"]) [data-testid="dialog-overlay"][data-state="open"] {
 	animation: ui-overlay-in var(--motion-duration) var(--motion-ease) both;
 }
 
+html:not([data-motion="off"]) [data-testid="dialog-overlay"][data-state="closed"] {
+	animation: ui-overlay-out var(--motion-duration-fast) var(--motion-ease) both;
+}
+
+html:not([data-motion="off"]):not([data-motion="minimal"])
+	[data-testid="dialog-overlay"][data-state="open"] {
+	backdrop-filter: blur(2px);
+}
+
 html:not([data-motion="off"]) [role="dialog"][data-state="open"] {
 	animation: ui-surface-in var(--motion-duration) var(--motion-ease) both;
+}
+
+html:not([data-motion="off"]) [role="dialog"][data-state="closed"] {
+	animation: ui-surface-out var(--motion-duration-fast) var(--motion-ease) both;
+}
+
+html[data-motion="spring"] [role="dialog"][data-state="open"] {
+	animation: ui-spring-in var(--motion-duration) var(--motion-ease) both;
 }
 
 html:not([data-motion="off"])
@@ -408,6 +490,15 @@ html:not([data-motion="off"])
 		[role="listbox"][data-state="open"]
 	) {
 	animation: ui-pop-in var(--motion-duration-fast) var(--motion-ease) both;
+}
+
+html:not([data-motion="off"])
+	:is(
+		[data-radix-popper-content-wrapper] > [data-state="closed"],
+		[role="menu"][data-state="closed"],
+		[role="listbox"][data-state="closed"]
+	) {
+	animation: ui-pop-out var(--motion-duration-fast) var(--motion-ease) both;
 }
 
 html:not([data-motion="off"]) [role="tabpanel"][data-state="active"],
@@ -421,6 +512,12 @@ html[data-motion="minimal"] [role="menu"][data-state="open"],
 html[data-motion="minimal"] [role="tabpanel"][data-state="active"],
 html[data-motion="minimal"] [data-motion-panel] {
 	animation-name: ui-overlay-in;
+}
+
+html[data-motion="minimal"] [role="dialog"][data-state="closed"],
+html[data-motion="minimal"] [data-radix-popper-content-wrapper] > [data-state="closed"],
+html[data-motion="minimal"] [role="menu"][data-state="closed"] {
+	animation-name: ui-overlay-out;
 }
 
 html:not([data-motion="off"]) #root .monaco-editor .suggest-widget.visible,

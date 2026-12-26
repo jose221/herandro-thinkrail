@@ -32,10 +32,10 @@ const STYLE_LABELS: Readonly<Record<MotionStyle, MessageKey>> = {
 };
 
 const DURATION_PRESETS = [
-	{ ms: 120, key: "settings.animations.duration.presetFast" },
-	{ ms: 180, key: "settings.animations.duration.presetNormal" },
-	{ ms: 280, key: "settings.animations.duration.presetRelaxed" },
-	{ ms: 400, key: "settings.animations.duration.presetSlow" },
+	{ ms: 140, key: "settings.animations.duration.presetFast" },
+	{ ms: 220, key: "settings.animations.duration.presetNormal" },
+	{ ms: 340, key: "settings.animations.duration.presetRelaxed" },
+	{ ms: 480, key: "settings.animations.duration.presetSlow" },
 ] as const;
 
 function prefersReducedMotion(): boolean {
@@ -131,7 +131,7 @@ export function AnimationsSettings() {
 								lowLabel={t("settings.animations.duration.faster")}
 								highLabel={t("settings.animations.duration.slower")}
 								valueText={durationText}
-								reservedTexts={["80 ms", "500 ms"]}
+								reservedTexts={["80 ms", "600 ms"]}
 								valueTestId="motion-duration-value"
 							>
 								<SettingsSlider

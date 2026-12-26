@@ -24,11 +24,11 @@
 	 * one that can drift; `colorUsage.test.ts` fails on a colour literal here.
 	 */
 
-	--motion-duration: 180ms;
-	--motion-duration-fast: 117ms;
+	--motion-duration: 220ms;
+	--motion-duration-fast: 143ms;
 	--motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
-	--transition-fast: 117ms cubic-bezier(0.22, 1, 0.36, 1);
-	--transition-normal: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+	--transition-fast: 143ms cubic-bezier(0.22, 1, 0.36, 1);
+	--transition-normal: 220ms cubic-bezier(0.22, 1, 0.36, 1);
 
 	--panel-header-row-height: 28px;
 	--topbar-row-height: 33px;

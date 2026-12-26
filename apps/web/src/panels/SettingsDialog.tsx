@@ -418,12 +418,14 @@ function SettingsFrame({
 						/>
 					) : null}
 					<div
+						key={selected}
 						ref={panelRef}
 						role="tabpanel"
 						id={SETTINGS_PANEL_ID}
 						aria-labelledby={settingsTabId(selected)}
 						hidden={showResults}
 						data-settings-content=""
+						data-motion-panel=""
 						data-key-scope="settings"
 						onKeyDown={keyboard.onKeyDown}
 						onFocus={keyboard.onFocus}

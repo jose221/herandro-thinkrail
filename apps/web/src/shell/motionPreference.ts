@@ -15,7 +15,7 @@ const DURATION_KEY = "motionDurationMs";
 export const MOTION_EASING: Readonly<Record<MotionStyle, string>> = {
 	smooth: "cubic-bezier(0.22, 1, 0.36, 1)",
 	crisp: "cubic-bezier(0.2, 0, 0, 1)",
-	spring: "cubic-bezier(0.34, 1.36, 0.64, 1)",
+	spring: "cubic-bezier(0.34, 1.56, 0.64, 1)",
 	linear: "linear",
 	minimal: "ease-out",
 };
@@ -70,6 +70,35 @@ export function applyMotionPreference(
 	root.style.setProperty("--transition-normal", `${durationMs}ms ${ease}`);
 }
 
+const RIPPLE_TARGET_SELECTOR =
+	'button, [role="tab"], [role="menuitem"], [role="option"], a, [data-testid="file-node"]';
+
+function initClickRipple(root: HTMLElement = document.documentElement): () => void {
+	if (typeof document === "undefined" || typeof window === "undefined") return () => {};
+	const reduced = () =>
+		typeof window.matchMedia === "function" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const onPointerDown = (event: PointerEvent) => {
+		if (event.button !== 0) return;
+		const style = root.dataset.motion;
+		if (style === "off" || style === "minimal" || reduced()) return;
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		if (!target.closest(RIPPLE_TARGET_SELECTOR)) return;
+
+		const ripple = document.createElement("span");
+		ripple.className = "ui-click-ripple";
+		ripple.style.left = `${event.clientX}px`;
+		ripple.style.top = `${event.clientY}px`;
+		document.body.appendChild(ripple);
+		const cleanup = () => ripple.remove();
+		ripple.addEventListener("animationend", cleanup, { once: true });
+		window.setTimeout(cleanup, 750);
+	};
+	document.addEventListener("pointerdown", onPointerDown, true);
+	return () => document.removeEventListener("pointerdown", onPointerDown, true);
+}
+
 export function initMotionPersistence(
 	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
 	root: MotionRoot = document.documentElement,
@@ -85,8 +114,9 @@ export function initMotionPersistence(
 	store.setMotionStyle(initial.style);
 	store.setMotionDurationMs(initial.durationMs);
 	applyMotionPreference(initial, root);
+	const stopRipple = root instanceof HTMLElement ? initClickRipple(root) : () => {};
 
-	return useAppStore.subscribe((state, previous) => {
+	const stopSub = useAppStore.subscribe((state, previous) => {
 		if (
 			state.motionEnabled === previous.motionEnabled &&
 			state.motionStyle === previous.motionStyle &&
@@ -106,4 +136,8 @@ export function initMotionPersistence(
 			root,
 		);
 	});
+	return () => {
+		stopSub();
+		stopRipple();
+	};
 }

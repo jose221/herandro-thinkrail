@@ -323,7 +323,7 @@ export type MotionStyle = (typeof MOTION_STYLES)[number];
 export function isMotionStyle(value: unknown): value is MotionStyle {
 	return MOTION_STYLES.some((style) => style === value);
 }
-export const MOTION_DURATION_MS = { min: 80, max: 500, step: 20, default: 180 } as const;
+export const MOTION_DURATION_MS = { min: 80, max: 600, step: 20, default: 220 } as const;
 export function clampMotionDurationMs(value: number): number {
 	if (!Number.isFinite(value)) return MOTION_DURATION_MS.default;
 	const clamped = Math.min(MOTION_DURATION_MS.max, Math.max(MOTION_DURATION_MS.min, value));

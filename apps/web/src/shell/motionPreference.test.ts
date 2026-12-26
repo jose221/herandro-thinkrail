@@ -37,8 +37,8 @@ describe("motionPreference", () => {
 
 		expect(parseMotionDurationMs("240")).toBe(240);
 		expect(parseMotionDurationMs("10")).toBe(80);
-		expect(parseMotionDurationMs("999")).toBe(500);
-		expect(parseMotionDurationMs("")).toBe(180);
+		expect(parseMotionDurationMs("999")).toBe(600);
+		expect(parseMotionDurationMs("")).toBe(220);
 	});
 
 	test("applyMotionPreference sets dataset and CSS variables for active and disabled states", () => {

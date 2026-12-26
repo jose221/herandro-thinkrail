@@ -700,8 +700,11 @@ export const GroupTabBody = memo(function GroupTabBody({
 	renderTabBody: WorkbenchProps["renderTabBody"];
 	renderToolBody: WorkbenchProps["renderToolBody"];
 }) {
-	if (tab.kind === "tool") return <>{renderToolBody(tab.tool)}</>;
-	return <>{renderTabBody(tab)}</>;
+	return (
+		<div key={tab.id} data-motion-panel="" className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+			{tab.kind === "tool" ? renderToolBody(tab.tool) : renderTabBody(tab)}
+		</div>
+	);
 });
 GroupTabBody.displayName = "GroupTabBody";
 
