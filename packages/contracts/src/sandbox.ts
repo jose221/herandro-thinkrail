@@ -196,13 +196,23 @@ export const DEFAULT_SANDBOX_NETWORK: SandboxNetworkPolicy = {
 	phases: { install: "allowlist", run: "allowlist", services: "allowlist" },
 };
 
+export const SANDBOX_MAX_ENVIRONMENTS = { min: 1, max: 32, default: 4 } as const;
+
+export interface SandboxPruneResult {
+	orphansRemoved: number;
+	imagesRemoved: number;
+	imagesReclaimed: string;
+	buildCacheReclaimed: string;
+	status: SandboxStatus;
+}
+
 export const DEFAULT_SANDBOX_SETTINGS: SandboxSettings = {
 	enabled: false,
 	engine: "docker",
 	defaultMode: "project",
 	idleTimeoutMinutes: 15,
 	maxRuntimeMinutes: 480,
-	maxEnvironments: 4,
+	maxEnvironments: SANDBOX_MAX_ENVIRONMENTS.default,
 	diskQuotaGb: 40,
 	defaultResources: DEFAULT_SANDBOX_RESOURCES,
 	network: DEFAULT_SANDBOX_NETWORK,

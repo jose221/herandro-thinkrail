@@ -232,6 +232,7 @@ import type {
 	SandboxEngineActionResult,
 	SandboxEnvironment,
 	SandboxMode,
+	SandboxPruneResult,
 	SandboxServiceLink,
 	SandboxSettings,
 	SandboxStatus,
@@ -983,6 +984,7 @@ export const WS_METHODS = {
 	sandboxStart: "sandbox.start",
 	sandboxStop: "sandbox.stop",
 	sandboxRemove: "sandbox.remove",
+	sandboxPrune: "sandbox.prune",
 	sandboxUsage: "sandbox.usage",
 	sandboxDenials: "sandbox.denials",
 	sandboxLinksList: "sandbox.links.list",
@@ -2724,6 +2726,10 @@ export interface WsMethodMap {
 	};
 	"sandbox.stop": { params: { environmentId: string }; result: SandboxEnvironment };
 	"sandbox.remove": { params: { environmentId: string }; result: Ack };
+	"sandbox.prune": {
+		params: Record<string, never>;
+		result: SandboxPruneResult;
+	};
 	"sandbox.usage": { params: { environmentId: string }; result: SandboxUsage };
 	"sandbox.denials": {
 		params: { environmentId: string; limit?: number };

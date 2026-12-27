@@ -2579,6 +2579,7 @@ const handlers: WsHandlers = {
 		await sandboxManager().remove(params.environmentId);
 		return { ok: true } as const;
 	},
+	"sandbox.prune": () => sandboxManager().prune(),
 	"sandbox.usage": (params) => sandboxManager().usage(params.environmentId),
 	"sandbox.denials": (params) => sandboxManager().denials(params.environmentId, params.limit),
 	"sandbox.links.list": () => sandboxManager().serviceLinks(),

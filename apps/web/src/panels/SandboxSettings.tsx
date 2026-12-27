@@ -14,10 +14,12 @@ import {
 	RiTerminalLine,
 } from "@remixicon/react";
 import {
+	SANDBOX_MAX_ENVIRONMENTS,
 	SANDBOX_PROTOCOL_VERSION,
 	type SandboxEnginePlatform,
 	type SandboxEnvironment,
 	type SandboxMode,
+	type SandboxPruneResult,
 	type SandboxSettings as SandboxSettingsData,
 	type SandboxStatus,
 } from "@thinkrail/contracts";
@@ -79,6 +81,8 @@ export function SandboxSettings() {
 	const [linkTargetId, setLinkTargetId] = useState("");
 	const [linkPort, setLinkPort] = useState("");
 	const [linkAlias, setLinkAlias] = useState("");
+	const [maxEnvDraft, setMaxEnvDraft] = useState("");
+	const [lastPrune, setLastPrune] = useState<SandboxPruneResult | null>(null);
 
 	const load = useCallback(() => {
 		if (!supported) {
@@ -91,6 +95,7 @@ export function SandboxSettings() {
 			.then(
 				(next) => {
 					setStatus(next);
+					setMaxEnvDraft(String(next.settings.maxEnvironments));
 					setFailed(false);
 				},
 				() => setFailed(true),
@@ -121,10 +126,52 @@ export function SandboxSettings() {
 		getTransport()
 			.request("sandbox.settings.update", patch)
 			.then(
-				(next) => setStatus(next),
+				(next) => {
+					setStatus(next);
+					setMaxEnvDraft(String(next.settings.maxEnvironments));
+				},
 				(error: unknown) => {
 					toast.error(errorText(error), t("settings.sandbox.changeFailed"));
 					load();
+				},
+			)
+			.finally(() => setBusy(null));
+	};
+
+	const saveMaxEnvironments = () => {
+		if (!status) return;
+		const parsed = Number.parseInt(maxEnvDraft.trim(), 10);
+		if (
+			!Number.isInteger(parsed) ||
+			parsed < SANDBOX_MAX_ENVIRONMENTS.min ||
+			parsed > SANDBOX_MAX_ENVIRONMENTS.max
+		) {
+			setMaxEnvDraft(String(status.settings.maxEnvironments));
+			return;
+		}
+		if (parsed === status.settings.maxEnvironments) return;
+		update({ maxEnvironments: parsed });
+	};
+
+	const pruneCache = () => {
+		setBusy("prune");
+		getTransport()
+			.request("sandbox.prune", {})
+			.then(
+				(result) => {
+					setStatus(result.status);
+					setLastPrune(result);
+					toast.success(
+						t("settings.sandbox.prune.done", {
+							orphans: result.orphansRemoved,
+							images: result.imagesRemoved,
+							imagesReclaimed: result.imagesReclaimed,
+							buildCache: result.buildCacheReclaimed,
+						}),
+					);
+				},
+				(error: unknown) => {
+					toast.error(errorText(error), t("settings.sandbox.prune.failed"));
 				},
 			)
 			.finally(() => setBusy(null));
@@ -498,6 +545,46 @@ export function SandboxSettings() {
 									}
 								/>
 							</div>
+							<div className="border-t border-border-muted pt-12">
+								<SettingsRow
+									label={t("settings.sandbox.maxEnvironments.label")}
+									description={t("settings.sandbox.maxEnvironments.description", {
+										min: SANDBOX_MAX_ENVIRONMENTS.min,
+										max: SANDBOX_MAX_ENVIRONMENTS.max,
+									})}
+									control={
+										<div className="flex items-center gap-6">
+											<Input
+												type="number"
+												min={SANDBOX_MAX_ENVIRONMENTS.min}
+												max={SANDBOX_MAX_ENVIRONMENTS.max}
+												value={maxEnvDraft || String(status.settings.maxEnvironments)}
+												disabled={busy === "settings"}
+												aria-label={t("settings.sandbox.maxEnvironments.label")}
+												data-testid="sandbox-max-environments"
+												className="w-72"
+												onChange={(event) => setMaxEnvDraft(event.currentTarget.value)}
+												onBlur={saveMaxEnvironments}
+												onKeyDown={(event) => {
+													if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) {
+														event.preventDefault();
+														saveMaxEnvironments();
+													}
+												}}
+											/>
+											<Button
+												variant="outline"
+												size="s"
+												disabled={busy === "settings"}
+												data-testid="sandbox-max-environments-save"
+												onClick={saveMaxEnvironments}
+											>
+												{t("settings.sandbox.maxEnvironments.save")}
+											</Button>
+										</div>
+									}
+								/>
+							</div>
 						</div>
 					</section>
 
@@ -818,16 +905,41 @@ export function SandboxSettings() {
 					</section>
 
 					<section className="flex flex-col gap-12 rounded-md border border-border-default bg-control-bg p-16">
-						<div className="flex items-center justify-between gap-8">
+						<div className="flex flex-wrap items-center justify-between gap-8">
 							<span className="tr-title-compact text-text-default">
 								{t("settings.sandbox.environments.title")}
 							</span>
-							<span className="rounded-sm border border-border-default bg-container-content-bg px-8 py-2 tr-text-metadata text-text-muted">
-								{t("settings.sandbox.environments.count", {
-									count: status.environments.length,
-								})}
-							</span>
+							<div className="flex flex-wrap items-center gap-6">
+								<Button
+									variant="outline"
+									size="s"
+									iconLeft={RiDeleteBinLine}
+									disabled={!engine.available || busy === "prune"}
+									data-testid="sandbox-prune"
+									onClick={pruneCache}
+								>
+									{busy === "prune"
+										? t("settings.sandbox.prune.running")
+										: t("settings.sandbox.prune.action")}
+								</Button>
+								<span className="rounded-sm border border-border-default bg-container-content-bg px-8 py-2 tr-text-metadata text-text-muted">
+									{`${status.environments.length} / ${status.settings.maxEnvironments}`}
+								</span>
+							</div>
 						</div>
+						{lastPrune ? (
+							<p
+								data-testid="sandbox-prune-summary"
+								className="m-0 tr-text-metadata text-text-muted"
+							>
+								{t("settings.sandbox.prune.done", {
+									orphans: lastPrune.orphansRemoved,
+									images: lastPrune.imagesRemoved,
+									imagesReclaimed: lastPrune.imagesReclaimed,
+									buildCache: lastPrune.buildCacheReclaimed,
+								})}
+							</p>
+						) : null}
 
 						{status.environments.length === 0 ? (
 							<div

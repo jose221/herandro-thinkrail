@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import {
 	DEFAULT_SANDBOX_SETTINGS,
 	type ProjectSandboxPolicy,
+	SANDBOX_MAX_ENVIRONMENTS,
 	type SandboxEnvironment,
 	type SandboxServiceLink,
 	type SandboxSettings,
@@ -40,9 +41,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function mergeSettings(value: unknown): SandboxSettings {
 	const raw = isRecord(value) ? value : {};
+	const rawMax = raw.maxEnvironments;
+	const maxEnvironments =
+		typeof rawMax === "number" &&
+		Number.isInteger(rawMax) &&
+		rawMax >= SANDBOX_MAX_ENVIRONMENTS.min &&
+		rawMax <= SANDBOX_MAX_ENVIRONMENTS.max
+			? rawMax
+			: DEFAULT_SANDBOX_SETTINGS.maxEnvironments;
 	return {
 		...DEFAULT_SANDBOX_SETTINGS,
 		...raw,
+		maxEnvironments,
 		defaultResources: {
 			...DEFAULT_SANDBOX_SETTINGS.defaultResources,
 			...(isRecord(raw.defaultResources) ? raw.defaultResources : {}),

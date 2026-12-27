@@ -8,13 +8,14 @@ import type {
 	SandboxEngineActionResult,
 	SandboxEnvironment,
 	SandboxMode,
+	SandboxPruneResult,
 	SandboxServiceLink,
 	SandboxSettings,
 	SandboxState,
 	SandboxStatus,
 	SandboxUsage,
 } from "@thinkrail/contracts";
-import { DEFAULT_SANDBOX_ALLOW } from "@thinkrail/contracts";
+import { DEFAULT_SANDBOX_ALLOW, SANDBOX_MAX_ENVIRONMENTS } from "@thinkrail/contracts";
 import {
 	type DockerActionOutcome,
 	installDockerEngine,
@@ -390,6 +391,18 @@ export class SandboxManager {
 	}
 
 	updateSettings(patch: Partial<SandboxSettings>): SandboxSettings {
+		if (patch.maxEnvironments !== undefined) {
+			const limit = patch.maxEnvironments;
+			if (
+				!Number.isInteger(limit) ||
+				limit < SANDBOX_MAX_ENVIRONMENTS.min ||
+				limit > SANDBOX_MAX_ENVIRONMENTS.max
+			) {
+				throw new Error(
+					`maxEnvironments must be an integer between ${SANDBOX_MAX_ENVIRONMENTS.min} and ${SANDBOX_MAX_ENVIRONMENTS.max}.`,
+				);
+			}
+		}
 		if (patch.network?.privateCidrs !== undefined) {
 			const normalized: string[] = [];
 			for (const raw of patch.network.privateCidrs) {
@@ -940,6 +953,22 @@ export class SandboxManager {
 			.catch(() => {});
 		rmSync(this.proxyConfigDir(environmentId), { recursive: true, force: true });
 		this.store.removeEnvironment(environment.id);
+	}
+
+	async prune(): Promise<SandboxPruneResult> {
+		const orphansRemoved = (await this.pruneOrphans().catch(() => [] as string[])).length;
+		const cache = (await this.engine.pruneCache?.().catch(() => null)) ?? {
+			imagesRemoved: 0,
+			imagesReclaimed: "0B",
+			buildCacheReclaimed: "0B",
+		};
+		return {
+			orphansRemoved,
+			imagesRemoved: cache.imagesRemoved,
+			imagesReclaimed: cache.imagesReclaimed,
+			buildCacheReclaimed: cache.buildCacheReclaimed,
+			status: await this.status(),
+		};
 	}
 
 	serviceLinks(): SandboxServiceLink[] {

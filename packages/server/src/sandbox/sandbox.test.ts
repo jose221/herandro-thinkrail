@@ -296,6 +296,20 @@ test("the environment limit is enforced", async () => {
 			projectPath: "/other",
 		}),
 	).rejects.toThrow("Sandbox limit reached");
+
+	// Raising maxEnvironments via updateSettings unblocks creating another sandbox
+	expect(() => manager.updateSettings({ maxEnvironments: 0 })).toThrow("maxEnvironments");
+	expect(() => manager.updateSettings({ maxEnvironments: 99 })).toThrow("maxEnvironments");
+	manager.updateSettings({ maxEnvironments: 2 });
+	const second = await manager.ensureEnvironment({
+		...target,
+		workspaceId: "ws-2",
+		projectId: "p-2",
+		projectName: "Other",
+		worktreePath: "/other/workspace-1",
+		projectPath: "/other",
+	});
+	expect(second).not.toBeNull();
 });
 
 test("status reports engine availability and environment state", async () => {

@@ -89,6 +89,12 @@ export interface SandboxEngine {
 	removeContainer?(name: string): Promise<void>;
 	/** Environment ids with leftover containers, networks or volumes that the store no longer knows. */
 	orphans(knownIds: readonly string[]): Promise<string[]>;
+	/** Remove stale ThinkRail images, dangling `<none>` images, and unused Docker build cache. */
+	pruneCache?(): Promise<{
+		imagesRemoved: number;
+		imagesReclaimed: string;
+		buildCacheReclaimed: string;
+	}>;
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
 	/** The user the container was created with, e.g. `1000:1000`. */
 	user?(name: string): Promise<string | null>;
@@ -857,9 +863,10 @@ export class DockerSandboxEngine implements SandboxEngine {
 		if (volumes.length > 0) await command(["docker", "volume", "rm", "-f", ...volumes], 30_000);
 	}
 
-	private async pruneStaleImages(): Promise<void> {
+	private async pruneStaleImages(): Promise<number> {
 		const ls = await command(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"]);
-		if (!ls.ok) return;
+		if (!ls.ok) return 0;
+		let removed = 0;
 		const keep = new Set(Object.keys(SANDBOX_IMAGE_DEFINITIONS));
 		for (const line of ls.stdout.split("\n")) {
 			const ref = line.trim();
@@ -867,9 +874,33 @@ export class DockerSandboxEngine implements SandboxEngine {
 			const [repo = ""] = ref.split(":");
 			const managed = repo === "thinkrail/sandbox-base" || repo.startsWith("thinkrail-sandbox-");
 			if (managed && !keep.has(ref)) {
-				await command(["docker", "image", "rm", "-f", ref], 30_000);
+				const rm = await command(["docker", "image", "rm", "-f", ref], 30_000);
+				if (rm.ok) removed++;
 			}
 		}
+		return removed;
+	}
+
+	async pruneCache(): Promise<{
+		imagesRemoved: number;
+		imagesReclaimed: string;
+		buildCacheReclaimed: string;
+	}> {
+		const staleRemoved = await this.pruneStaleImages();
+		const imgPrune = await command(["docker", "image", "prune", "-f"], 60_000);
+		const imgDeleted = (imgPrune.stdout.match(/^deleted:/gm) ?? []).length;
+		const imgReclaimed =
+			/Total reclaimed space:\s*([^\n\r]+)/i.exec(imgPrune.stdout)?.[1]?.trim() ?? "0B";
+		const builderPrune = await command(["docker", "builder", "prune", "-f"], 120_000);
+		const buildReclaimed =
+			/Total reclaimed space:\s*([^\n\r]+)/i.exec(builderPrune.stdout)?.[1]?.trim() ??
+			/Total:\s*([^\n\r]+)/i.exec(builderPrune.stdout)?.[1]?.trim() ??
+			"0B";
+		return {
+			imagesRemoved: staleRemoved + imgDeleted,
+			imagesReclaimed: imgReclaimed,
+			buildCacheReclaimed: buildReclaimed,
+		};
 	}
 
 	async orphans(knownIds: readonly string[]): Promise<string[]> {
