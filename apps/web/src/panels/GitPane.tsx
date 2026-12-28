@@ -86,6 +86,15 @@ const AUTO_STAGE_STORAGE_KEY = "thinkrail:git:auto-stage";
 const COMMIT_MODEL_STORAGE_KEY = "thinkrail:git:commit-model";
 const COMMIT_THINKING_STORAGE_KEY = "thinkrail:git:commit-thinking";
 const COMMIT_ACP_STORAGE_KEY = "thinkrail:git:commit-acp";
+const COMMIT_HEIGHT_STORAGE_KEY = "thinkrail:git:commit-height";
+const COMMIT_HEIGHT_DEFAULT = 88;
+const COMMIT_HEIGHT_MIN = 72;
+const COMMIT_HEIGHT_MAX = 420;
+
+function clampCommitHeight(value: number): number {
+	if (!Number.isFinite(value)) return COMMIT_HEIGHT_DEFAULT;
+	return Math.max(COMMIT_HEIGHT_MIN, Math.min(COMMIT_HEIGHT_MAX, Math.round(value)));
+}
 const COMMIT_EXTRA_PARAMS_STORAGE_KEY = "thinkrail:git:commit-extra-params";
 const FS_REFRESH_DELAY_MS = 1_500;
 
@@ -319,6 +328,23 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 	const [treeOpen, setTreeOpen] = useState(false);
 	const [branchFilter, setBranchFilter] = useState("");
 	const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
+	const [commitBoxHeight, setCommitBoxHeight] = useState<number>(() => {
+		const raw = readStorage(COMMIT_HEIGHT_STORAGE_KEY);
+		const parsed = Number.parseInt(raw, 10);
+		return Number.isFinite(parsed) ? clampCommitHeight(parsed) : COMMIT_HEIGHT_DEFAULT;
+	});
+	const [resizingCommit, setResizingCommit] = useState(false);
+	const commitBoxRef = useRef<HTMLTextAreaElement>(null);
+	const commitResizeRef = useRef<{ startY: number; startHeight: number } | null>(null);
+	const updateCommitBoxHeight = (next: number) => {
+		const clamped = clampCommitHeight(next);
+		setCommitBoxHeight(clamped);
+		commitBoxRef.current?.style.setProperty("--git-commit-box-height", `${clamped}px`);
+		writeStorage(COMMIT_HEIGHT_STORAGE_KEY, String(clamped));
+	};
+	useEffect(() => {
+		commitBoxRef.current?.style.setProperty("--git-commit-box-height", `${commitBoxHeight}px`);
+	}, [commitBoxHeight]);
 	const [newWorktreeOpen, setNewWorktreeOpen] = useState(false);
 	const [nameDialog, setNameDialog] = useState<
 		| { kind: "rename-branch"; branch: string }
@@ -1888,89 +1914,153 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											</>
 										)}
 									</div>
-									<div className="shrink-0 border-border-default border-t bg-container-elevated-bg p-8">
-										<div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-											<div className="flex flex-wrap items-center gap-6">
-												<label className="flex items-center gap-4 text-text-subtle tr-text-metadata">
-													<input
-														type="checkbox"
-														checked={amend}
-														onChange={(event) => setAmend(event.currentTarget.checked)}
-													/>
-													<span>{t("git.amend")}</span>
-												</label>
-												<Button
-													variant="ghost"
-													size="s"
-													iconLeft={RiArrowGoBackLine}
-													loading={busy === "reset-soft"}
-													disabled={busy !== null || log.length === 0}
-													onClick={resetSoftLastCommit}
-												>
-													{t("git.undoCommit")}
-												</Button>
-											</div>
-											<div className="flex items-center gap-2">
-												<Button
-													variant="ghost"
-													size="s"
-													iconLeft={RiSparklingLine}
-													loading={busy === "ai-commit"}
-													disabled={busy !== null || status.files.length === 0}
-													onClick={() => void generateCommitWithAi()}
-													data-testid="git-commit-generate-ai"
-												>
-													{t("git.generateCommitAi")}
-												</Button>
-												<IconButton
-													icon={RiSettings3Line}
-													label={t("git.commitSettings")}
-													tooltip={t("git.commitSettings")}
-													variant={commitSettingsOpen ? "primary" : "ghost"}
-													size="s"
-													onClick={() => setCommitSettingsOpen(true)}
-													data-testid="git-commit-settings"
-												/>
-											</div>
-										</div>
-
-										<textarea
+									<div className="flex max-h-[70%] shrink-0 flex-col border-border-default border-t bg-container-elevated-bg">
+										<hr
+											aria-orientation="horizontal"
+											aria-label={t("git.resizeCommitPanel")}
+											aria-valuemin={COMMIT_HEIGHT_MIN}
+											aria-valuemax={COMMIT_HEIGHT_MAX}
+											aria-valuenow={commitBoxHeight}
+											tabIndex={0}
+											title={t("git.resizeCommitPanel")}
+											data-testid="git-commit-resize-handle"
+											onPointerDown={(event) => {
+												event.preventDefault();
+												event.currentTarget.setPointerCapture(event.pointerId);
+												commitResizeRef.current = {
+													startY: event.clientY,
+													startHeight: commitBoxHeight,
+												};
+												setResizingCommit(true);
+											}}
+											onPointerMove={(event) => {
+												const drag = commitResizeRef.current;
+												if (!drag) return;
+												updateCommitBoxHeight(drag.startHeight + (drag.startY - event.clientY));
+											}}
+											onPointerUp={(event) => {
+												if (!commitResizeRef.current) return;
+												commitResizeRef.current = null;
+												setResizingCommit(false);
+												if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+													event.currentTarget.releasePointerCapture(event.pointerId);
+												}
+											}}
+											onPointerCancel={() => {
+												commitResizeRef.current = null;
+												setResizingCommit(false);
+											}}
+											onDoubleClick={() => updateCommitBoxHeight(COMMIT_HEIGHT_DEFAULT)}
+											onKeyDown={(event) => {
+												if (event.key === "ArrowUp") {
+													event.preventDefault();
+													updateCommitBoxHeight(commitBoxHeight + 16);
+												} else if (event.key === "ArrowDown") {
+													event.preventDefault();
+													updateCommitBoxHeight(commitBoxHeight - 16);
+												} else if (event.key === "Home") {
+													event.preventDefault();
+													updateCommitBoxHeight(COMMIT_HEIGHT_MIN);
+												} else if (event.key === "End") {
+													event.preventDefault();
+													updateCommitBoxHeight(COMMIT_HEIGHT_MAX);
+												} else if (event.key === "Enter") {
+													event.preventDefault();
+													updateCommitBoxHeight(COMMIT_HEIGHT_DEFAULT);
+												}
+											}}
 											className={cn(
-												INPUT_CLASS,
-												"min-h-[4.5rem] w-full border-transparent bg-control-bg py-6",
+												"group m-0 flex h-8 w-full shrink-0 cursor-ns-resize touch-none items-center justify-center border-0 transition-colors after:h-2 after:w-32 after:rounded-full after:bg-border-default after:transition-colors after:content-[''] focus-visible:focus-ring-inset",
+												resizingCommit
+													? "bg-primary-subtle after:bg-primary"
+													: "hover:bg-control-bg-hovered hover:after:bg-primary",
 											)}
-											value={commitMessage}
-											onChange={(event) => setCommitMessage(event.currentTarget.value)}
-											placeholder={t("git.commitPlaceholder")}
-											data-testid="git-commit-message"
-											maxLength={4_000}
 										/>
+										<div className="flex min-h-0 flex-1 flex-col p-8 pt-4">
+											<div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-4">
+												<div className="flex flex-wrap items-center gap-6">
+													<label className="flex items-center gap-4 text-text-subtle tr-text-metadata">
+														<input
+															type="checkbox"
+															checked={amend}
+															onChange={(event) => setAmend(event.currentTarget.checked)}
+														/>
+														<span>{t("git.amend")}</span>
+													</label>
+													<Button
+														variant="ghost"
+														size="s"
+														iconLeft={RiArrowGoBackLine}
+														loading={busy === "reset-soft"}
+														disabled={busy !== null || log.length === 0}
+														onClick={resetSoftLastCommit}
+													>
+														{t("git.undoCommit")}
+													</Button>
+												</div>
+												<div className="flex items-center gap-2">
+													<Button
+														variant="ghost"
+														size="s"
+														iconLeft={RiSparklingLine}
+														loading={busy === "ai-commit"}
+														disabled={busy !== null || status.files.length === 0}
+														onClick={() => void generateCommitWithAi()}
+														data-testid="git-commit-generate-ai"
+													>
+														{t("git.generateCommitAi")}
+													</Button>
+													<IconButton
+														icon={RiSettings3Line}
+														label={t("git.commitSettings")}
+														tooltip={t("git.commitSettings")}
+														variant={commitSettingsOpen ? "primary" : "ghost"}
+														size="s"
+														onClick={() => setCommitSettingsOpen(true)}
+														data-testid="git-commit-settings"
+													/>
+												</div>
+											</div>
 
-										<div className="mt-6 flex flex-wrap items-center justify-between gap-6">
-											<p className="text-text-subtle tr-text-metadata">{t("git.commitHint")}</p>
-											<div className="flex items-center gap-6">
-												<Button
-													variant="primary"
-													size="s"
-													iconLeft={RiCheckLine}
-													loading={busy === "commit"}
-													disabled={!canCommit}
-													onClick={() => void commitStaged(false)}
-													data-testid="git-commit-submit"
-												>
-													{amend ? t("git.amendCommit") : t("git.commit")}
-												</Button>
-												<Button
-													variant="ghost"
-													size="s"
-													iconLeft={RiUploadLine}
-													loading={busy === "commit-push"}
-													disabled={!canCommit}
-													onClick={() => void commitStaged(true)}
-													data-testid="git-commit-and-push"
-												>
-													{t("git.commitAndPush")}
-												</Button>
+											<textarea
+												ref={commitBoxRef}
+												className={cn(
+													INPUT_CLASS,
+													"h-[var(--git-commit-box-height,5.5rem)] min-h-[4.5rem] max-h-full w-full resize-none border-transparent bg-control-bg py-6",
+												)}
+												value={commitMessage}
+												onChange={(event) => setCommitMessage(event.currentTarget.value)}
+												placeholder={t("git.commitPlaceholder")}
+												data-testid="git-commit-message"
+												maxLength={4_000}
+											/>
+
+											<div className="mt-6 flex shrink-0 flex-wrap items-center justify-between gap-6">
+												<p className="text-text-subtle tr-text-metadata">{t("git.commitHint")}</p>
+												<div className="flex items-center gap-6">
+													<Button
+														variant="primary"
+														size="s"
+														iconLeft={RiCheckLine}
+														loading={busy === "commit"}
+														disabled={!canCommit}
+														onClick={() => void commitStaged(false)}
+														data-testid="git-commit-submit"
+													>
+														{amend ? t("git.amendCommit") : t("git.commit")}
+													</Button>
+													<Button
+														variant="ghost"
+														size="s"
+														iconLeft={RiUploadLine}
+														loading={busy === "commit-push"}
+														disabled={!canCommit}
+														onClick={() => void commitStaged(true)}
+														data-testid="git-commit-and-push"
+													>
+														{t("git.commitAndPush")}
+													</Button>
+												</div>
 											</div>
 										</div>
 									</div>

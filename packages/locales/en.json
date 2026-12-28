@@ -1378,6 +1378,7 @@
 	"git.renameWorkspaceDescription": "Changes the workspace display name; the branch and folder stay the same.",
 	"git.renameWorkspaceTitle": "Rename workspace '{{name}}'",
 	"git.renameWorktree": "Rename workspace",
+	"git.resizeCommitPanel": "Drag to resize commit message (double-click to reset)",
 	"git.revert": "Revert",
 	"git.revertConfirm": "Create a new commit reverting {{sha}} ({{subject}})?",
 	"git.revertTitle": "Revert commit",

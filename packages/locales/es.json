@@ -1264,6 +1264,7 @@
 	"git.renameWorkspaceDescription": "Cambia el nombre visible del workspace; la rama y la carpeta no cambian.",
 	"git.renameWorkspaceTitle": "Renombrar workspace '{{name}}'",
 	"git.renameWorktree": "Renombrar workspace",
+	"git.resizeCommitPanel": "Arrastra para redimensionar el mensaje del commit (doble clic para restablecer)",
 	"git.revert": "Revertir",
 	"git.revertConfirm": "¿Crear un nuevo commit que revierta {{sha}} ({{subject}})?",
 	"git.revertTitle": "Revertir commit",
