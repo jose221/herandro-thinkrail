@@ -129,6 +129,42 @@ export function resolveBrowserScreencastProfile(
 	};
 }
 
+export function buildBrowserLaunchArgs(options: {
+	profileDir: string;
+	performanceMode: BrowserPerformanceMode;
+	platform?: NodeJS.Platform;
+	linuxEnableGpu?: boolean;
+}): string[] {
+	const platform = options.platform ?? process.platform;
+	const isEco = options.performanceMode === "eco";
+	const keepAwake = options.performanceMode === "performance";
+	const scaleFactor = isEco ? 1 : 2;
+	const linuxGpuFlags =
+		platform === "linux"
+			? [
+					...(options.linuxEnableGpu ? [] : ["--disable-gpu"]),
+					"--no-sandbox",
+					"--disable-setuid-sandbox",
+				]
+			: [];
+	return [
+		"--headless=new",
+		"--remote-debugging-port=0",
+		`--user-data-dir=${options.profileDir}`,
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-dev-shm-usage",
+		"--disable-background-networking",
+		...(keepAwake
+			? ["--disable-background-timer-throttling", "--disable-renderer-backgrounding"]
+			: []),
+		`--force-device-scale-factor=${scaleFactor}`,
+		"--window-size=1280,800",
+		...linuxGpuFlags,
+		"about:blank",
+	];
+}
+
 function clearTrailingFrame(state: WorkspaceEngineState): void {
 	if (state.trailingFrameTimer !== null) {
 		clearTimeout(state.trailingFrameTimer);
@@ -567,23 +603,12 @@ class CdpBrowserDaemon {
 		this.lastError = undefined;
 		const profileDir = await mkdtemp(join(tmpdir(), "thinkrail-cdp-"));
 		this.profileDir = profileDir;
-		const args = [
-			"--headless=new",
-			"--remote-debugging-port=0",
-			`--user-data-dir=${profileDir}`,
-			"--no-first-run",
-			"--no-default-browser-check",
-			"--disable-dev-shm-usage",
-			"--disable-background-networking",
-			"--disable-background-timer-throttling",
-			"--disable-renderer-backgrounding",
-			"--force-device-scale-factor=2",
-			"--window-size=1280,800",
-			...(process.platform === "linux"
-				? ["--disable-gpu", "--no-sandbox", "--disable-setuid-sandbox"]
-				: []),
-			"about:blank",
-		];
+		const prefs = getBrowserPreferencesSync();
+		const args = buildBrowserLaunchArgs({
+			profileDir,
+			performanceMode: prefs.performanceMode ?? "balanced",
+			linuxEnableGpu: process.env.THINKRAIL_LINUX_ENABLE_GPU === "1",
+		});
 		const proc = Bun.spawn([bin, ...args], {
 			stdin: "ignore",
 			stdout: "ignore",

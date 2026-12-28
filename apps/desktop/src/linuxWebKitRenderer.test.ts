@@ -25,6 +25,14 @@ test("preserves an exported DMA-BUF renderer value, including an opt-out", () =>
 	}
 });
 
+test("skips disabling DMA-BUF on Linux when THINKRAIL_LINUX_ENABLE_GPU is 1", () => {
+	const env: NodeJS.ProcessEnv = { HOME: "/home/user", THINKRAIL_LINUX_ENABLE_GPU: "1" };
+	const native = recorder();
+	applyLinuxWebKitRendererWorkaround(env, "linux", native.set);
+	expect(env).toEqual({ HOME: "/home/user", THINKRAIL_LINUX_ENABLE_GPU: "1" });
+	expect(native.calls).toEqual([]);
+});
+
 test("leaves macOS and Windows environments unchanged", () => {
 	for (const platform of ["darwin", "win32"] as const) {
 		const env: NodeJS.ProcessEnv = { HOME: "/home/user" };

@@ -1,10 +1,13 @@
 import { availableParallelism, freemem, loadavg, totalmem } from "node:os";
 import { basename } from "node:path";
 import {
+	type BrowserPerformanceMode,
 	type MonitoredProcess,
 	type MonitoredProcessKind,
 	type SandboxUsage,
 	SYSTEM_MONITOR_LIMITS,
+	type SystemGpuBackend,
+	type SystemHardwareProfile,
 	type SystemResourceSnapshot,
 } from "@thinkrail/contracts";
 import { listProjects } from "../projects";
@@ -185,6 +188,48 @@ async function sample(): Promise<CachedSample> {
 	return inflight;
 }
 
+export function detectSystemHardware(options?: {
+	platform?: NodeJS.Platform;
+	arch?: string;
+	totalBytes?: number;
+	cpuCount?: number;
+	env?: NodeJS.ProcessEnv;
+}): SystemHardwareProfile {
+	const platform = options?.platform ?? process.platform;
+	const arch = options?.arch ?? process.arch;
+	const totalBytes = options?.totalBytes ?? totalmem();
+	const cpuCount = options?.cpuCount ?? availableParallelism();
+	const env = options?.env ?? process.env;
+	const totalGiB = totalBytes / (1024 * 1024 * 1024);
+
+	let gpuBackend: SystemGpuBackend = "unknown";
+	if (platform === "darwin") gpuBackend = "metal";
+	else if (platform === "win32") gpuBackend = "direct3d";
+	else if (platform === "linux") {
+		gpuBackend =
+			env.THINKRAIL_LINUX_ENABLE_GPU === "1" || env.WEBKIT_DISABLE_DMABUF_RENDERER === "0"
+				? "webkit-dmabuf"
+				: "webkit-fallback";
+	}
+
+	const recommendedBrowserMode: BrowserPerformanceMode =
+		totalGiB < 10 || cpuCount < 4
+			? "eco"
+			: totalGiB >= 24 && cpuCount >= 8
+				? "performance"
+				: "balanced";
+
+	const recommendedMaxSandboxes = totalGiB < 12 ? 2 : totalGiB < 24 ? 4 : totalGiB < 48 ? 6 : 8;
+
+	return {
+		platform,
+		arch,
+		gpuBackend,
+		recommendedBrowserMode,
+		recommendedMaxSandboxes,
+	};
+}
+
 export async function systemResourceSnapshot(
 	workspaceId?: string,
 ): Promise<SystemResourceSnapshot> {
@@ -221,6 +266,10 @@ export async function systemResourceSnapshot(
 			loadAverage: loadavg(),
 			rssBytes: process.memoryUsage.rss(),
 		},
+		hardware: detectSystemHardware({
+			totalBytes: total,
+			cpuCount: availableParallelism(),
+		}),
 		processes,
 		sandboxes,
 	};

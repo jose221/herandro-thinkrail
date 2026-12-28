@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveBrowserScreencastProfile } from "./cdp";
+import { buildBrowserLaunchArgs, resolveBrowserScreencastProfile } from "./cdp";
 import { getBrowserPreferences, setBrowserPreferences } from "./prefs";
 
 const originalDataDir = process.env.THINKRAIL_DATA_DIR;
@@ -113,4 +113,43 @@ test("browser prefs sanitize performanceMode and losslessText with balanced defa
 		performanceMode: "balanced",
 		losslessText: false,
 	});
+});
+
+test("buildBrowserLaunchArgs adapts scale factor, throttling, and Linux GPU flags", () => {
+	const eco = buildBrowserLaunchArgs({
+		profileDir: "/tmp/p",
+		performanceMode: "eco",
+		platform: "darwin",
+	});
+	expect(eco).toContain("--force-device-scale-factor=1");
+	expect(eco).not.toContain("--disable-background-timer-throttling");
+	expect(eco).not.toContain("--disable-renderer-backgrounding");
+
+	const balanced = buildBrowserLaunchArgs({
+		profileDir: "/tmp/p",
+		performanceMode: "balanced",
+		platform: "darwin",
+	});
+	expect(balanced).toContain("--force-device-scale-factor=2");
+	expect(balanced).not.toContain("--disable-background-timer-throttling");
+
+	const perf = buildBrowserLaunchArgs({
+		profileDir: "/tmp/p",
+		performanceMode: "performance",
+		platform: "linux",
+		linuxEnableGpu: false,
+	});
+	expect(perf).toContain("--force-device-scale-factor=2");
+	expect(perf).toContain("--disable-background-timer-throttling");
+	expect(perf).toContain("--disable-renderer-backgrounding");
+	expect(perf).toContain("--disable-gpu");
+
+	const linuxGpu = buildBrowserLaunchArgs({
+		profileDir: "/tmp/p",
+		performanceMode: "balanced",
+		platform: "linux",
+		linuxEnableGpu: true,
+	});
+	expect(linuxGpu).not.toContain("--disable-gpu");
+	expect(linuxGpu).toContain("--no-sandbox");
 });

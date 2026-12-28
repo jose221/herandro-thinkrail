@@ -11,6 +11,7 @@ export function applyLinuxWebKitRendererWorkaround(
 ): void {
 	if (platform !== "linux") return;
 	if (env[RENDERER_KEY] !== undefined) return;
+	if (env.THINKRAIL_LINUX_ENABLE_GPU === "1") return;
 	env[RENDERER_KEY] = "1";
 	setNativeEnv(RENDERER_KEY, "1");
 }

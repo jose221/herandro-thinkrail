@@ -304,6 +304,32 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 							</div>
 						</div>
 
+						{snapshot.hardware ? (
+							<div
+								data-testid="memory-hardware"
+								className="flex flex-wrap items-center gap-x-12 gap-y-4 rounded-sm border border-border-muted bg-control-bg px-12 py-8 tr-text-metadata text-text-muted"
+							>
+								<span className="text-text-default">
+									{t("memory.hardware.label")}:{" "}
+									{t(`memory.hardware.gpu.${snapshot.hardware.gpuBackend}`)}
+								</span>
+								<span>
+									{snapshot.hardware.platform}/{snapshot.hardware.arch} · {snapshot.host.cpuCount}{" "}
+									CPU
+								</span>
+								<span>
+									{t("memory.hardware.browserMode", {
+										mode: snapshot.hardware.recommendedBrowserMode,
+									})}
+								</span>
+								<span>
+									{t("memory.hardware.sandboxes", {
+										count: snapshot.hardware.recommendedMaxSandboxes,
+									})}
+								</span>
+							</div>
+						) : null}
+
 						{sandboxMetrics && sandboxes.length > 0 ? (
 							<section data-testid="memory-sandboxes" className="flex min-w-0 flex-col gap-8">
 								<h3 className="tr-text-eyebrow text-text-muted">{t("memory.sandboxes")}</h3>

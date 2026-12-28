@@ -4013,6 +4013,17 @@ export interface MonitoredProcess {
 	workspaceId?: string;
 }
 
+export type SystemGpuBackend =
+	"metal" | "direct3d" | "webkit-dmabuf" | "webkit-fallback" | "unknown";
+
+export interface SystemHardwareProfile {
+	platform: string;
+	arch: string;
+	gpuBackend: SystemGpuBackend;
+	recommendedBrowserMode: BrowserPerformanceMode;
+	recommendedMaxSandboxes: number;
+}
+
 export interface SystemResourceSnapshot {
 	at: number;
 	supported: boolean;
@@ -4025,6 +4036,7 @@ export interface SystemResourceSnapshot {
 		loadAverage: number[];
 		rssBytes: number;
 	};
+	hardware?: SystemHardwareProfile;
 	processes: MonitoredProcess[];
 	/** Running sandbox environments in scope; empty when the sandbox is off or stopped. */
 	sandboxes: SandboxUsage[];
