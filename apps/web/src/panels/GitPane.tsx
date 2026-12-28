@@ -1567,17 +1567,17 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 						) : null}
 						<aside
 							className={cn(
-								"flex min-h-0 w-full shrink-0 flex-col border-border-default bg-container-sidebar-bg @xl:max-h-none @xl:w-[44%] @xl:border-r @xl:border-b-0",
-								view === "changes" ? "flex-1 @xl:flex-none" : "max-h-[45%] border-b",
+								"flex min-h-0 w-full shrink-0 flex-col border-border-default bg-container-sidebar-bg @xl:max-h-none @xl:w-[46%] @xl:border-r @xl:border-b-0 @2xl:w-[40%]",
+								view === "changes" ? "flex-1 @xl:flex-none" : "max-h-[42%] border-b",
 							)}
 						>
-							<div className="flex shrink-0 items-center gap-2 overflow-x-auto px-8 pb-4">
+							<div className="flex shrink-0 items-center gap-2 overflow-x-auto border-border-default border-b bg-container-header-bg px-6 py-4">
 								<button
 									type="button"
 									role="tab"
 									aria-selected={view === "history"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-4 rounded-sm px-6 py-4 tr-text-metadata transition-colors",
 										view === "history"
 											? "bg-control-bg-selected text-text-default"
 											: "text-text-muted hover:text-text-default",
@@ -1592,7 +1592,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									role="tab"
 									aria-selected={view === "changes"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-4 rounded-sm px-6 py-4 tr-text-metadata transition-colors",
 										view === "changes"
 											? "bg-control-bg-selected text-text-default"
 											: "text-text-muted hover:text-text-default",
@@ -1607,7 +1607,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									role="tab"
 									aria-selected={view === "worktrees"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-4 rounded-sm px-6 py-4 tr-text-metadata transition-colors",
 										view === "worktrees"
 											? "bg-control-bg-selected text-text-default"
 											: "text-text-muted hover:text-text-default",
@@ -1624,7 +1624,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 									role="tab"
 									aria-selected={view === "stash"}
 									className={cn(
-										"inline-flex shrink-0 items-center gap-6 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+										"inline-flex shrink-0 items-center gap-4 rounded-sm px-6 py-4 tr-text-metadata transition-colors",
 										view === "stash"
 											? "bg-control-bg-selected text-text-default"
 											: "text-text-muted hover:text-text-default",
@@ -1995,49 +1995,59 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 										{worktrees.length === 0 ? (
 											<p className="p-8 text-text-muted tr-text-metadata">{t("git.noWorktrees")}</p>
 										) : (
-											worktrees.map((wt) => (
-												<button
-													key={wt.path}
-													type="button"
-													data-testid="git-worktree-row"
-													onClick={() => setSelectedWorktreePath(wt.path)}
-													className={cn(
-														"flex w-full min-w-0 flex-col gap-4 border-border-default border-b px-8 py-6 text-left last:border-b-0",
-														selectedWorktree?.path === wt.path
-															? "bg-primary-subtle"
-															: "hover:bg-control-bg-hovered",
-													)}
-												>
-													<div className="flex w-full min-w-0 items-center gap-4">
-														<RiGitBranchLine
-															className={cn(
-																"size-14 shrink-0",
-																wt.isCurrent ? "text-primary" : "text-text-muted",
-															)}
-															aria-hidden="true"
-														/>
-														<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
-															{wt.branch || wt.head.slice(0, 7)}
-														</span>
-														{wt.isCurrent ? (
-															<span className="shrink-0 rounded-sm bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
-																{t("git.currentWorktree")}
+											worktrees.map((wt) => {
+												const isSelected = selectedWorktree?.path === wt.path;
+												return (
+													<button
+														key={wt.path}
+														type="button"
+														data-testid="git-worktree-row"
+														aria-pressed={isSelected}
+														onClick={() => setSelectedWorktreePath(wt.path)}
+														className={cn(
+															"flex w-full min-w-0 flex-col gap-4 border-border-muted border-b border-l-2 px-8 py-6 text-left transition-colors last:border-b-0",
+															isSelected
+																? wt.isCurrent
+																	? "border-l-primary bg-primary-subtle"
+																	: "border-l-primary bg-control-bg-selected"
+																: "border-l-transparent hover:bg-control-bg-hovered",
+														)}
+													>
+														<div className="flex w-full min-w-0 items-center gap-4">
+															<RiGitBranchLine
+																className={cn(
+																	"size-14 shrink-0",
+																	wt.isCurrent
+																		? "text-primary"
+																		: isSelected
+																			? "text-text-default"
+																			: "text-text-muted",
+																)}
+																aria-hidden="true"
+															/>
+															<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
+																{wt.branch || wt.head.slice(0, 7)}
+															</span>
+															{wt.isCurrent ? (
+																<span className="shrink-0 rounded-sm border border-primary-muted bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
+																	{t("git.currentWorktree")}
+																</span>
+															) : null}
+														</div>
+														{wt.workspaceName ? (
+															<span className="w-full truncate text-text-muted tr-text-metadata">
+																{wt.workspaceName}
 															</span>
 														) : null}
-													</div>
-													{wt.workspaceName ? (
-														<span className="w-full truncate text-text-default tr-text-metadata">
-															{wt.workspaceName}
+														<span
+															className="w-full truncate tr-code-text text-text-subtle"
+															title={wt.path}
+														>
+															{wt.path}
 														</span>
-													) : null}
-													<span
-														className="w-full truncate tr-code-text text-text-subtle"
-														title={wt.path}
-													>
-														{wt.path}
-													</span>
-												</button>
-											))
+													</button>
+												);
+											})
 										)}
 									</div>
 								</div>
@@ -2129,7 +2139,8 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 						<section
 							className={cn(
-								"min-h-0 min-w-0 flex-1 flex-col bg-sunken",
+								"min-h-0 min-w-0 flex-1 flex-col",
+								view === "worktrees" ? "bg-container-content-bg" : "bg-sunken",
 								view === "changes" ? "hidden @xl:flex" : "flex",
 							)}
 						>
@@ -2256,124 +2267,134 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								)
 							) : view === "worktrees" ? (
 								selectedWorktree ? (
-									<div className="flex min-h-0 flex-1 flex-col gap-8 overflow-auto p-12">
-										<div className="flex min-w-0 items-center gap-6">
-											<RiGitBranchLine
-												className="size-20 shrink-0 text-primary"
-												aria-hidden="true"
-											/>
-											<div className="min-w-0 flex-1">
-												<p className="truncate tr-title-compact text-text-default">
-													{selectedWorktree.branch || selectedWorktree.head.slice(0, 7)}
-												</p>
-												{selectedWorktree.workspaceName ? (
-													<p className="truncate text-text-muted tr-text-metadata">
-														{selectedWorktree.workspaceName}
+									<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+										<div className="flex shrink-0 flex-col gap-6 border-border-default border-b bg-container-header-bg px-12 py-8">
+											<span className="tr-text-eyebrow text-text-subtle">
+												{t("git.worktreeDetail")}
+											</span>
+											<div className="flex min-w-0 items-center gap-8">
+												<RiGitBranchLine
+													className={cn(
+														"size-16 shrink-0",
+														selectedWorktree.isCurrent ? "text-primary" : "text-text-muted",
+													)}
+													aria-hidden="true"
+												/>
+												<div className="min-w-0 flex-1">
+													<p className="truncate tr-title-compact text-text-default">
+														{selectedWorktree.branch || selectedWorktree.head.slice(0, 7)}
 													</p>
+													{selectedWorktree.workspaceName ? (
+														<p className="truncate text-text-muted tr-text-metadata">
+															{selectedWorktree.workspaceName}
+														</p>
+													) : null}
+												</div>
+												{selectedWorktree.isCurrent ? (
+													<span className="shrink-0 rounded-sm border border-primary-muted bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
+														{t("git.currentWorktree")}
+													</span>
 												) : null}
 											</div>
-											{selectedWorktree.isCurrent ? (
-												<span className="shrink-0 rounded-sm bg-primary-subtle px-6 py-2 tr-text-metadata text-primary">
-													{t("git.currentWorktree")}
-												</span>
-											) : null}
 										</div>
-										<div className="flex flex-col gap-4 rounded-sm border border-border-default bg-container-elevated-bg p-8">
-											<div className="flex items-center justify-between gap-8">
-												<span className="tr-text-eyebrow text-text-muted">
-													{t("git.headCommit")}
-												</span>
-												<span className="tr-code-text text-text-default">
-													{selectedWorktree.head.slice(0, 12)}
-												</span>
+										<div className="flex min-h-0 flex-1 flex-col gap-12 overflow-auto p-12">
+											<div className="flex flex-col divide-y divide-border-muted rounded-md border border-border-default bg-container-elevated-bg">
+												<div className="flex items-center justify-between gap-8 px-12 py-8">
+													<span className="tr-text-eyebrow text-text-muted">
+														{t("git.headCommit")}
+													</span>
+													<span className="rounded-xs bg-control-bg px-6 py-2 tr-code-text text-text-default">
+														{selectedWorktree.head.slice(0, 12)}
+													</span>
+												</div>
+												<div className="flex flex-col gap-4 px-12 py-8">
+													<span className="tr-text-eyebrow text-text-muted">
+														{t("git.worktreePath")}
+													</span>
+													<span className="break-words [overflow-wrap:anywhere] tr-code-text text-text-default">
+														{selectedWorktree.path}
+													</span>
+												</div>
 											</div>
-											<div className="flex flex-col gap-2">
-												<span className="tr-text-eyebrow text-text-muted">
-													{t("git.worktreePath")}
-												</span>
-												<span className="break-all tr-code-text text-text-default">
-													{selectedWorktree.path}
-												</span>
-											</div>
-										</div>
-										<div className="flex flex-wrap items-center gap-4">
-											{!selectedWorktree.isCurrent && selectedWorktree.workspaceId ? (
-												<Button
-													variant="primary"
-													size="s"
-													data-testid="git-worktree-open"
-													onClick={() => {
-														if (selectedWorktree.workspaceId) {
-															switchToWorkspace(selectedWorktree.workspaceId);
+											<div className="flex flex-wrap items-center gap-6 border-border-muted border-t pt-12">
+												{!selectedWorktree.isCurrent && selectedWorktree.workspaceId ? (
+													<Button
+														variant="primary"
+														size="s"
+														data-testid="git-worktree-open"
+														onClick={() => {
+															if (selectedWorktree.workspaceId) {
+																switchToWorkspace(selectedWorktree.workspaceId);
+															}
+														}}
+													>
+														{t("git.openWorkspace")}
+													</Button>
+												) : null}
+												{!selectedWorktree.isCurrent && selectedWorktree.branch ? (
+													<Button
+														variant="outline"
+														size="s"
+														iconLeft={RiGitMergeLine}
+														loading={busy === "merge"}
+														disabled={busy !== null}
+														onClick={() => void merge(selectedWorktree.branch)}
+													>
+														{t("git.mergeIntoCurrent")}
+													</Button>
+												) : null}
+												{canManageWorktrees &&
+												selectedWorktree.branch &&
+												!isProtectedBranch(selectedWorktree.branch, branchList.defaultBranch) ? (
+													<Button
+														variant="outline"
+														size="s"
+														iconLeft={RiPencilLine}
+														disabled={busy !== null}
+														data-testid="git-worktree-rename-branch"
+														onClick={() => openRenameBranch(selectedWorktree.branch)}
+													>
+														{t("git.renameBranch")}
+													</Button>
+												) : null}
+												{canManageWorktrees &&
+												selectedWorktree.workspaceId &&
+												selectedWorktreeWorkspace &&
+												selectedWorktreeWorkspace.kind !== "default" &&
+												selectedWorktreeWorkspace.kind !== "external" ? (
+													<Button
+														variant="outline"
+														size="s"
+														iconLeft={RiPencilLine}
+														disabled={busy !== null}
+														data-testid="git-worktree-rename-workspace"
+														onClick={() =>
+															selectedWorktree.workspaceId &&
+															openRenameWorkspace(
+																selectedWorktree.workspaceId,
+																selectedWorktree.workspaceName ?? "",
+															)
 														}
-													}}
-												>
-													{t("git.openWorkspace")}
-												</Button>
-											) : null}
-											{!selectedWorktree.isCurrent && selectedWorktree.branch ? (
-												<Button
-													variant="ghost"
-													size="s"
-													iconLeft={RiGitMergeLine}
-													loading={busy === "merge"}
-													disabled={busy !== null}
-													onClick={() => void merge(selectedWorktree.branch)}
-												>
-													{t("git.mergeIntoCurrent")}
-												</Button>
-											) : null}
-											{canManageWorktrees &&
-											selectedWorktree.branch &&
-											!isProtectedBranch(selectedWorktree.branch, branchList.defaultBranch) ? (
-												<Button
-													variant="ghost"
-													size="s"
-													iconLeft={RiPencilLine}
-													disabled={busy !== null}
-													data-testid="git-worktree-rename-branch"
-													onClick={() => openRenameBranch(selectedWorktree.branch)}
-												>
-													{t("git.renameBranch")}
-												</Button>
-											) : null}
-											{canManageWorktrees &&
-											selectedWorktree.workspaceId &&
-											selectedWorktreeWorkspace &&
-											selectedWorktreeWorkspace.kind !== "default" &&
-											selectedWorktreeWorkspace.kind !== "external" ? (
-												<Button
-													variant="ghost"
-													size="s"
-													iconLeft={RiPencilLine}
-													disabled={busy !== null}
-													data-testid="git-worktree-rename-workspace"
-													onClick={() =>
-														selectedWorktree.workspaceId &&
-														openRenameWorkspace(
-															selectedWorktree.workspaceId,
-															selectedWorktree.workspaceName ?? "",
-														)
-													}
-												>
-													{t("git.renameWorktree")}
-												</Button>
-											) : null}
-											{canManageWorktrees &&
-											!selectedWorktree.isCurrent &&
-											selectedWorktreeWorkspace?.kind !== "default" ? (
-												<Button
-													variant="ghost"
-													size="s"
-													tone="danger"
-													iconLeft={RiDeleteBin6Line}
-													disabled={busy !== null}
-													data-testid="git-worktree-remove"
-													onClick={() => removeWorktree(selectedWorktree)}
-												>
-													{t("git.removeWorktree")}
-												</Button>
-											) : null}
+													>
+														{t("git.renameWorktree")}
+													</Button>
+												) : null}
+												{canManageWorktrees &&
+												!selectedWorktree.isCurrent &&
+												selectedWorktreeWorkspace?.kind !== "default" ? (
+													<Button
+														variant="outline"
+														size="s"
+														tone="danger"
+														iconLeft={RiDeleteBin6Line}
+														disabled={busy !== null}
+														data-testid="git-worktree-remove"
+														onClick={() => removeWorktree(selectedWorktree)}
+													>
+														{t("git.removeWorktree")}
+													</Button>
+												) : null}
+											</div>
 										</div>
 									</div>
 								) : (

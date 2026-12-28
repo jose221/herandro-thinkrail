@@ -1414,6 +1414,7 @@
 	"git.unstaged": "Changes",
 	"git.worktreeBase": "Base branch",
 	"git.worktreeCreated": "Created worktree '{{branch}}'.",
+	"git.worktreeDetail": "Worktree details",
 	"git.worktreeNameLabel": "Name",
 	"git.worktreeNamePlaceholder": "Worktree name (optional)",
 	"git.worktreePath": "Path",

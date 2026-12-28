@@ -1300,6 +1300,7 @@
 	"git.unstaged": "Cambios",
 	"git.worktreeBase": "Rama base",
 	"git.worktreeCreated": "Worktree '{{branch}}' creado.",
+	"git.worktreeDetail": "Detalle del worktree",
 	"git.worktreeNameLabel": "Nombre",
 	"git.worktreeNamePlaceholder": "Nombre del worktree (opcional)",
 	"git.worktreePath": "Ruta",
