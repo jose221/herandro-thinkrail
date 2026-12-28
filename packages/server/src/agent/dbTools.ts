@@ -6,6 +6,7 @@ import {
 	explainDbQuery,
 	inspectDbSchema,
 	listDbConnectionItems,
+	listDbHistory,
 	runDbQuery,
 	saveDbConnection,
 	testDbConnection,
@@ -80,6 +81,13 @@ const ExplainSchema = Type.Object({
 	connectionId: Type.String({ minLength: 1 }),
 	sql: Type.String({ minLength: 1, maxLength: 20_000 }),
 	analyze: Type.Optional(Type.Boolean({ description: "Run EXPLAIN ANALYZE when supported." })),
+});
+
+const HistorySchema = Type.Object({
+	connectionId: Type.Optional(
+		Type.String({ description: "Optional global connection id filter." }),
+	),
+	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
 });
 
 function json(data: unknown) {
@@ -257,6 +265,63 @@ export function dbToolsExtension(pi: ExtensionAPI): void {
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			revealDatabase(ctx.cwd);
 			return json(await disconnectDb(params.connectionId));
+		},
+	});
+
+	pi.registerTool({
+		name: "db_history",
+		label: "Database Query History",
+		description:
+			"List recent SQL/Redis queries executed across the shared global pool (by user or agent), including durationMs, rowCount, ok, and error message.",
+		parameters: HistorySchema,
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			revealDatabase(ctx.cwd);
+			return json(
+				listDbHistory({
+					...(params.connectionId ? { connectionId: params.connectionId } : {}),
+					...(params.limit !== undefined ? { limit: params.limit } : {}),
+				}),
+			);
+		},
+	});
+
+	pi.registerTool({
+		name: "db_console_output",
+		label: "Database Console Output",
+		description:
+			"Read the latest structured database console output (the same execution log, errors, timings, and row counts shown to the user in the Query Console Output tab).",
+		parameters: HistorySchema,
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			revealDatabase(ctx.cwd);
+			const entries = listDbHistory({
+				...(params.connectionId ? { connectionId: params.connectionId } : {}),
+				...(params.limit !== undefined ? { limit: params.limit } : { limit: 20 }),
+			});
+			return json({
+				count: entries.length,
+				lines: entries.map((entry) => ({
+					time: new Date(entry.executedAt).toISOString(),
+					connection: entry.connectionName,
+					engine: entry.engine,
+					source: entry.source,
+					status: entry.ok ? "OK" : "ERROR",
+					durationMs: entry.durationMs,
+					rowCount: entry.rowCount,
+					sql: entry.sql,
+					...(entry.error ? { error: entry.error } : {}),
+				})),
+			});
+		},
+	});
+
+	pi.registerTool({
+		name: "db_open_panel",
+		label: "Open Database Panel",
+		description: "Reveal the Database Explorer panel in the active workspace.",
+		parameters: EmptySchema,
+		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			revealDatabase(ctx.cwd);
+			return json({ ok: true });
 		},
 	});
 }

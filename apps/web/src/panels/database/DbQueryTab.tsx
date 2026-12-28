@@ -1,9 +1,12 @@
 import {
 	RiArrowLeftSLine,
 	RiArrowRightSLine,
+	RiDeleteBinLine,
 	RiDownloadLine,
+	RiFileCopyLine,
 	RiHistoryLine,
 	RiPlayFill,
+	RiSparklingLine,
 	RiSpeedLine,
 	RiTimeLine,
 } from "@remixicon/react";
@@ -12,6 +15,7 @@ import type {
 	DbExplainResult,
 	DbHistoryEntry,
 	DbQueryResult,
+	DbTableInfo,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
@@ -20,6 +24,7 @@ import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from "r
 import { copyText } from "@/lib";
 import { toast } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { DbAiPromptBar } from "./DbAiPromptBar";
 import { DB_ENGINE_SHORT, DB_INPUT_CLASS, DB_TEXTAREA_CLASS } from "./shared";
 
 const PAGE_SIZES = [50, 100, 250, 500] as const;
@@ -58,6 +63,7 @@ function downloadFile(filename: string, content: string, mime: string): void {
 }
 
 export function DbQueryTab({
+	workspaceId,
 	connectionId: initialConnectionId,
 	initialSql,
 }: {
@@ -76,10 +82,12 @@ export function DbQueryTab({
 	const [explaining, setExplaining] = useState(false);
 	const [result, setResult] = useState<DbQueryResult | null>(null);
 	const [explain, setExplain] = useState<DbExplainResult | null>(null);
-	const [activeView, setActiveView] = useState<"results" | "plan">("results");
+	const [activeView, setActiveView] = useState<"results" | "plan" | "console">("results");
 	const [error, setError] = useState<string | null>(null);
 	const [history, setHistory] = useState<DbHistoryEntry[]>([]);
+	const [tables, setTables] = useState<DbTableInfo[]>([]);
 	const [showHistory, setShowHistory] = useState(false);
+	const [showAi, setShowAi] = useState(false);
 	const [sortCol, setSortCol] = useState<string | null>(null);
 	const [sortAsc, setSortAsc] = useState(true);
 
@@ -104,6 +112,39 @@ export function DbQueryTab({
 	useEffect(() => {
 		void loadMeta();
 	}, [loadMeta]);
+
+	const openAiBar = () => {
+		setShowAi((prev) => {
+			const next = !prev;
+			if (next && tables.length === 0 && connectionId) {
+				void getTransport()
+					.request("db.schema.inspect", { id: connectionId })
+					.then((info) => setTables(info.tables))
+					.catch(() => {});
+			}
+			return next;
+		});
+	};
+
+	const clearConsoleHistory = async () => {
+		try {
+			await getTransport().request("db.history.clear", { connectionId });
+			setHistory([]);
+		} catch (err) {
+			toast.error(errorText(err));
+		}
+	};
+
+	const formatConsoleOutput = () =>
+		history
+			.map((item) => {
+				const ts = new Date(item.executedAt).toLocaleTimeString();
+				const status = item.ok
+					? `OK ${item.durationMs}ms · ${item.rowCount} rows`
+					: `ERROR ${item.durationMs}ms · ${item.error ?? "failed"}`;
+				return `[${ts}] [${item.source}] ${status}\n${item.sql}`;
+			})
+			.join("\n\n");
 
 	const executeQuery = useCallback(
 		async (nextOffset = 0, queryOverride?: string) => {
@@ -249,6 +290,10 @@ export function DbQueryTab({
 							</option>
 						))}
 					</select>
+					<Button variant={showAi ? "primary" : "outline"} size="s" onClick={openAiBar}>
+						<RiSparklingLine className="size-12" />
+						{t("db.ai.button")}
+					</Button>
 					<IconButton
 						variant="ghost"
 						size="s"
@@ -258,6 +303,18 @@ export function DbQueryTab({
 					/>
 				</div>
 			</div>
+
+			{showAi && (
+				<DbAiPromptBar
+					workspaceId={workspaceId}
+					connection={activeConnection?.profile}
+					tables={tables}
+					currentSql={sql}
+					lastError={error}
+					recentEntries={history}
+					onClose={() => setShowAi(false)}
+				/>
+			)}
 
 			<div className="relative border-b border-border-muted p-12">
 				<textarea
@@ -325,7 +382,61 @@ export function DbQueryTab({
 					>
 						{t("db.query.plan")}
 					</button>
+					<button
+						type="button"
+						onClick={() => setActiveView("console")}
+						className={cn(
+							"rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+							activeView === "console"
+								? "bg-control-bg-hovered text-text-default"
+								: "text-text-muted hover:text-text-default",
+						)}
+					>
+						{t("db.query.consoleTab", { count: history.length })}
+					</button>
 				</div>
+
+				{activeView === "console" && (
+					<div className="flex items-center gap-4">
+						<Button
+							variant="ghost"
+							size="s"
+							disabled={history.length === 0}
+							onClick={() => {
+								void copyText(formatConsoleOutput());
+								toast.info(t("db.query.consoleCopied"));
+							}}
+						>
+							<RiFileCopyLine className="size-12" />
+							{t("db.query.copyOutput")}
+						</Button>
+						<Button
+							variant="ghost"
+							size="s"
+							onClick={() => {
+								setShowAi(true);
+								if (tables.length === 0 && connectionId) {
+									void getTransport()
+										.request("db.schema.inspect", { id: connectionId })
+										.then((info) => setTables(info.tables))
+										.catch(() => {});
+								}
+							}}
+						>
+							<RiSparklingLine className="size-12" />
+							{t("db.query.sendOutputToAi")}
+						</Button>
+						<Button
+							variant="ghost"
+							size="s"
+							disabled={history.length === 0}
+							onClick={() => void clearConsoleHistory()}
+						>
+							<RiDeleteBinLine className="size-12" />
+							{t("db.query.clearOutput")}
+						</Button>
+					</div>
+				)}
 
 				{result && activeView === "results" && (
 					<div className="flex items-center gap-12 text-text-muted tr-text-metadata">
@@ -366,7 +477,38 @@ export function DbQueryTab({
 			)}
 
 			<div className="min-h-0 flex-1 overflow-auto">
-				{activeView === "plan" ? (
+				{activeView === "console" ? (
+					history.length === 0 ? (
+						<div className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui">
+							{t("db.query.noHistory")}
+						</div>
+					) : (
+						<div className="flex flex-col gap-6 p-12">
+							{history.map((item) => (
+								<div
+									key={item.id}
+									className={cn(
+										"flex flex-col gap-4 rounded-md border bg-container-elevated-bg p-8 tr-text-metadata",
+										item.ok ? "border-border-muted" : "border-feedback-error",
+									)}
+								>
+									<div className="flex items-center justify-between gap-8">
+										<span className={cn(item.ok ? "text-feedback-success" : "text-feedback-error")}>
+											{item.ok ? "OK" : "ERROR"} · {item.durationMs} ms · {item.rowCount} rows
+										</span>
+										<span className="text-text-subtle">
+											{item.source} · {new Date(item.executedAt).toLocaleTimeString()}
+										</span>
+									</div>
+									<pre className="overflow-x-auto text-text-default tr-code-text">{item.sql}</pre>
+									{item.error && (
+										<div className="text-feedback-error tr-code-text">{item.error}</div>
+									)}
+								</div>
+							))}
+						</div>
+					)
+				) : activeView === "plan" ? (
 					explain ? (
 						<div className="flex flex-col gap-8 p-12">
 							<div className="text-text-muted tr-text-metadata">
