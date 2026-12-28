@@ -256,7 +256,7 @@ function TreeSearchField({
 	return (
 		<div
 			ref={fieldRef}
-			className="sticky top-0 z-10 flex items-center gap-8 bg-container-sidebar-bg px-8 py-4"
+			className="sticky top-0 z-10 flex items-center gap-8 bg-container-workspace-bg px-8 py-4"
 		>
 			<input
 				ref={focusOnMount}

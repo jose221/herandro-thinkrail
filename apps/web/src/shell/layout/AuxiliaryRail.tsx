@@ -200,10 +200,8 @@ export function AuxiliaryRail({
 			className={cn(
 				"relative flex shrink-0 items-center gap-4 bg-container-header-bg",
 				horizontal
-					? "h-panel-header-row min-w-0 overflow-x-auto overflow-y-hidden border-border-muted border-t px-4"
+					? "h-panel-header-row min-w-0 overflow-x-auto overflow-y-hidden px-4"
 					: "h-full w-40 flex-col overflow-x-hidden overflow-y-auto py-4",
-				region === "left" && "border-border-muted border-r",
-				region === "right" && "border-border-muted border-l",
 			)}
 			onKeyDown={(event) => {
 				handleToolbarKeyDown(event, {

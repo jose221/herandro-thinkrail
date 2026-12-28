@@ -1131,7 +1131,7 @@ export function Workbench({
 			<div
 				ref={workbenchRef}
 				data-testid="workbench"
-				className="flex h-full min-h-0 min-w-0 overflow-hidden"
+				className="flex h-full min-h-0 min-w-0 overflow-hidden bg-container-header-bg"
 				onPointerDownCapture={() => {
 					tabSelectionEpoch.current += 1;
 				}}
@@ -1148,7 +1148,7 @@ export function Workbench({
 					attention={attention}
 					items={leftRailItems}
 				/>
-				<div ref={columnsRef} className="min-h-0 min-w-0 flex-1">
+				<div ref={columnsRef} className="min-h-0 min-w-0 flex-1 p-6">
 					{workbenchColumns}
 				</div>
 				<AuxiliaryRegionRail region="right" shared={shared} attention={attention} />

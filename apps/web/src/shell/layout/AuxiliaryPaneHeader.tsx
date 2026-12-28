@@ -42,7 +42,7 @@ export const AuxiliaryPaneHeader = forwardRef<
 			data-testid="auxiliary-pane-header"
 			{...props}
 			className={cn(
-				"relative flex h-panel-header-row shrink-0 items-stretch border-border-muted border-b bg-container-header-bg",
+				"relative flex h-panel-header-row shrink-0 items-stretch border-border-muted border-b bg-container-workspace-bg",
 				className,
 			)}
 		>

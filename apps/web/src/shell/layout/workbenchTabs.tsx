@@ -226,7 +226,7 @@ export const TabStrip = memo(function TabStrip({
 			data-group-id={location.groupId}
 			data-drop-active={groupDropOver || undefined}
 			data-drop-hint={(acceptsAppend && !groupDropOver) || undefined}
-			className="relative flex h-panel-header-row shrink-0 items-stretch border-border-default border-b bg-container-workspace-bg data-[drop-hint]:ring-1 data-[drop-hint]:ring-inset data-[drop-hint]:ring-primary-soft data-[drop-active]:bg-primary-subtle data-[drop-active]:ring-2 data-[drop-active]:ring-inset data-[drop-active]:ring-primary"
+			className="relative flex h-panel-header-row shrink-0 items-stretch border-border-muted border-b bg-container-workspace-bg data-[drop-hint]:ring-1 data-[drop-hint]:ring-inset data-[drop-hint]:ring-primary-soft data-[drop-active]:bg-primary-subtle data-[drop-active]:ring-2 data-[drop-active]:ring-inset data-[drop-active]:ring-primary"
 		>
 			<div className="relative min-w-0 flex-1 overflow-hidden">
 				<div

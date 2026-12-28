@@ -83,9 +83,9 @@ export function SandboxTerminalPane({ workspaceId }: { workspaceId: string }) {
 	return (
 		<div
 			data-testid="sandbox-terminal-panel"
-			className="flex h-full min-h-0 flex-col bg-container-terminal-bg"
+			className="flex h-full min-h-0 flex-col bg-container-workspace-bg"
 		>
-			<div className="flex h-32 shrink-0 items-center gap-8 border-b border-border-default bg-container-elevated-bg px-12">
+			<div className="flex h-32 shrink-0 items-center gap-8 border-b border-border-muted bg-container-workspace-bg px-12">
 				<span className="relative inline-flex">
 					<RiTerminalWindowLine className="size-14 text-text-default" />
 					<RiShieldCheckLine className="absolute -right-2 -bottom-2 size-8 text-feedback-success" />

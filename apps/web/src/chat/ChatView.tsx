@@ -1236,7 +1236,7 @@ export default function ChatView({
 			data-testid="chat-view"
 			data-line-width-bounded={chatLineWidthBounded}
 			data-message-order={chatMessageOrder}
-			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg [container-type:size]"
+			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg pr-4 [container-type:size]"
 		>
 			<div className="relative shrink-0">
 				{cardAtHeader ? floatingResourcesCard : null}

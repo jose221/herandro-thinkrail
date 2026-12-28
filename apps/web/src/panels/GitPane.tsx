@@ -1433,7 +1433,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col @xl:flex-row">
 						{treeOpen ? (
-							<aside className="flex max-h-[36%] w-full shrink-0 flex-col border-border-default border-b bg-container-elevated-bg @xl:max-h-none @xl:w-[15rem] @xl:border-r @xl:border-b-0">
+							<aside className="flex max-h-[36%] w-full shrink-0 flex-col border-border-muted border-b bg-container-workspace-bg @xl:max-h-none @xl:w-[15rem] @xl:border-r @xl:border-b-0">
 								<div className="shrink-0 border-border-default border-b p-8">
 									<input
 										className={cn(INPUT_CLASS, "min-h-28 w-full")}
@@ -1593,11 +1593,11 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 						) : null}
 						<aside
 							className={cn(
-								"flex min-h-0 w-full shrink-0 flex-col border-border-default bg-container-sidebar-bg @xl:max-h-none @xl:w-[46%] @xl:border-r @xl:border-b-0 @2xl:w-[40%]",
+								"flex min-h-0 w-full shrink-0 flex-col border-border-muted bg-container-workspace-bg @xl:max-h-none @xl:w-[46%] @xl:border-r @xl:border-b-0 @2xl:w-[40%]",
 								view === "changes" ? "flex-1 @xl:flex-none" : "max-h-[42%] border-b",
 							)}
 						>
-							<div className="flex shrink-0 items-center gap-2 overflow-x-auto border-border-default border-b bg-container-header-bg px-6 py-4">
+							<div className="flex shrink-0 items-center gap-2 overflow-x-auto border-border-muted border-b bg-container-workspace-bg px-6 py-4">
 								<button
 									type="button"
 									role="tab"
@@ -1914,7 +1914,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 											</>
 										)}
 									</div>
-									<div className="flex max-h-[70%] shrink-0 flex-col border-border-default border-t bg-container-elevated-bg">
+									<div className="flex max-h-[70%] shrink-0 flex-col border-border-muted border-t bg-container-workspace-bg">
 										<hr
 											aria-orientation="horizontal"
 											aria-label={t("git.resizeCommitPanel")}
@@ -2229,15 +2229,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 						<section
 							className={cn(
-								"min-h-0 min-w-0 flex-1 flex-col",
-								view === "worktrees" ? "bg-container-content-bg" : "bg-sunken",
+								"min-h-0 min-w-0 flex-1 flex-col bg-container-workspace-bg",
 								view === "changes" ? "hidden @xl:flex" : "flex",
 							)}
 						>
 							{view === "history" ? (
 								selectedCommit ? (
 									<>
-										<div className="shrink-0 border-border-default border-b bg-container-elevated-bg px-12 py-8">
+										<div className="shrink-0 border-border-muted border-b bg-container-workspace-bg px-12 py-8">
 											<div className="flex min-w-0 flex-wrap items-center gap-4">
 												<span className="rounded-sm bg-primary-subtle px-6 py-2 tr-code-text text-primary">
 													{selectedCommit.shortSha}
@@ -2358,7 +2357,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 							) : view === "worktrees" ? (
 								selectedWorktree ? (
 									<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-										<div className="flex shrink-0 flex-col gap-6 border-border-default border-b bg-container-header-bg px-12 py-8">
+										<div className="flex shrink-0 flex-col gap-6 border-border-muted border-b bg-container-workspace-bg px-12 py-8">
 											<span className="tr-text-eyebrow text-text-subtle">
 												{t("git.worktreeDetail")}
 											</span>
@@ -2544,7 +2543,7 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								)
 							) : diff ? (
 								<>
-									<div className="flex shrink-0 items-center gap-4 border-border-default border-b bg-container-elevated-bg px-8 py-4">
+									<div className="flex shrink-0 items-center gap-4 border-border-muted border-b bg-container-workspace-bg px-8 py-4">
 										<span className="min-w-0 flex-1 truncate tr-code-text text-text-default">
 											{diff.path}
 										</span>

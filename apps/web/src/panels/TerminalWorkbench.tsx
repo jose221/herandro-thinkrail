@@ -83,7 +83,7 @@ export function TerminalWorkbenchBody({
 	const t = useT();
 	const executableRunId = executableRunIdFromTabKey(tab.tabKey);
 	return (
-		<div data-testid="terminal-panel" className="relative h-full min-h-0 bg-container-terminal-bg">
+		<div data-testid="terminal-panel" className="relative h-full min-h-0 bg-container-workspace-bg">
 			{executableRunId ? (
 				<Suspense fallback={null}>
 					<ExecutableRunTerminal workspaceId={tab.workspaceId} runId={executableRunId} />

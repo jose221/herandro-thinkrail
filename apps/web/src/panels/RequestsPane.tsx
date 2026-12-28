@@ -722,7 +722,7 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 			data-testid="requests-pane"
 			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
 		>
-			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-content-bg px-12">
+			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-workspace-bg px-12">
 				<RiSendPlaneFill className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
 				<h2 className="min-w-0 flex-1 truncate tr-title-compact text-text-default">
 					{t("requests.title")}

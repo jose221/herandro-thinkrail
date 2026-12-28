@@ -1063,9 +1063,9 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 	return (
 		<div
 			data-testid="android-emulator-pane"
-			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-container-content-bg"
+			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-container-workspace-bg"
 		>
-			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-content-bg px-12">
+			<header className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-muted border-b bg-container-workspace-bg px-12">
 				<div className="flex min-w-0 flex-1 items-center gap-8 overflow-hidden">
 					<RiAndroidLine className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
 					<h2 className="shrink-0 tr-title-compact text-text-default">
@@ -1610,13 +1610,13 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 			<section
 				data-testid="android-emulator-logcat-console"
 				className={cn(
-					"flex shrink-0 min-w-0 flex-col overflow-hidden border-border-muted border-t bg-container-content-bg",
+					"flex shrink-0 min-w-0 flex-col overflow-hidden border-border-muted border-t bg-container-workspace-bg",
 					logcatExpanded ? "h-240" : "",
 				)}
 			>
 				<div
 					className={cn(
-						"flex flex-wrap items-center gap-6 bg-container-content-bg px-12 py-4",
+						"flex flex-wrap items-center gap-6 bg-container-workspace-bg px-12 py-4",
 						logcatExpanded && "border-border-muted border-b",
 					)}
 				>

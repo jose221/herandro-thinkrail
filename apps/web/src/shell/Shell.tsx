@@ -280,7 +280,7 @@ function ShellLayout() {
 				data-testid="topbar"
 				data-region="topbar"
 				data-region-kind="topbar"
-				className="relative window-drag flex h-topbar-row min-w-0 select-none items-center border-b border-border-default bg-container-header-bg px-16"
+				className="relative window-drag flex h-topbar-row min-w-0 select-none items-center bg-container-header-bg px-16"
 			>
 				<div
 					aria-hidden="true"
