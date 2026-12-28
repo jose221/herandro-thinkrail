@@ -838,7 +838,12 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			}
 			if (tab.kind === "acp-chat") {
 				return (
-					<AcpChatPane workspaceId={workspaceId} sessionId={tab.acpSessionId} tabId={tab.id} />
+					<AcpChatPane
+						workspaceId={workspaceId}
+						sessionId={tab.acpSessionId}
+						tabId={tab.id}
+						suggestionShortcuts={chipShortcuts}
+					/>
 				);
 			}
 			if (tab.kind === "document") {

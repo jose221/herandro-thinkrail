@@ -23,7 +23,7 @@ typed host transport.
 - **Public surface:** ACP chat renderer and creation controls consumed by the shell/workbench.
 - **Allowed deps:** contracts, store, transport, lib (`mediaCapture`), components (`QuietScrollArea`),
   `@thinkrail/ui/*`, `@thinkrail/locales`, shared presentational primitives (`../chat/Markdown`,
-  `../chat/CopyButton`, `../prompt/SlashCommandCompletion`), React, and Remix icons.
+  `../chat/CopyButton`, `../chat/SuggestionChips`, `../prompt/SlashCommandCompletion`), React, and Remix icons.
 - **Forbidden:** server/shared/pi imports, Pi session methods or Pi-turn renderers, launcher detection,
   and changing the existing Pi new-chat path.
 
@@ -72,3 +72,8 @@ typed host transport.
   when the request or connection generation becomes stale.
 - Only safe raster image MIME types render as inline data images; agent output is never treated as trusted
   markup.
+- Next-step suggestion chips reuse `../chat/SuggestionChips` (same visual design and keyboard shortcuts as
+  provider chats) and derive dynamically from any completed `suggest_next_steps` tool call (plain or
+  namespaced MCP) on the current idle turn — whether executed via ThinkRail's ACP MCP bridge or reported
+  directly by an external ACP adapter. The tool call renders as a compact single-line routine row in the
+  transcript while feeding the numbered chip bar above the composer.

@@ -294,7 +294,12 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
-import { ACP_MCP_ROUTE_PREFIX, getOrCreateSessionToken, handleAcpMcpRequest } from "./acpMcpBridge";
+import {
+	ACP_MCP_ROUTE_PREFIX,
+	getOrCreateSessionToken,
+	handleAcpMcpRequest,
+	setAcpSuggestionsRecorder,
+} from "./acpMcpBridge";
 import { setAcpSessionWorkspaceResolver } from "./acpSessionWorkspace";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
@@ -1045,6 +1050,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setAcpSessionWorkspaceResolver((sessionId) => acpSessions?.workspaceIdOfSession(sessionId));
+	setAcpSuggestionsRecorder((sessionId, suggestions) => {
+		acpSessions?.recordSuggestions(sessionId, suggestions);
+	});
 	setExtUiDialogRouter(
 		(sessionId, request, opts) =>
 			acpSessions?.requestToolDialog(sessionId, request, opts?.signal) ?? null,

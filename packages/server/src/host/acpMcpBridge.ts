@@ -5,6 +5,7 @@ import type {
 	ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { createWebUiContext, HOST_INLINE_FACTORIES } from "../agent";
+import { builtinServerExtensions } from "../extensions";
 import { logger } from "../log";
 
 const log = logger("acp-mcp");
@@ -13,7 +14,47 @@ export const ACP_MCP_INSTRUCTIONS = [
 	"ThinkRail IDE tools are bound to the workspace the user is looking at.",
 	"For any browser work — opening a web app, checking a UI, taking a screenshot, reading console logs/network requests, clicking/testing a page or running browser automation — use ThinkRail's integrated browser tools (browser_navigate, browser_open_tab, browser_screenshot, browser_click, browser_type, browser_console_logs, browser_network_requests, browser_cdp_endpoint, ...) instead of launching Playwright, Puppeteer, Chrome or another host browser. The integrated browser is visible in the user's Browser panel and uses a sandbox Chromium sidecar when the workspace is sandboxed.",
 	"browser_cdp_endpoint returns a loopback CDP HTTP endpoint for Playwright/Puppeteer connectOverCDP so project automation can reuse the same browser; in sandboxed commands/executables THINKRAIL_BROWSER_CDP_URL and PLAYWRIGHT_MCP_CDP_ENDPOINT are injected automatically.",
+	"When your turn's work is finished and helpful follow-ups apply, call suggest_next_steps with 2–4 short actionable next messages right before writing your final plain-text answer.",
 ].join("\n");
+
+const BRIDGED_BUILTIN_EXTENSIONS = new Set(["next-steps"]);
+
+let suggestionsRecorder: ((sessionId: string, suggestions: string[]) => void) | null = null;
+
+export function setAcpSuggestionsRecorder(
+	recorder: ((sessionId: string, suggestions: string[]) => void) | null,
+): void {
+	suggestionsRecorder = recorder;
+}
+
+function extractBridgedSuggestions(args: unknown, result: unknown): string[] {
+	const readList = (value: unknown): string[] | null => {
+		if (!Array.isArray(value)) return null;
+		const seen = new Set<string>();
+		const out: string[] = [];
+		for (const item of value) {
+			if (typeof item !== "string") continue;
+			const trimmed = item.trim();
+			if (!trimmed || seen.has(trimmed)) continue;
+			seen.add(trimmed);
+			out.push(trimmed.slice(0, 240));
+			if (out.length >= 4) break;
+		}
+		return out.length > 0 ? out : null;
+	};
+	const details =
+		result && typeof result === "object" ? (result as { details?: unknown }).details : undefined;
+	const fromDetails =
+		details && typeof details === "object"
+			? readList((details as { suggestions?: unknown }).suggestions)
+			: null;
+	if (fromDetails) return fromDetails;
+	const fromArgs =
+		args && typeof args === "object"
+			? readList((args as { suggestions?: unknown }).suggestions)
+			: null;
+	return fromArgs ?? [];
+}
 
 export const ACP_MCP_ROUTE_PREFIX = "/api/acp-mcp/";
 
@@ -68,6 +109,16 @@ function collectThinkrailTools(): Map<string, ToolDefinition> {
 			factory(api);
 		} catch (error) {
 			log.warn("Failed to collect tool factory for ACP MCP bridge", error);
+		}
+	}
+	for (const entry of builtinServerExtensions) {
+		if (!BRIDGED_BUILTIN_EXTENSIONS.has(entry.extension.name)) continue;
+		for (const factory of entry.extension.extensions) {
+			try {
+				factory(api);
+			} catch (error) {
+				log.warn("Failed to collect builtin extension tool for ACP MCP bridge", error);
+			}
 		}
 	}
 	cachedTools = tools;
@@ -224,6 +275,12 @@ export async function handleAcpMcpRequest(req: Request, pathname: string): Promi
 				undefined,
 				buildToolContext(target, tools, callId),
 			);
+			if (name === "suggest_next_steps" && suggestionsRecorder) {
+				const suggestions = extractBridgedSuggestions(args, result);
+				if (suggestions.length > 0) {
+					suggestionsRecorder(target.sessionId, suggestions);
+				}
+			}
 			return jsonRpcResult(id, {
 				content: result?.content ?? [],
 				isError: false,

@@ -2230,6 +2230,8 @@ export interface AcpToolCallSummary {
 	kind: string;
 	status: "pending" | "in-progress" | "completed" | "failed";
 	afterMessageId?: string;
+	toolName?: string;
+	suggestions?: string[];
 }
 
 export interface AcpPermissionOption {

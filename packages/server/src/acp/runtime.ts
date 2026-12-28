@@ -956,6 +956,60 @@ function normalizeStoredConfigOption(value: unknown): AcpConfigOption | null {
 	};
 }
 
+const ACP_SUGGEST_NEXT_STEPS_RE = /(?:^|__|\/|\.|:)suggest_next_steps$/i;
+
+export function isSuggestNextStepsToolName(name: string | undefined): boolean {
+	if (!name) return false;
+	return ACP_SUGGEST_NEXT_STEPS_RE.test(name.trim());
+}
+
+function normalizeSuggestionList(value: unknown): string[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const item of value) {
+		if (typeof item !== "string") continue;
+		const trimmed = item.trim();
+		if (!trimmed || seen.has(trimmed)) continue;
+		seen.add(trimmed);
+		out.push(trimmed.slice(0, 240));
+		if (out.length >= 4) break;
+	}
+	return out.length > 0 ? out : undefined;
+}
+
+export function extractAcpSuggestions(value: unknown): string[] | undefined {
+	if (!value) return undefined;
+	if (Array.isArray(value)) return normalizeSuggestionList(value);
+	if (typeof value === "string") {
+		try {
+			const parsed: unknown = JSON.parse(value);
+			return extractAcpSuggestions(parsed);
+		} catch {
+			return undefined;
+		}
+	}
+	if (!isRecord(value)) return undefined;
+	const direct =
+		normalizeSuggestionList(value.suggestions) ??
+		normalizeSuggestionList(value.steps) ??
+		normalizeSuggestionList(value.items);
+	if (direct) return direct;
+	if (value.details) {
+		const nested = extractAcpSuggestions(value.details);
+		if (nested) return nested;
+	}
+	if (Array.isArray(value.content)) {
+		for (const item of value.content) {
+			if (isRecord(item) && item.type === "text" && typeof item.text === "string") {
+				const parsed = extractAcpSuggestions(item.text);
+				if (parsed) return parsed;
+			}
+		}
+	}
+	return undefined;
+}
+
 function normalizeAcpToolCall(value: unknown): AcpToolCallSummary | null {
 	if (
 		!isRecord(value) ||
@@ -966,12 +1020,15 @@ function normalizeAcpToolCall(value: unknown): AcpToolCallSummary | null {
 	) {
 		return null;
 	}
+	const suggestions = normalizeSuggestionList(value.suggestions);
 	return {
 		id: value.id,
 		title: value.title,
 		kind: value.kind,
 		status: value.status as AcpToolCallSummary["status"],
 		...(boundedString(value.afterMessageId, 256) ? { afterMessageId: value.afterMessageId } : {}),
+		...(boundedString(value.toolName, 128) ? { toolName: value.toolName } : {}),
+		...(suggestions ? { suggestions } : {}),
 	};
 }
 
@@ -1597,6 +1654,7 @@ function permissionIsGranted(outcome: PermissionOutcome, options: AcpPermissionO
 export class AcpSessionManager {
 	private readonly records = new Map<string, StoredAcpSession>();
 	private readonly live = new Map<string, LiveAcpSession>();
+	private readonly pendingSuggestions = new Map<string, string[]>();
 	private readonly resumes = new Map<string, Promise<AcpSessionSnapshot>>();
 	private readonly removingWorkspaces = new Set<string>();
 	private readonly workspaceRemovals = new Map<string, Promise<void>>();
@@ -2379,6 +2437,7 @@ export class AcpSessionManager {
 				: {}),
 		};
 		this.addMessage(record, userEntry);
+		this.pendingSuggestions.delete(sessionId);
 		live.promptRunning = true;
 		this.setState(record, "running");
 		void this.executePrompt(record, live, content).catch(() => {
@@ -2516,6 +2575,64 @@ export class AcpSessionManager {
 		return { ok: true };
 	}
 
+	recordSuggestions(sessionId: string, suggestions: string[]): void {
+		const normalized = normalizeSuggestionList(suggestions);
+		if (!normalized) return;
+		const record = this.records.get(sessionId);
+		if (!record) return;
+		let lastUserIndex = -1;
+		for (let i = record.snapshot.messages.length - 1; i >= 0; i -= 1) {
+			if (record.snapshot.messages[i]?.role === "user") {
+				lastUserIndex = i;
+				break;
+			}
+		}
+		const messageIndex = new Map<string, number>();
+		record.snapshot.messages.forEach((entry, idx) => {
+			messageIndex.set(entry.id, idx);
+		});
+		for (let i = record.snapshot.toolCalls.length - 1; i >= 0; i -= 1) {
+			const call = record.snapshot.toolCalls[i];
+			if (!call) continue;
+			const anchorIdx = call.afterMessageId ? (messageIndex.get(call.afterMessageId) ?? -1) : -1;
+			if (lastUserIndex >= 0 && anchorIdx < lastUserIndex) break;
+			if (isSuggestNextStepsToolName(call.toolName) || isSuggestNextStepsToolName(call.title)) {
+				const updated: AcpToolCallSummary = {
+					...call,
+					toolName: call.toolName ?? "suggest_next_steps",
+					suggestions: normalized,
+				};
+				record.snapshot.toolCalls[i] = updated;
+				this.pendingSuggestions.delete(sessionId);
+				this.persist();
+				this.emit({ type: "toolCall", sessionId, toolCall: updated });
+				return;
+			}
+		}
+		this.pendingSuggestions.set(sessionId, normalized);
+	}
+
+	private flushPendingSuggestions(record: StoredAcpSession): void {
+		const sessionId = record.snapshot.summary.id;
+		const suggestions = this.pendingSuggestions.get(sessionId);
+		if (!suggestions?.length) return;
+		this.pendingSuggestions.delete(sessionId);
+		const toolCall = normalizeAcpToolCall({
+			id: `suggest-next-steps-${randomUUID()}`,
+			title: "suggest_next_steps",
+			kind: "think",
+			toolName: "suggest_next_steps",
+			status: "completed",
+			suggestions,
+			afterMessageId: record.snapshot.messages.at(-1)?.id,
+		});
+		if (!toolCall) return;
+		record.snapshot.toolCalls.push(toolCall);
+		record.snapshot.toolCalls = record.snapshot.toolCalls.slice(-500);
+		this.persist();
+		this.emit({ type: "toolCall", sessionId, toolCall });
+	}
+
 	async delete(workspaceId: string, sessionId: string): Promise<{ ok: true }> {
 		const record = this.getRecord(workspaceId, sessionId);
 		const live = this.live.get(sessionId);
@@ -2525,6 +2642,7 @@ export class AcpSessionManager {
 			} catch {}
 			await this.closeLive(sessionId, live);
 		}
+		this.pendingSuggestions.delete(sessionId);
 		this.records.delete(sessionId);
 		this.persist();
 		this.emit({ type: "deleted", sessionId: record.snapshot.summary.id });
@@ -3788,6 +3906,7 @@ export class AcpSessionManager {
 			await this.promptAgentSession(live.connection, live.agentSessionId, content);
 			if (turn) await turn.promise;
 			this.flushPendingMessages(record, live);
+			this.flushPendingSuggestions(record);
 			live.promptRunning = false;
 			live.v2PromptTurn = null;
 			if (
@@ -3833,12 +3952,34 @@ export class AcpSessionManager {
 			case "tool_call_update": {
 				const previous = record.snapshot.toolCalls.find((tool) => tool.id === update.toolCallId);
 				if (!previous) this.flushPendingMessages(record, live);
+				const updateRecord = update as unknown as Record<string, unknown>;
+				const title = update.title ?? previous?.title ?? "Agent tool";
+				const toolName =
+					typeof updateRecord.name === "string" && updateRecord.name.trim()
+						? updateRecord.name.trim()
+						: (previous?.toolName ??
+							(isSuggestNextStepsToolName(title) ? "suggest_next_steps" : undefined));
+				const isSuggestTool =
+					isSuggestNextStepsToolName(toolName) || isSuggestNextStepsToolName(title);
+				const extractedSuggestions = isSuggestTool
+					? (extractAcpSuggestions(updateRecord.rawOutput) ??
+						extractAcpSuggestions(updateRecord.content) ??
+						extractAcpSuggestions(updateRecord.rawInput) ??
+						previous?.suggestions ??
+						this.pendingSuggestions.get(thinkrailSessionId))
+					: previous?.suggestions;
+				const status = mapToolStatus(update.status);
+				if (isSuggestTool && extractedSuggestions && status === "completed") {
+					this.pendingSuggestions.delete(thinkrailSessionId);
+				}
 				const toolCall = normalizeAcpToolCall({
 					id: update.toolCallId,
-					title: update.title ?? previous?.title ?? "Agent tool",
+					title,
 					kind: update.kind ?? previous?.kind ?? "other",
-					status: mapToolStatus(update.status),
+					status,
 					afterMessageId: previous?.afterMessageId ?? record.snapshot.messages.at(-1)?.id,
+					...(toolName ? { toolName } : {}),
+					...(extractedSuggestions ? { suggestions: extractedSuggestions } : {}),
 				});
 				if (!toolCall) break;
 				const existing = record.snapshot.toolCalls.findIndex((tool) => tool.id === toolCall.id);
@@ -3994,16 +4135,37 @@ export class AcpSessionManager {
 			case "tool_call_update": {
 				const existing = record.snapshot.toolCalls.find((tool) => tool.id === update.toolCallId);
 				if (!existing) this.flushPendingMessages(record, live);
+				const title =
+					typeof update.title === "string" ? update.title : (existing?.title ?? "Agent tool");
+				const toolName =
+					typeof update.name === "string" && update.name.trim()
+						? update.name.trim()
+						: (existing?.toolName ??
+							(isSuggestNextStepsToolName(title) ? "suggest_next_steps" : undefined));
+				const isSuggestTool =
+					isSuggestNextStepsToolName(toolName) || isSuggestNextStepsToolName(title);
+				const extractedSuggestions = isSuggestTool
+					? (extractAcpSuggestions(update.rawOutput) ??
+						extractAcpSuggestions(update.content) ??
+						extractAcpSuggestions(update.rawInput) ??
+						existing?.suggestions ??
+						this.pendingSuggestions.get(thinkrailSessionId))
+					: existing?.suggestions;
+				const status =
+					typeof update.status === "string"
+						? mapToolStatus(update.status)
+						: (existing?.status ?? "pending");
+				if (isSuggestTool && extractedSuggestions && status === "completed") {
+					this.pendingSuggestions.delete(thinkrailSessionId);
+				}
 				const toolCall = normalizeAcpToolCall({
 					id: update.toolCallId,
-					title:
-						typeof update.title === "string" ? update.title : (existing?.title ?? "Agent tool"),
+					title,
 					kind: typeof update.kind === "string" ? update.kind : (existing?.kind ?? "other"),
-					status:
-						typeof update.status === "string"
-							? mapToolStatus(update.status)
-							: (existing?.status ?? "pending"),
+					status,
 					afterMessageId: existing?.afterMessageId ?? record.snapshot.messages.at(-1)?.id,
+					...(toolName ? { toolName } : {}),
+					...(extractedSuggestions ? { suggestions: extractedSuggestions } : {}),
 				});
 				if (!toolCall) break;
 				const index = record.snapshot.toolCalls.findIndex((tool) => tool.id === toolCall.id);

@@ -58,6 +58,7 @@ import {
 } from "react";
 import { CopyButton } from "../chat/CopyButton";
 import { BlockMarkdown, Markdown } from "../chat/Markdown";
+import { SuggestionChips, type SuggestionShortcut } from "../chat/SuggestionChips";
 import { EffortBars, EffortSlider, effortTone, TONE_TEXT } from "../components/EffortControl";
 import { QuietScrollArea } from "../components/QuietScrollArea";
 import { MEDIA_CAPTURE_EVENT, type MediaCapturePayload } from "../lib/mediaCapture";
@@ -77,6 +78,7 @@ import {
 	EMPTY_ACP_QUEUE,
 	useAcpStore,
 } from "./acpStore";
+import { deriveAcpComposerSuggestions, isAcpSuggestNextStepsTool } from "./acpSuggestions";
 import { recordAcpUsageSnapshot } from "./acpUsageLedger";
 import { acpSessionStateKey as statusKey } from "./sessionState";
 import {
@@ -500,6 +502,15 @@ function ToolCallRow({ toolCall }: { toolCall: AcpToolCallSummary }) {
 	const t = useT();
 	const [expanded, setExpanded] = useState(false);
 	const failed = toolCall.status === "failed";
+	const isSuggestions = isAcpSuggestNextStepsTool(toolCall);
+	const suggestions = toolCall.suggestions ?? [];
+	const rowLabel = isSuggestions
+		? "suggest_next_steps"
+		: toolCall.kind || t("acp.chat.toolFallback");
+	const rowSummary =
+		isSuggestions && toolCall.status === "completed" && suggestions.length > 0
+			? t("nextSteps.summary", { count: suggestions.length })
+			: toolCall.title;
 	return (
 		<div data-testid={`acp-tool-${toolCall.id}`} className="text-text-muted tr-text-metadata">
 			<button
@@ -509,11 +520,9 @@ function ToolCallRow({ toolCall }: { toolCall: AcpToolCallSummary }) {
 				className="flex min-h-activity-row w-full cursor-pointer select-none items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 			>
 				<ToolStepIcon status={toolCall.status} />
-				<span className="shrink-0 text-text-default">
-					{toolCall.kind || t("acp.chat.toolFallback")}
-				</span>
-				<span className="min-w-0 flex-1 truncate" title={toolCall.title}>
-					{toolCall.title}
+				<span className="shrink-0 text-text-default">{rowLabel}</span>
+				<span className="min-w-0 flex-1 truncate" title={rowSummary}>
+					{rowSummary}
 				</span>
 				<RiArrowRightSLine
 					aria-hidden
@@ -522,17 +531,27 @@ function ToolCallRow({ toolCall }: { toolCall: AcpToolCallSummary }) {
 			</button>
 			{expanded ? (
 				<div className="flex flex-col gap-4 px-8 pb-4 pl-16">
-					<pre
-						className={cn(
-							"overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border-default bg-container-header-bg px-8 py-4 tr-code-text-small",
-							failed ? "text-feedback-error" : "text-text-default",
-						)}
-					>
-						{toolCall.title}
-					</pre>
-					<span className={failed ? "text-feedback-error" : "text-text-muted"}>
-						{t(toolStateKey(toolCall.status))}
-					</span>
+					{isSuggestions && suggestions.length > 0 ? (
+						<ol className="flex list-decimal flex-col gap-2 pl-16 text-text-default tr-text-metadata">
+							{suggestions.map((item) => (
+								<li key={item}>{item}</li>
+							))}
+						</ol>
+					) : (
+						<>
+							<pre
+								className={cn(
+									"overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border-default bg-container-header-bg px-8 py-4 tr-code-text-small",
+									failed ? "text-feedback-error" : "text-text-default",
+								)}
+							>
+								{toolCall.title}
+							</pre>
+							<span className={failed ? "text-feedback-error" : "text-text-muted"}>
+								{t(toolStateKey(toolCall.status))}
+							</span>
+						</>
+					)}
 				</div>
 			) : null}
 		</div>
@@ -1004,14 +1023,18 @@ function AcpQueueCard({
 	);
 }
 
+const NO_SUGGESTION_SHORTCUTS: readonly SuggestionShortcut[] = [];
+
 export function AcpChatPane({
 	workspaceId,
 	sessionId,
 	tabId,
+	suggestionShortcuts = NO_SUGGESTION_SHORTCUTS,
 }: {
 	workspaceId: string;
 	sessionId: string;
 	tabId: string;
+	suggestionShortcuts?: readonly SuggestionShortcut[];
 }) {
 	const t = useT();
 	const status = useAppStore((state) => state.status);
@@ -1024,6 +1047,7 @@ export function AcpChatPane({
 	const attachments = useAcpImages();
 	const imageInputRef = useRef<HTMLInputElement>(null);
 	const promptRef = useRef<HTMLTextAreaElement>(null);
+	const [chatRoot, setChatRoot] = useState<HTMLElement | null>(null);
 	const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
 	const pinnedToBottomRef = useRef(true);
 	const [showJumpToLatest, setShowJumpToLatest] = useState(false);
@@ -1241,6 +1265,22 @@ export function AcpChatPane({
 		[attachments, canResumeOnSend, connectionGeneration, scrollToBottom, sessionId, t, workspaceId],
 	);
 
+	const suggestions = useMemo(
+		() => deriveAcpComposerSuggestions(snapshot, queue),
+		[queue, snapshot],
+	);
+	const sendSuggestion = useCallback(
+		(suggestion: string) => {
+			if (!supported || !snapshot || isRunning || isHardBlocked) return;
+			sendNow(suggestion, [], { clearComposerOnSuccess: false });
+		},
+		[isHardBlocked, isRunning, sendNow, snapshot, supported],
+	);
+	const editSuggestion = useCallback((suggestion: string) => {
+		setText(suggestion);
+		requestAnimationFrame(() => promptRef.current?.focus());
+	}, []);
+
 	const submit = (behavior: AcpSubmitBehavior = isRunning ? "steer" : "send") => {
 		const message = text.trim();
 		if (!snapshot || !hasContent || isHardBlocked) return;
@@ -1451,6 +1491,7 @@ export function AcpChatPane({
 
 	return (
 		<section
+			ref={setChatRoot}
 			data-testid="acp-chat-pane"
 			data-acp-session-id={sessionId}
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-content-bg"
@@ -1737,6 +1778,14 @@ export function AcpChatPane({
 									className="absolute bottom-full left-12 z-10 mb-4"
 								/>
 							) : null}
+							<SuggestionChips
+								sessionId={sessionId}
+								suggestions={suggestions}
+								onSend={sendSuggestion}
+								onEdit={editSuggestion}
+								shortcuts={suggestionShortcuts}
+								chatRoot={chatRoot}
+							/>
 							<AcpQueueCard
 								queue={queue}
 								held={Boolean(snapshot.permission || snapshot.interaction)}
