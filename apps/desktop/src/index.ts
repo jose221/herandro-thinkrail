@@ -372,8 +372,15 @@ async function start(): Promise<void> {
 					await updateController.dismissInstallResult();
 					return undefined;
 				},
-				showNotification: (input): undefined => {
-					Utils.showNotification(nativeNotificationOptions(input));
+				showNotification: (input) => {
+					try {
+						Utils.showNotification(nativeNotificationOptions(input));
+						return { ok: true };
+					} catch (error) {
+						const message = error instanceof Error ? error.message : String(error);
+						console.error("[desktop] could not show native notification:", error);
+						return { ok: false, error: message };
+					}
 				},
 				readClipboard: () =>
 					readNativeClipboard({

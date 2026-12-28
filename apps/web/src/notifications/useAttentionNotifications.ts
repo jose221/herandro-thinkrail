@@ -11,7 +11,9 @@ import { createAttentionObserver } from "./attentionObserver";
 import { selectNotificationChannel } from "./channel";
 import { type AttentionCandidate, isLit } from "./detectAttention";
 import type { NotificationSpec } from "./formatNotification";
+import { readNotificationSoundEnabled, readNotifyWhenFocused } from "./notificationPreferences";
 import { isPromptSnoozed } from "./notificationPrompt";
+import { playNotificationSound } from "./notificationSound";
 
 /** Collection-window length: enqueued edges accumulate this long, then flush as one batch. */
 export const ATTENTION_WINDOW_MS = 1000;
@@ -65,6 +67,10 @@ export function useAttentionNotifications(): void {
 			isEnabled: () => useAppStore.getState().notificationsEnabled,
 			permission: channel.permission,
 			isWindowFocused: channel.isWindowFocused,
+			shouldNotifyWhenFocused: readNotifyWhenFocused,
+			playSound: (kind) => {
+				if (readNotificationSoundEnabled()) playNotificationSound(kind);
+			},
 			isStillLit: (sessionId) => {
 				const state = useAppStore.getState();
 				for (const records of Object.values(state.sessionStateByWorkspace)) {

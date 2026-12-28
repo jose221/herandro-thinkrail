@@ -7,6 +7,6 @@ export function nativeNotificationOptions(input: NativeNotificationInput) {
 		body: input.body,
 		...(input.subtitle === undefined ? {} : { subtitle: input.subtitle }),
 		...(input.silent === undefined ? {} : { silent: input.silent }),
-		showWhenFocused: false,
+		showWhenFocused: input.showWhenFocused ?? false,
 	} satisfies NotificationOptions;
 }

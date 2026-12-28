@@ -78,4 +78,27 @@ describe("desktop notification channel", () => {
 			(globalThis as Record<string, unknown>).document = savedDoc;
 		}
 	});
+
+	test("forwards showWhenFocused and returns bridge delivery errors via showWithResult", async () => {
+		const shown: NativeNotificationInput[] = [];
+		const bridge: NativeNotificationBridge = {
+			show: () => {},
+			showWithResult: async (input) => {
+				shown.push(input);
+				return { ok: false, error: "denied" };
+			},
+		};
+		const channel = createDesktopNotificationChannel(bridge);
+		const result = await channel.showWithResult?.(singleSpec({ showWhenFocused: true }), () => {});
+		expect(result).toEqual({ ok: false, error: "denied" });
+		expect(shown).toEqual([
+			{
+				title: "ThinkRail",
+				subtitle: "feature-branch",
+				body: "Waiting for your input",
+				silent: false,
+				showWhenFocused: true,
+			},
+		]);
+	});
 });

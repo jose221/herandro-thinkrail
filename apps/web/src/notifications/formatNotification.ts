@@ -25,6 +25,8 @@ export interface NotificationSpec {
 	body: string;
 	tag: string;
 	target: NotificationTarget;
+	/** Present the notification even when the app window is focused (used for tests and opt-in mode). */
+	showWhenFocused?: boolean;
 }
 
 const BODY_MAX = 100;

@@ -136,7 +136,23 @@ Object.defineProperty(globals, "__THINKRAIL_NATIVE_SHORTCUTS__", {
 });
 const notificationBridge: NativeNotificationBridge = Object.freeze({
 	show: (input: NativeNotificationInput) => {
-		rpc.request.showNotification(input).catch(() => undefined);
+		rpc.request.showNotification(input).then(
+			(result) => {
+				if (!result.ok) console.warn("[notifications] native delivery failed:", result.error);
+			},
+			(error) => {
+				console.warn("[notifications] showNotification RPC failed:", error);
+			},
+		);
+	},
+	showWithResult: async (input: NativeNotificationInput) => {
+		try {
+			return await rpc.request.showNotification(input);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			console.warn("[notifications] showNotification RPC failed:", error);
+			return { ok: false, error: message };
+		}
 	},
 	isWindowFocused: () => nativeWindowFocused,
 });

@@ -92,6 +92,7 @@ import { RecentSwitcherHost, recentSwitcher } from "./RecentSwitcherHost";
 import { installRegionTracker, pressRegionKey } from "./regions";
 import { SearchPaletteHost } from "./SearchPaletteHost";
 import { ShortcutsDialogHost } from "./ShortcutsDialog";
+import { useAcpAttentionNotifications } from "./useAcpAttentionNotifications";
 import { hasNativeShortcuts, readSettingsShortcutLabel } from "./useAppShortcuts";
 import { useCollapsibleRegion } from "./useCollapsibleRegion";
 import { useGlobalHotkeys } from "./useGlobalHotkeys";
@@ -123,6 +124,7 @@ function ShellLayout() {
 	const t = useT();
 	useLocalLayoutState();
 	useAttentionNotifications();
+	useAcpAttentionNotifications();
 	useSettledRemovalNotice();
 	useContinuations();
 	const status = useAppStore((s) => s.status);

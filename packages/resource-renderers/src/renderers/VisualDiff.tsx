@@ -63,9 +63,12 @@ function aspectOf(size: Size | null): number | null {
 }
 
 function frameClass(size: Size | null, maximumHeight: 58 | 68, backdrop = true): string {
-	const fallback =
-		maximumHeight === 58 ? "h-[min(58vh,640px)] w-full" : "h-[min(68vh,720px)] w-full";
-	return `${aspectOf(size) ? "mx-auto w-full" : fallback} min-h-40 border border-border-muted ${backdrop ? "media-backdrop" : "bg-container-content-bg"}`;
+	const sizing = aspectOf(size)
+		? "mx-auto min-h-40 w-full"
+		: maximumHeight === 58
+			? "h-full min-h-[240px] w-full flex-1"
+			: "h-full min-h-[260px] w-full flex-1";
+	return `${sizing} border border-border-muted ${backdrop ? "media-backdrop" : "bg-container-workspace-bg"}`;
 }
 
 function frameStyle(size: Size | null, maximumHeight: 58 | 68): React.CSSProperties | undefined {
@@ -102,8 +105,8 @@ function SideSurface({
 	emptyLabel: string;
 }) {
 	return (
-		<div className="flex min-w-0 flex-col gap-4">
-			<span className="tr-text-metadata text-text-muted">{label}</span>
+		<div className="flex h-full min-h-0 flex-1 flex-col gap-4">
+			<span className="shrink-0 tr-text-metadata text-text-muted">{label}</span>
 			<RegionReviewSurface
 				{...(side.present ? { review: side.review } : {})}
 				intrinsicSize={side.intrinsicSize}
@@ -202,10 +205,10 @@ export function VisualDiff({
 	return (
 		<div
 			data-testid={`${prefix}-diff`}
-			className="flex h-full min-h-0 flex-col bg-container-content-bg"
+			className="flex h-full min-h-0 flex-col bg-container-workspace-bg"
 		>
 			{availableModes.length > 1 ? (
-				<div className="flex shrink-0 flex-wrap items-center gap-4 border-border-default border-b bg-container-header-bg px-8 py-4">
+				<div className="flex shrink-0 flex-wrap items-center gap-4 border-border-muted border-b bg-container-workspace-bg px-8 py-4">
 					<div data-testid="image-diff-mode" className="flex items-center gap-2">
 						{availableModes.map((candidate) => (
 							<ToggleSegment
@@ -235,9 +238,9 @@ export function VisualDiff({
 					) : null}
 				</div>
 			) : null}
-			<div className="min-h-0 flex-1 overflow-auto p-12">
+			<div className="flex min-h-0 flex-1 flex-col overflow-auto p-12">
 				{mode === "2-up" ? (
-					<div className="grid min-h-full grid-cols-1 gap-12 md:grid-cols-2">
+					<div className="grid min-h-0 flex-1 grid-cols-1 gap-12 md:grid-cols-2">
 						<SideSurface
 							label={labels?.original ?? t("viewer.side.old")}
 							selectionKey={`${selectionKey}:base`}
@@ -256,7 +259,7 @@ export function VisualDiff({
 						/>
 					</div>
 				) : (
-					<div className="flex min-h-full flex-col gap-8">
+					<div className="flex min-h-0 flex-1 flex-col gap-8">
 						<RegionReviewSurface
 							key={activeSide}
 							{...(active.present ? { review: active.review } : {})}
@@ -340,7 +343,7 @@ export function VisualDiff({
 					</div>
 				)}
 			</div>
-			<div className="grid shrink-0 grid-cols-1 gap-4 border-border-default border-t bg-container-header-bg px-12 py-4 tr-text-metadata text-text-muted md:grid-cols-2">
+			<div className="grid shrink-0 grid-cols-1 gap-4 border-border-muted border-t bg-container-workspace-bg px-12 py-4 tr-text-metadata text-text-muted md:grid-cols-2">
 				<span>{original.caption}</span>
 				<span>{modified.caption}</span>
 			</div>

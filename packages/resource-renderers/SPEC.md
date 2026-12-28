@@ -573,8 +573,9 @@ iframe. The sanitizer removes active, navigational, embedding, and form elements
 non-`data:` resource URLs; and turns anchors into inert text-bearing elements. Styles remain. Notebook HTML
 output uses this same sanitizer. The injected CSP is exactly `default-src 'none'; img-src data: blob:;
 style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src
-'none'; child-src 'none'`. The diff is the shared visual frame with all four modes (2-up, swipe, onion,
-difference), and its two documents **scroll together** in every mode: a per-diff `ScrollLink` mirrors the
+'none'; child-src 'none'`. The diff is the shared visual frame with the three legible HTML modes (`2-up`,
+swipe, and onion — `difference` blend is omitted for HTML because reflowing text across two iframes
+produces overlapping glyphs), and its two documents **scroll together** in every mode: a per-diff `ScrollLink` mirrors the
 absolute scroll offset of whichever document the user scrolls onto the other, ignores the echo of its own
 write (read back after the write, so a shorter document's clamped offset never drags the longer one back;
 the write is an explicitly `instant` `scrollTo`, since a mockup's `scroll-behavior: smooth` would otherwise

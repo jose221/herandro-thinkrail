@@ -7,6 +7,7 @@ import { describeResource, registerResourceRenderer, resolveRenderers } from "..
 import { codeRenderer } from "../code";
 import { sideCaption } from "../VisualDiff";
 import { htmlRenderer, interactiveHtmlRenderer } from ".";
+import { HTML_DIFF_MODES } from "./Diff";
 import { HtmlFrame } from "./HtmlFrame";
 import {
 	HTML_INTERACTIVE_FRAME_CSP,
@@ -675,6 +676,10 @@ test("only the frame bridge's own input reports, with its token and a finite del
 	expect(frameInputMessage(message("-60"), "t1")).toBeNull();
 	expect(frameInputMessage({ ...message(-60), source: "other" }, "t1")).toBeNull();
 	expect(frameInputMessage(null, "t1")).toBeNull();
+});
+
+test("HTML comparison exposes legible modes and omits difference blend", () => {
+	expect(HTML_DIFF_MODES).toEqual(["2-up", "swipe", "onion"]);
 });
 
 test("the policy hash matches the platform's SHA-256 for any text", async () => {

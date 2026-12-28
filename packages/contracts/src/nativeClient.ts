@@ -78,10 +78,18 @@ export interface NativeNotificationInput {
 	subtitle?: string;
 	body: string;
 	silent?: boolean;
+	showWhenFocused?: boolean;
+}
+
+export interface NativeNotificationResult {
+	ok: boolean;
+	error?: string;
 }
 
 export interface NativeNotificationBridge {
 	show(input: NativeNotificationInput): void;
+	/** Optional result-reporting delivery path for diagnostics and test notifications. */
+	showWithResult?: (input: NativeNotificationInput) => Promise<NativeNotificationResult>;
 	/** Whether the native window holds OS-level focus (true even when DevTools is focused). */
 	isWindowFocused?: () => boolean;
 }

@@ -3,6 +3,7 @@ import {
 	formatNotification,
 	type NotificationSpec,
 } from "./formatNotification";
+import type { NotificationSoundKind } from "./notificationSound";
 import type { NotificationPermissionState } from "./webNotifications";
 
 export type TimerHandle = ReturnType<typeof setTimeout> | number;
@@ -14,8 +15,12 @@ export interface AttentionNotificationEngineDeps {
 	isEnabled: () => boolean;
 	/** Current browser permission. */
 	permission: () => NotificationPermissionState;
-	/** Window focus — the sole suppression signal; focused ⇒ never notify. */
+	/** Window focus — the sole suppression signal; focused ⇒ never notify unless opted in. */
 	isWindowFocused: () => boolean;
+	/** Optional opt-in allowing alerts/sound even when the window is focused. */
+	shouldNotifyWhenFocused?: () => boolean;
+	/** Optional audio cue invoked when a notification is emitted. */
+	playSound?: (kind: NotificationSoundKind) => void;
 	/** Whether a session is still in needs-attention at flush time (dot still lit). */
 	isStillLit: (sessionId: string) => boolean;
 	/** Show the composed notification. */
@@ -42,6 +47,18 @@ export interface AttentionNotificationEngine {
  * focus/permission/settings/liveness reads and the emit sink. On flush it keeps the latest event per
  * session, drops focused/already-answered/disabled batches, and either emits or asks for permission.
  */
+function resolveSoundKind(events: readonly AttentionEvent[]): NotificationSoundKind {
+	if (events.some((event) => event.reason.kind === "needs-input")) return "needs-input";
+	if (
+		events.some(
+			(event) => event.reason.kind === "completed" && event.reason.completion.outcome === "failed",
+		)
+	) {
+		return "failed";
+	}
+	return "completed";
+}
+
 export function createAttentionNotificationEngine(
 	deps: AttentionNotificationEngineDeps,
 ): AttentionNotificationEngine {
@@ -64,15 +81,18 @@ export function createAttentionNotificationEngine(
 		const events = [...pending.values()].filter((event) => deps.isStillLit(event.sessionId));
 		pending.clear();
 		if (events.length === 0) return;
-		// Window focused ⇒ the user is in the app and sees the dot; never notify.
-		if (deps.isWindowFocused()) return;
+		// Window focused ⇒ the user is in the app and sees the dot; never notify unless opted in.
+		const allowFocused = deps.shouldNotifyWhenFocused?.() ?? false;
+		if (deps.isWindowFocused() && !allowFocused) return;
 		if (!deps.isEnabled()) return;
 		if (deps.permission() !== "granted") {
 			deps.onPermissionNeeded();
 			return;
 		}
 		const spec = formatNotification(events);
-		if (spec) deps.emit(spec);
+		if (!spec) return;
+		deps.playSound?.(resolveSoundKind(events));
+		deps.emit(allowFocused ? { ...spec, showWhenFocused: true } : spec);
 	};
 
 	return {

@@ -6,7 +6,13 @@ import { useState } from "react";
 import {
 	type NotificationChannel,
 	type NotificationPermissionState,
+	readNotificationSoundEnabled,
+	readNotifyWhenFocused,
 	selectNotificationChannel,
+	sendTestNotification,
+	type TestNotificationResult,
+	writeNotificationSoundEnabled,
+	writeNotifyWhenFocused,
 } from "@/notifications";
 import { SETTINGS_ROWS, SettingsNotice, SettingsPage, SettingsRow } from "@/settingsKit";
 import { toast, useAppStore } from "@/store";
@@ -87,6 +93,36 @@ export function NotificationsSettings() {
 	const [permission, setPermission] = useState<NotificationPermissionState>(() =>
 		selectNotificationChannel().permission(),
 	);
+	const [soundEnabled, setSoundEnabledState] = useState<boolean>(() =>
+		readNotificationSoundEnabled(),
+	);
+	const [notifyWhenFocused, setNotifyWhenFocusedState] = useState<boolean>(() =>
+		readNotifyWhenFocused(),
+	);
+	const [testResult, setTestResult] = useState<TestNotificationResult | null>(null);
+	const [testing, setTesting] = useState(false);
+
+	const setSoundEnabled = (next: boolean) => {
+		writeNotificationSoundEnabled(next);
+		setSoundEnabledState(next);
+	};
+
+	const setNotifyWhenFocused = (next: boolean) => {
+		writeNotifyWhenFocused(next);
+		setNotifyWhenFocusedState(next);
+	};
+
+	const runTest = () => {
+		setTesting(true);
+		void sendTestNotification()
+			.then((result) => {
+				setTestResult(result);
+				if (!result.ok) {
+					toast.error(t("settings.notifications.testFailed", { error: result.error ?? "unknown" }));
+				}
+			})
+			.finally(() => setTesting(false));
+	};
 
 	const requestPermission = () => {
 		void selectNotificationChannel()
@@ -140,6 +176,67 @@ export function NotificationsSettings() {
 					}
 				/>
 				<NotificationPermissionNotice permission={browserPermission} onAllow={requestPermission} />
+				<SettingsRow
+					label={t("settings.notifications.sound")}
+					description={t("settings.notifications.soundDescription")}
+					rowId="notifications-sound"
+					control={
+						<Switch
+							checked={soundEnabled}
+							label={t("settings.notifications.sound")}
+							testId="notifications-sound-toggle"
+							tabIndex={0}
+							onCheckedChange={setSoundEnabled}
+						/>
+					}
+				/>
+				<SettingsRow
+					label={t("settings.notifications.notifyWhenFocused")}
+					description={t("settings.notifications.notifyWhenFocusedDescription")}
+					rowId="notifications-when-focused"
+					control={
+						<Switch
+							checked={notifyWhenFocused}
+							label={t("settings.notifications.notifyWhenFocused")}
+							testId="notifications-when-focused-toggle"
+							tabIndex={0}
+							onCheckedChange={setNotifyWhenFocused}
+						/>
+					}
+				/>
+				<SettingsRow
+					label={t("settings.notifications.testLabel")}
+					description={t("settings.notifications.testDescription")}
+					rowId="notifications-test"
+					control={
+						<Button
+							variant="outline"
+							size="m"
+							tabIndex={0}
+							disabled={testing}
+							data-testid="notifications-test-button"
+							onClick={runTest}
+						>
+							{t("settings.notifications.test")}
+						</Button>
+					}
+				/>
+				{testResult && (
+					<div className="py-settings-row-inset">
+						<SettingsNotice
+							variant={testResult.ok ? "info" : "warning"}
+							testId="notifications-test-result"
+						>
+							{testResult.ok
+								? testResult.channel === "os"
+									? t("settings.notifications.testSentOs")
+									: t("settings.notifications.testSentBrowser")
+								: t("settings.notifications.testFailed", {
+										error: testResult.error ?? "unknown",
+									})}
+						</SettingsNotice>
+					</div>
+				)}
 			</div>
 		</SettingsPage>
 	);

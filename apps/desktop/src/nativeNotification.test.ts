@@ -25,3 +25,17 @@ test("forwards the optional subtitle and silent flag only when given", () => {
 		showWhenFocused: false,
 	});
 });
+
+test("allows explicit showWhenFocused override for test and opt-in notifications", () => {
+	expect(
+		nativeNotificationOptions({
+			title: "Test",
+			body: "Ping",
+			showWhenFocused: true,
+		}),
+	).toEqual({
+		title: "Test",
+		body: "Ping",
+		showWhenFocused: true,
+	});
+});

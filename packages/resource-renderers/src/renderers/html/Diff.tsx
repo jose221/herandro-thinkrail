@@ -49,6 +49,8 @@ function HtmlSide({
 	);
 }
 
+export const HTML_DIFF_MODES = ["2-up", "swipe", "onion"] as const;
+
 export function HtmlComparison({
 	resource,
 	originalResource = resource,
@@ -118,6 +120,7 @@ export function HtmlComparison({
 					modified={modifiedSide}
 					contentStamp={diffContentStamp(original, modified)}
 					initialMode="2-up"
+					modes={HTML_DIFF_MODES}
 					emptyLabel={noDocument}
 					labels={sideLabels}
 				/>

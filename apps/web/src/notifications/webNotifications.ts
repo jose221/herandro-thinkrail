@@ -1,3 +1,4 @@
+import type { NativeNotificationResult } from "@thinkrail/contracts";
 import type { NotificationChannel } from "./channel";
 
 /** Permission state, with an extra `unsupported` for environments without the Notifications API. */
@@ -50,6 +51,19 @@ export function createWebNotificationChannel(): NotificationChannel {
 			const body = spec.subtitle ? `${spec.subtitle} · ${spec.body}` : spec.body;
 			showBrowserNotification({ title: spec.title, body, tag: spec.tag, onClick });
 		},
+		showWithResult: async (spec, onClick): Promise<NativeNotificationResult> => {
+			const permission = notificationPermission();
+			if (permission !== "granted") {
+				return { ok: false, error: `permission:${permission}` };
+			}
+			const body = spec.subtitle ? `${spec.subtitle} · ${spec.body}` : spec.body;
+			return showBrowserNotificationWithResult({
+				title: spec.title,
+				body,
+				tag: spec.tag,
+				onClick,
+			});
+		},
 	};
 }
 
@@ -60,7 +74,12 @@ export function createWebNotificationChannel(): NotificationChannel {
  * browsers (e.g. Android Chrome requires a Service Worker), so a failure is swallowed as unsupported.
  */
 export function showBrowserNotification(input: ShowNotificationInput): void {
-	if (notificationPermission() !== "granted") return;
+	void showBrowserNotificationWithResult(input);
+}
+
+function showBrowserNotificationWithResult(input: ShowNotificationInput): NativeNotificationResult {
+	const permission = notificationPermission();
+	if (permission !== "granted") return { ok: false, error: `permission:${permission}` };
 	try {
 		const notification = new Notification(input.title, {
 			body: input.body,
@@ -73,7 +92,8 @@ export function showBrowserNotification(input: ShowNotificationInput): void {
 			input.onClick();
 			notification.close();
 		};
-	} catch {
-		// Unsupported page-context constructor (mobile) — silently drop rather than crash the flush.
+		return { ok: true };
+	} catch (error) {
+		return { ok: false, error: error instanceof Error ? error.message : String(error) };
 	}
 }

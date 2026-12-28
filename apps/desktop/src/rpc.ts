@@ -3,6 +3,7 @@ import type {
 	NativeCommand,
 	NativeDetachedWindowInput,
 	NativeNotificationInput,
+	NativeNotificationResult,
 	NativeOpenFileRequest,
 	NativeQuitHint,
 	NativeUpdateState,
@@ -29,7 +30,7 @@ export type DesktopRpc = {
 			downloadUpdate: { params: undefined; response: undefined };
 			restartToUpdate: { params: undefined; response: undefined };
 			dismissInstallResult: { params: undefined; response: undefined };
-			showNotification: { params: NativeNotificationInput; response: undefined };
+			showNotification: { params: NativeNotificationInput; response: NativeNotificationResult };
 			readClipboard: { params: undefined; response: NativeClipboardContent };
 			openDetachedWindow: { params: NativeDetachedWindowInput; response: undefined };
 			closeDetachedWindow: { params: { key: string }; response: undefined };
