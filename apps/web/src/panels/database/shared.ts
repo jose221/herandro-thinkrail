@@ -3,10 +3,10 @@ import { randomId } from "@/lib";
 import { dbDiagramTabId, dbQueryTabId, useAppStore } from "@/store";
 
 export const DB_INPUT_CLASS =
-	"h-control-m w-full min-w-0 rounded-md border border-transparent bg-control-bg px-8 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:border-control-border-active focus-visible:bg-container-elevated-bg focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
+	"h-control-m w-full min-w-0 rounded-md border border-border-default bg-container-workspace-bg px-12 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:border-control-border-active focus-visible:border-control-border-active focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 export const DB_TEXTAREA_CLASS =
-	"w-full min-w-0 rounded-md border border-transparent bg-control-bg p-8 text-text-default tr-code-text placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:border-control-border-active focus-visible:bg-container-elevated-bg focus-visible:focus-ring";
+	"w-full min-w-0 rounded-md border border-border-default bg-container-workspace-bg p-12 text-text-default tr-code-text placeholder:text-text-subtle transition-colors hover:border-control-border-active focus-visible:border-control-border-active focus-visible:focus-ring";
 
 export const DB_ENGINE_SHORT: Record<DbEngine, string> = {
 	postgres: "PG",
