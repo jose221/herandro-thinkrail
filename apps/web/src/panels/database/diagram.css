@@ -1,0 +1,108 @@
+.thinkrail-db-flow {
+	--db-er-canvas-bg: color-mix(in srgb, var(--container-workspace-bg) 95%, var(--text-default));
+	--db-er-card-bg: var(--container-elevated-bg);
+	--db-er-card-header-bg: color-mix(
+		in srgb,
+		var(--container-workspace-bg) 93%,
+		var(--text-default)
+	);
+	--db-er-card-border: var(--control-border-active);
+	--db-er-card-shadow: 0 2px 8px color-mix(in srgb, var(--overlay) 18%, transparent);
+	--xy-background-color: var(--db-er-canvas-bg);
+	--xy-controls-button-background-color: var(--container-elevated-bg);
+	--xy-controls-button-background-color-hover: var(--control-bg-hovered);
+	--xy-controls-button-color: var(--text-default);
+	--xy-controls-button-color-hover: var(--text-default);
+	--xy-controls-button-border-color: var(--control-border-active);
+	--xy-controls-box-shadow: none;
+	--xy-minimap-background-color: var(--container-elevated-bg);
+	--xy-minimap-mask-background-color: color-mix(in srgb, var(--db-er-canvas-bg) 72%, transparent);
+	--xy-minimap-node-background-color: var(--control-border-active);
+	--xy-minimap-node-stroke-color: var(--text-subtle);
+	--xy-edge-stroke: var(--control-border-active);
+	--xy-edge-stroke-selected: var(--primary);
+	--xy-edge-label-background-color: var(--db-er-card-bg);
+	--xy-edge-label-color: var(--text-default);
+}
+
+:root[data-theme-appearance="dark"] .thinkrail-db-flow {
+	--db-er-canvas-bg: color-mix(in srgb, var(--container-workspace-bg) 82%, var(--overlay));
+	--db-er-card-bg: color-mix(in srgb, var(--container-elevated-bg) 93%, var(--text-default));
+	--db-er-card-header-bg: color-mix(in srgb, var(--container-elevated-bg) 86%, var(--text-default));
+	--db-er-card-border: var(--control-border-active);
+	--db-er-card-shadow: 0 4px 12px color-mix(in srgb, var(--overlay) 55%, transparent);
+}
+
+.thinkrail-db-flow .react-flow__pane {
+	background-color: var(--db-er-canvas-bg);
+}
+
+.thinkrail-db-flow .db-er-table-card {
+	background-color: var(--db-er-card-bg);
+	border: 1px solid var(--db-er-card-border);
+	box-shadow: var(--db-er-card-shadow);
+}
+
+.thinkrail-db-flow .db-er-table-card--selected {
+	border-color: var(--primary);
+	box-shadow:
+		0 0 0 1px var(--primary),
+		var(--db-er-card-shadow);
+}
+
+.thinkrail-db-flow .db-er-table-card__header {
+	background-color: var(--db-er-card-header-bg);
+	border-bottom: 1px solid var(--db-er-card-border);
+}
+
+.thinkrail-db-flow .react-flow__controls {
+	border: 1px solid var(--control-border-active);
+	border-radius: var(--radius-md);
+	overflow: hidden;
+	box-shadow: var(--db-er-card-shadow);
+}
+
+.thinkrail-db-flow .react-flow__controls-button {
+	background-color: var(--db-er-card-bg);
+	border-bottom-color: var(--border-muted);
+	color: var(--text-default);
+	fill: currentColor;
+}
+
+.thinkrail-db-flow .react-flow__controls-button svg {
+	fill: currentColor;
+}
+
+.thinkrail-db-flow .react-flow__controls-button:hover {
+	background-color: var(--control-bg-hovered);
+}
+
+.thinkrail-db-flow .react-flow__minimap {
+	background-color: var(--db-er-card-bg);
+	border: 1px solid var(--control-border-active);
+	border-radius: var(--radius-md);
+	box-shadow: var(--db-er-card-shadow);
+}
+
+.thinkrail-db-flow .react-flow__edge-path {
+	stroke: var(--control-border-active);
+	stroke-width: 1.75;
+}
+
+.thinkrail-db-flow .react-flow__edge.animated .react-flow__edge-path,
+.thinkrail-db-flow .react-flow__edge:hover .react-flow__edge-path {
+	stroke: var(--primary);
+	stroke-width: 2;
+}
+
+.thinkrail-db-flow .react-flow__edge-textbg {
+	fill: var(--db-er-card-bg);
+}
+
+.thinkrail-db-flow .react-flow__edge-text {
+	fill: var(--text-default);
+}
+
+.thinkrail-db-flow .react-flow__attribution {
+	display: none;
+}

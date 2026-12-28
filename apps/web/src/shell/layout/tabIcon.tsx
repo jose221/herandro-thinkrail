@@ -9,6 +9,9 @@ import {
 	RiBugLine,
 	RiChat2Fill,
 	RiChat2Line,
+	RiCodeSSlashLine,
+	RiDatabase2Fill,
+	RiDatabase2Line,
 	RiDiscussFill,
 	RiDiscussLine,
 	RiDonutChartFill,
@@ -18,6 +21,7 @@ import {
 	RiFolder2Fill,
 	RiFolder2Line,
 	RiGitBranchLine,
+	RiGitForkLine,
 	RiGitPullRequestFill,
 	RiGitPullRequestLine,
 	RiGlobalFill,
@@ -70,6 +74,10 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 		case "chat":
 		case "acp-chat":
 			return active ? <RiChat2Fill className={cls} /> : <RiChat2Line className={cls} />;
+		case "db-query":
+			return <RiCodeSSlashLine className={cls} />;
+		case "db-diagram":
+			return <RiGitForkLine className={cls} />;
 		case "document":
 			return <RiListCheck3 className={cls} />;
 		case "extension":
@@ -138,6 +146,8 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 					return active ? <RiPlayList2Fill className={cls} /> : <RiPlayList2Line className={cls} />;
 				case "ssh":
 					return active ? <RiServerFill className={cls} /> : <RiServerLine className={cls} />;
+				case "database":
+					return active ? <RiDatabase2Fill className={cls} /> : <RiDatabase2Line className={cls} />;
 				default:
 					return active ? <RiLayout2Fill className={cls} /> : <RiLayout2Line className={cls} />;
 			}

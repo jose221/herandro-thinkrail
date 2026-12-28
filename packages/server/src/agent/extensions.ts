@@ -62,6 +62,7 @@ import { thinkrailToolsExtension } from "./thinkrailTools";
 
 export { disabledPackages, setDisabledPackagesResolver };
 
+import { dbToolsExtension } from "./dbTools";
 import { projectToolsExtension } from "./projectTools";
 import { requestReviewExtension } from "./requestReviewTool";
 import { reviewToolExtension } from "./reviewTool";
@@ -622,6 +623,7 @@ export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	memoryToolsExtension,
 	gitControlToolsExtension,
 	sshToolsExtension,
+	dbToolsExtension,
 	sandboxToolsExtension,
 	thinkrailToolsExtension,
 	setTitleExtension,

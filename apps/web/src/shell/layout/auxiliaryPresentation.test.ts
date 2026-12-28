@@ -134,6 +134,7 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 				"resources",
 				"sandboxTerminal",
 				"ssh",
+				"database",
 			],
 		],
 	]);
@@ -147,6 +148,7 @@ test("rail clusters mirror the panes in order and park unplaced tools in a trail
 			"artifacts",
 			"browser",
 			"context",
+			"database",
 			"debug",
 			"emulator",
 			"files",

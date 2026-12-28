@@ -1,5 +1,16 @@
 import type { ChatAttachmentResult } from "./attachments";
 import type {
+	DbConnectionInput,
+	DbConnectionListItem,
+	DbConnectionProfile,
+	DbConnectionStatus,
+	DbExplainResult,
+	DbHistoryEntry,
+	DbQueryResult,
+	DbSchemaInfo,
+	DbTestResult,
+} from "./database";
+import type {
 	AcpClientCheckResult,
 	AcpConfigOption,
 	AcpDistributionKind,
@@ -304,7 +315,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 161;
+export const PROTOCOL_VERSION = 162;
+export const DATABASE_PROTOCOL_VERSION = 162;
 export const RUNS_PROTOCOL_VERSION = 161;
 export const GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION = 160;
 export const ACP_INTERACTION_PROTOCOL_VERSION = 159;
@@ -972,6 +984,18 @@ export const WS_METHODS = {
 	sshTunnelStop: "ssh.tunnel.stop",
 	sshAudit: "ssh.audit",
 	sshAuditClear: "ssh.audit.clear",
+	dbConnectionList: "db.connection.list",
+	dbConnectionSave: "db.connection.save",
+	dbConnectionDelete: "db.connection.delete",
+	dbConnectionTest: "db.connection.test",
+	dbConnectionConnect: "db.connection.connect",
+	dbConnectionDisconnect: "db.connection.disconnect",
+	dbConnectionDisconnectAll: "db.connection.disconnectAll",
+	dbSchemaInspect: "db.schema.inspect",
+	dbQueryRun: "db.query.run",
+	dbQueryExplain: "db.query.explain",
+	dbHistoryList: "db.history.list",
+	dbHistoryClear: "db.history.clear",
 	systemResources: "system.resources",
 	systemResourcesCheckpoint: "system.resources.checkpoint",
 	systemResourcesCheckpoints: "system.resources.checkpoints",
@@ -2687,6 +2711,38 @@ export interface WsMethodMap {
 	"ssh.tunnel.stop": { params: { id: string }; result: SshTunnelStatus };
 	"ssh.audit": { params: { limit?: number }; result: SshAuditEntry[] };
 	"ssh.audit.clear": { params: Record<string, never>; result: Ack };
+	"db.connection.list": { params: Record<string, never>; result: DbConnectionListItem[] };
+	"db.connection.save": { params: { input: DbConnectionInput }; result: DbConnectionProfile };
+	"db.connection.delete": { params: { id: string }; result: Ack };
+	"db.connection.test": {
+		params: { id?: string; input?: DbConnectionInput };
+		result: DbTestResult;
+	};
+	"db.connection.connect": { params: { id: string }; result: DbConnectionStatus };
+	"db.connection.disconnect": { params: { id: string }; result: DbConnectionStatus };
+	"db.connection.disconnectAll": { params: Record<string, never>; result: Ack };
+	"db.schema.inspect": {
+		params: { id: string; schema?: string };
+		result: DbSchemaInfo;
+	};
+	"db.query.run": {
+		params: {
+			id: string;
+			sql: string;
+			limit?: number;
+			offset?: number;
+		};
+		result: DbQueryResult;
+	};
+	"db.query.explain": {
+		params: { id: string; sql: string; analyze?: boolean };
+		result: DbExplainResult;
+	};
+	"db.history.list": {
+		params: { connectionId?: string; limit?: number };
+		result: DbHistoryEntry[];
+	};
+	"db.history.clear": { params: { connectionId?: string }; result: Ack };
 	"system.resources": {
 		params: { workspaceId?: string };
 		result: SystemResourceSnapshot;

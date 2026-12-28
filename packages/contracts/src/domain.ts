@@ -1810,7 +1810,8 @@ export type LayoutToolId =
 	| "resources"
 	| "sandboxTerminal"
 	| "runs"
-	| "ssh";
+	| "ssh"
+	| "database";
 
 export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"projects",
@@ -1830,6 +1831,7 @@ export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"sandboxTerminal",
 	"runs",
 	"ssh",
+	"database",
 ];
 
 export type AndroidEmulatorState = "stopped" | "starting" | "running" | "stopping";

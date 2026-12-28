@@ -161,6 +161,7 @@ import {
 	setSandboxBrowserResolver,
 	stopBrowserEngine,
 } from "../browser";
+import { disconnectAllDatabases } from "../database";
 import {
 	closeAllDebugSessions,
 	setDebugEnvironmentResolver,
@@ -2074,6 +2075,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		void acpSessions?.closeAll();
 		void stopAndroidEmulatorManager().catch(() => {});
 		void stopBrowserEngine().catch(() => {});
+		void disconnectAllDatabases().catch(() => {});
 		void stopAllTunnels().catch(() => {});
 		for (const timer of reapTimers.values()) clearTimeout(timer);
 		reapTimers.clear();
@@ -2103,6 +2105,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				acpSessions?.closeAll(),
 				stopAndroidEmulatorManager(),
 				stopBrowserEngine(),
+				disconnectAllDatabases(),
 				stopAllTunnels(),
 				stopWorkspaceCreations(),
 			]);

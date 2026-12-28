@@ -377,6 +377,18 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 					hasOnlyKeys(tab, ["kind", "id", "name", "acpSessionId"]) &&
 					typeof tab.acpSessionId === "string"
 				);
+			case "db-query":
+				return (
+					hasOnlyKeys(tab, ["kind", "id", "name", "connectionId", "initialSql"]) &&
+					typeof tab.connectionId === "string" &&
+					(tab.initialSql === undefined || typeof tab.initialSql === "string")
+				);
+			case "db-diagram":
+				return (
+					hasOnlyKeys(tab, ["kind", "id", "name", "connectionId", "schema"]) &&
+					typeof tab.connectionId === "string" &&
+					(tab.schema === undefined || typeof tab.schema === "string")
+				);
 			case "document":
 				return (
 					hasOnlyKeys(tab, ["kind", "id", "name", "documentKind", "sourceId", "docPath"]) &&

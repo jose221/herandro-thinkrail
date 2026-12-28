@@ -61,6 +61,8 @@ import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { BrowserPane } from "../panels/BrowserPane";
 import { DebugPane } from "../panels/DebugPane";
 import { DiffPane } from "../panels/DiffPane";
+import { DatabasePane } from "../panels/database/DatabasePane";
+import { DbQueryTab } from "../panels/database/DbQueryTab";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
 import { revealInFileManager, saveFileTab } from "../panels/fileTreeActions";
@@ -77,6 +79,11 @@ import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/revie
 import { SandboxTerminalPane } from "../panels/SandboxTerminalPane";
 import { SpecsPanel } from "../panels/SpecsPanel";
 import { SshPane } from "../panels/SshPane";
+
+const DbDiagramTab = lazy(() =>
+	import("../panels/database/DbDiagramTab").then((m) => ({ default: m.DbDiagramTab })),
+);
+
 import { TerminalWorkbenchBody, useTerminalClose } from "../panels/TerminalWorkbench";
 import { useWorkspaceArtifacts } from "../panels/useWorkspaceArtifacts";
 import { useWorkspaceReview } from "../panels/useWorkspaceReview";
@@ -846,6 +853,30 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					/>
 				);
 			}
+			if (tab.kind === "db-query") {
+				return (
+					<DbQueryTab
+						key={tab.id}
+						workspaceId={workspaceId}
+						tabId={tab.id}
+						connectionId={tab.connectionId}
+						{...(tab.initialSql ? { initialSql: tab.initialSql } : {})}
+					/>
+				);
+			}
+			if (tab.kind === "db-diagram") {
+				return (
+					<Suspense fallback={null}>
+						<DbDiagramTab
+							key={tab.id}
+							workspaceId={workspaceId}
+							tabId={tab.id}
+							connectionId={tab.connectionId}
+							{...(tab.schema ? { schema: tab.schema } : {})}
+						/>
+					</Suspense>
+				);
+			}
 			if (tab.kind === "document") {
 				if (deletedSessions?.[tab.sourceId]) return <MissingResource kind="plan" />;
 				return (
@@ -995,6 +1026,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			sandboxTerminal: <SandboxTerminalPane key={workspaceId} workspaceId={workspaceId} />,
 			runs: <RunsPane key={workspaceId} workspaceId={workspaceId} />,
 			ssh: <SshPane key={workspaceId} workspaceId={workspaceId} />,
+			database: <DatabasePane key={workspaceId} workspaceId={workspaceId} />,
 			requests: <RequestsPane key={workspaceId} workspaceId={workspaceId} />,
 			memory: <MemoryPane key={workspaceId} workspaceId={workspaceId} />,
 			git: <GitPane key={workspaceId} workspaceId={workspaceId} />,

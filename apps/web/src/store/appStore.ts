@@ -269,6 +269,22 @@ export interface AcpChatTab {
 	name: string;
 	acpSessionId: string;
 }
+export interface DbQueryTab {
+	kind: "db-query";
+	id: string;
+	workspaceId: string;
+	name: string;
+	connectionId: string;
+	initialSql?: string;
+}
+export interface DbDiagramTab {
+	kind: "db-diagram";
+	id: string;
+	workspaceId: string;
+	name: string;
+	connectionId: string;
+	schema?: string;
+}
 export interface DocTab {
 	kind: "doc";
 	id: string;
@@ -402,7 +418,9 @@ export type EditorTab =
 	| ChangesTab
 	| PlanTab
 	| ExtensionTab
-	| ResourceTab;
+	| ResourceTab
+	| DbQueryTab
+	| DbDiagramTab;
 
 export function chatTabId(workspaceId: string, sessionId: string): string {
 	return tupleKey("chat", workspaceId, sessionId);
@@ -410,6 +428,14 @@ export function chatTabId(workspaceId: string, sessionId: string): string {
 
 export function acpChatTabId(workspaceId: string, acpSessionId: string): string {
 	return tupleKey("acp-chat", workspaceId, acpSessionId);
+}
+
+export function dbQueryTabId(workspaceId: string, queryKey: string): string {
+	return tupleKey("db-query", workspaceId, queryKey);
+}
+
+export function dbDiagramTabId(workspaceId: string, connectionId: string): string {
+	return tupleKey("db-diagram", workspaceId, connectionId);
 }
 
 export function createChangesTab(

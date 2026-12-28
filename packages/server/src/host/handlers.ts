@@ -239,6 +239,20 @@ import {
 import { deleteCapture, saveCapture } from "../captures";
 import { forgetWorkspaceChanges, revertChange, undoChange } from "../changes";
 import {
+	clearDbHistory,
+	connectDb,
+	deleteDbConnection,
+	disconnectAllDatabases,
+	disconnectDb,
+	explainDbQuery,
+	inspectDbSchema,
+	listDbConnectionItems,
+	listDbHistory,
+	runDbQuery,
+	saveDbConnection,
+	testDbConnection,
+} from "../database";
+import {
 	continueDebugSession,
 	evaluateDebugExpression,
 	getDebugScopes,
@@ -2527,6 +2541,40 @@ const handlers: WsHandlers = {
 	"ssh.audit": ({ limit }) => listSshAudit(limit),
 	"ssh.audit.clear": () => {
 		clearSshAudit();
+		return { ok: true } as const;
+	},
+	"db.connection.list": () => listDbConnectionItems(),
+	"db.connection.save": ({ input }) => saveDbConnection(input),
+	"db.connection.delete": async ({ id }) => {
+		await disconnectDb(id).catch(() => {});
+		await deleteDbConnection(id);
+		return { ok: true } as const;
+	},
+	"db.connection.test": (params) => testDbConnection(params),
+	"db.connection.connect": ({ id }) => connectDb(id),
+	"db.connection.disconnect": ({ id }) => disconnectDb(id),
+	"db.connection.disconnectAll": async () => {
+		await disconnectAllDatabases();
+		return { ok: true } as const;
+	},
+	"db.schema.inspect": ({ id, schema }) => inspectDbSchema(id, schema),
+	"db.query.run": ({ id, sql, limit, offset }) =>
+		runDbQuery({
+			id,
+			sql,
+			source: "user",
+			...(limit !== undefined ? { limit } : {}),
+			...(offset !== undefined ? { offset } : {}),
+		}),
+	"db.query.explain": ({ id, sql, analyze }) =>
+		explainDbQuery({ id, sql, ...(analyze !== undefined ? { analyze } : {}) }),
+	"db.history.list": ({ connectionId, limit }) =>
+		listDbHistory({
+			...(connectionId ? { connectionId } : {}),
+			...(limit !== undefined ? { limit } : {}),
+		}),
+	"db.history.clear": ({ connectionId }) => {
+		clearDbHistory(connectionId);
 		return { ok: true } as const;
 	},
 	"system.resources": (params) => {

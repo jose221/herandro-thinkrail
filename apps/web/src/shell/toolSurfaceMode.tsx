@@ -14,6 +14,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { AndroidEmulatorPane } from "../panels/AndroidEmulatorPane";
 import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { BrowserPane } from "../panels/BrowserPane";
+import { DatabasePane } from "../panels/database/DatabasePane";
 import { GitPane } from "../panels/GitPane";
 import { MemoryPane } from "../panels/MemoryPane";
 import { RequestsPane } from "../panels/RequestsPane";
@@ -22,7 +23,7 @@ import { useAppStore } from "../store";
 import type { LayoutToolId } from "./layout";
 
 export type WindowableToolId =
-	"browser" | "emulator" | "memory" | "requests" | "artifacts" | "git" | "ssh";
+	"browser" | "emulator" | "memory" | "requests" | "artifacts" | "git" | "ssh" | "database";
 
 const WINDOWABLE_TOOLS = new Set<LayoutToolId>([
 	"browser",
@@ -32,6 +33,7 @@ const WINDOWABLE_TOOLS = new Set<LayoutToolId>([
 	"artifacts",
 	"git",
 	"ssh",
+	"database",
 ]);
 
 const TOOL_TITLE_KEYS: Record<WindowableToolId, MessageKey> = {
@@ -42,6 +44,7 @@ const TOOL_TITLE_KEYS: Record<WindowableToolId, MessageKey> = {
 	artifacts: "workbench.tool.artifacts",
 	git: "workbench.tool.git",
 	ssh: "workbench.tool.ssh",
+	database: "workbench.tool.database",
 };
 
 const DETACHED_CHANNEL = "thinkrail-detached-tools";
@@ -314,6 +317,8 @@ function DetachedToolBody({ tool, workspaceId }: { tool: WindowableToolId; works
 			return <GitPane workspaceId={workspaceId} />;
 		case "ssh":
 			return <SshPane workspaceId={workspaceId} />;
+		case "database":
+			return <DatabasePane workspaceId={workspaceId} />;
 	}
 }
 

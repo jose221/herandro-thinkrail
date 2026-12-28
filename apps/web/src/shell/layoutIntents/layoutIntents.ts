@@ -180,6 +180,22 @@ export function toLayoutTab(tab: EditorTab): LayoutCenterTab | null {
 				name: tab.name,
 				acpSessionId: tab.acpSessionId,
 			};
+		case "db-query":
+			return {
+				kind: "db-query",
+				id: tab.id,
+				name: tab.name,
+				connectionId: tab.connectionId,
+				...(tab.initialSql ? { initialSql: tab.initialSql } : {}),
+			};
+		case "db-diagram":
+			return {
+				kind: "db-diagram",
+				id: tab.id,
+				name: tab.name,
+				connectionId: tab.connectionId,
+				...(tab.schema ? { schema: tab.schema } : {}),
+			};
 		case "doc": {
 			if (!tab.sourceId) return null;
 			return {

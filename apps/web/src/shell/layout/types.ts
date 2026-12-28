@@ -42,6 +42,22 @@ export interface LayoutAcpChatTab {
 	acpSessionId: string;
 }
 
+export interface LayoutDbQueryTab {
+	kind: "db-query";
+	id: string;
+	name: string;
+	connectionId: string;
+	initialSql?: string;
+}
+
+export interface LayoutDbDiagramTab {
+	kind: "db-diagram";
+	id: string;
+	name: string;
+	connectionId: string;
+	schema?: string;
+}
+
 export interface LayoutDocumentTab {
 	kind: "document";
 	id: string;
@@ -95,7 +111,9 @@ export type LayoutCenterTab =
 	| LayoutDocumentTab
 	| LayoutExtensionTab
 	| LayoutResourceTab
-	| LayoutTerminalTab;
+	| LayoutTerminalTab
+	| LayoutDbQueryTab
+	| LayoutDbDiagramTab;
 export type LayoutAuxiliaryTab = LayoutToolTab | LayoutTerminalTab;
 export type LayoutSideTab = LayoutAuxiliaryTab;
 export type LayoutTab = LayoutCenterTab | LayoutAuxiliaryTab;

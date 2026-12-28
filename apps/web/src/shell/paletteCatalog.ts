@@ -10,6 +10,7 @@ import {
 	RiChatNewLine,
 	RiCheckDoubleLine,
 	RiCloseLine,
+	RiDatabase2Line,
 	RiDeleteBinLine,
 	RiDonutChartLine,
 	RiDragMove2Line,
@@ -94,6 +95,7 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	sandboxTerminal: "workbench.tool.sandboxTerminal",
 	runs: "workbench.tool.runs",
 	ssh: "workbench.tool.ssh",
+	database: "workbench.tool.database",
 };
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
@@ -113,6 +115,7 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	sandboxTerminal: RiTerminalWindowLine,
 	runs: RiPlayList2Line,
 	ssh: RiServerLine,
+	database: RiDatabase2Line,
 };
 
 export interface PaletteCatalogDeps {

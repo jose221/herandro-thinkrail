@@ -401,6 +401,9 @@ export function tabSearchKeywords(
 			return [name, tab.kind, tab.sessionId];
 		case "acp-chat":
 			return [name, tab.kind, tab.acpSessionId];
+		case "db-query":
+		case "db-diagram":
+			return [name, tab.kind, tab.id];
 		case "document":
 			return [name, tab.kind, tab.sourceId, tab.docPath];
 		case "extension":

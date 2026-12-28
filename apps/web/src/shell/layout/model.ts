@@ -95,6 +95,7 @@ export const LAYOUT_TOOLS: readonly LayoutToolId[] = [
 	"sandboxTerminal",
 	"runs",
 	"ssh",
+	"database",
 ];
 
 export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
@@ -115,6 +116,7 @@ export const LAYOUT_TOOL_DEFAULT_SIDES: Record<LayoutToolId, LayoutSide> = {
 	sandboxTerminal: "right",
 	runs: "right",
 	ssh: "right",
+	database: "right",
 };
 
 const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
@@ -135,6 +137,7 @@ const LAYOUT_TOOL_NAMES: Record<LayoutToolId, string> = {
 	sandboxTerminal: "Sandbox Terminal",
 	runs: "Runs",
 	ssh: "SSH & Tunnels",
+	database: "Database",
 };
 
 const LAYOUT_TOOL_NAME_KEYS = {
@@ -155,6 +158,7 @@ const LAYOUT_TOOL_NAME_KEYS = {
 	sandboxTerminal: "workbench.tool.sandboxTerminal",
 	runs: "workbench.tool.runs",
 	ssh: "workbench.tool.ssh",
+	database: "workbench.tool.database",
 } as const satisfies Record<LayoutToolId, MessageKey>;
 
 export type ChatFirstPrompts = Readonly<Record<string, string>>;
@@ -172,6 +176,9 @@ export function layoutTabName(
 		case "chat":
 			return chatDisplayName(t, tab.name, chatFirstPrompts[tab.sessionId]);
 		case "acp-chat":
+			return tab.name;
+		case "db-query":
+		case "db-diagram":
 			return tab.name;
 		case "terminal":
 			return terminalName(t, tab.name);
@@ -750,6 +757,8 @@ export function moveTabToGroup(
 		movingTab.kind === "changes" ||
 		movingTab.kind === "chat" ||
 		movingTab.kind === "acp-chat" ||
+		movingTab.kind === "db-query" ||
+		movingTab.kind === "db-diagram" ||
 		movingTab.kind === "document" ||
 		movingTab.kind === "extension" ||
 		movingTab.kind === "resource"

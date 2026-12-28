@@ -39,6 +39,8 @@ type LayoutResourceIdentityInput =
 	| { kind: "changes"; scope: LayoutDiffScopeInput }
 	| { kind: "chat"; sessionId: string }
 	| { kind: "acp-chat"; acpSessionId: string }
+	| { kind: "db-query"; id: string }
+	| { kind: "db-diagram"; connectionId: string; schema?: string }
 	| { kind: "document"; documentKind: string; sourceId: string }
 	| { kind: "terminal"; tabKey: string }
 	| { kind: "tool"; tool: string }
@@ -105,6 +107,10 @@ export function layoutResourceIdentity<T extends LayoutResourceIdentityInput>(ta
 			return tupleKey("layout-resource", "chat", tab.sessionId);
 		case "acp-chat":
 			return tupleKey("layout-resource", "acp-chat", tab.acpSessionId);
+		case "db-query":
+			return tupleKey("layout-resource", "db-query", tab.id);
+		case "db-diagram":
+			return tupleKey("layout-resource", "db-diagram", tab.connectionId, tab.schema ?? "");
 		case "document":
 			return tupleKey("layout-resource", "document", tab.documentKind, tab.sourceId);
 		case "terminal":

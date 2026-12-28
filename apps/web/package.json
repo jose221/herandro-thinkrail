@@ -25,6 +25,7 @@
 		"compiler:census:check": "bun scripts/compiler-census.ts --check"
 	},
 	"dependencies": {
+		"@dagrejs/dagre": "catalog:",
 		"@dnd-kit/core": "6.3.1",
 		"@fontsource-variable/fira-code": "catalog:",
 		"@fontsource-variable/geist": "catalog:",
@@ -47,6 +48,7 @@
 		"@thinkrail/locales": "workspace:*",
 		"@thinkrail/resource-renderers": "workspace:*",
 		"@thinkrail/ui": "workspace:*",
+		"@xyflow/react": "catalog:",
 		"@xterm/addon-clipboard": "0.2.0",
 		"@xterm/addon-fit": "0.11.0",
 		"@xterm/addon-unicode11": "0.9.0",
