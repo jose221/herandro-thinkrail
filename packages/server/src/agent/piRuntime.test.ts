@@ -25,6 +25,7 @@ import {
 	writeFixturePiPackage,
 } from "./packages/testFixtures";
 import {
+	applyThinkRailProviderEnvDefaults,
 	type CatalogRefreshRuntime,
 	configurePiRuntime,
 	configurePiRuntimeGenerationInitializer,
@@ -38,13 +39,23 @@ import {
 } from "./piRuntime";
 
 let priorOffline: string | undefined;
+let priorAntigravityForwardRules: string | undefined;
+let priorNoagyForwardRules: string | undefined;
 beforeEach(() => {
 	priorOffline = process.env.PI_OFFLINE;
+	priorAntigravityForwardRules = process.env.ANTIGRAVITY_FORWARD_PI_RULES;
+	priorNoagyForwardRules = process.env.NOAGY_FORWARD_PI_RULES;
 	delete process.env.PI_OFFLINE;
+	delete process.env.ANTIGRAVITY_FORWARD_PI_RULES;
+	delete process.env.NOAGY_FORWARD_PI_RULES;
 });
 afterEach(() => {
 	if (priorOffline === undefined) delete process.env.PI_OFFLINE;
 	else process.env.PI_OFFLINE = priorOffline;
+	if (priorAntigravityForwardRules === undefined) delete process.env.ANTIGRAVITY_FORWARD_PI_RULES;
+	else process.env.ANTIGRAVITY_FORWARD_PI_RULES = priorAntigravityForwardRules;
+	if (priorNoagyForwardRules === undefined) delete process.env.NOAGY_FORWARD_PI_RULES;
+	else process.env.NOAGY_FORWARD_PI_RULES = priorNoagyForwardRules;
 });
 
 async function isolatedRuntime() {
@@ -857,5 +868,29 @@ test("login options supply pi's per-installation device id from the global setti
 		if (priorAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = priorAgentDir;
 		rmSync(agentDir, { recursive: true, force: true });
+	}
+});
+
+test("applyThinkRailProviderEnvDefaults enables Pi system-prompt forwarding for Antigravity unless overridden", () => {
+	const unsetEnv: NodeJS.ProcessEnv = {};
+	applyThinkRailProviderEnvDefaults(unsetEnv);
+	expect(unsetEnv.ANTIGRAVITY_FORWARD_PI_RULES).toBe("system");
+
+	const explicitOff: NodeJS.ProcessEnv = { ANTIGRAVITY_FORWARD_PI_RULES: "off" };
+	applyThinkRailProviderEnvDefaults(explicitOff);
+	expect(explicitOff.ANTIGRAVITY_FORWARD_PI_RULES).toBe("off");
+
+	const legacyOverride: NodeJS.ProcessEnv = { NOAGY_FORWARD_PI_RULES: "global" };
+	applyThinkRailProviderEnvDefaults(legacyOverride);
+	expect(legacyOverride.ANTIGRAVITY_FORWARD_PI_RULES).toBeUndefined();
+	expect(legacyOverride.NOAGY_FORWARD_PI_RULES).toBe("global");
+});
+
+test("getPiRuntime applies ThinkRail's Antigravity rule-forwarding default in-process", async () => {
+	const { agentDir } = await isolatedRuntime();
+	try {
+		expect(process.env.ANTIGRAVITY_FORWARD_PI_RULES).toBe("system");
+	} finally {
+		cleanup(agentDir);
 	}
 });

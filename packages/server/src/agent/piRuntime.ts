@@ -206,10 +206,17 @@ async function createRuntimeOfflineByDefault(): Promise<ModelRuntime> {
 	}
 }
 
+export function applyThinkRailProviderEnvDefaults(env: NodeJS.ProcessEnv = process.env): void {
+	if (!env.ANTIGRAVITY_FORWARD_PI_RULES?.trim() && !env.NOAGY_FORWARD_PI_RULES?.trim()) {
+		env.ANTIGRAVITY_FORWARD_PI_RULES = "system";
+	}
+}
+
 async function createRuntimeWithExtensions(
 	additionalExtensionPaths: readonly string[],
 	excludedSessionExtensionPaths: readonly string[],
 ): Promise<PreparedRuntime> {
+	applyThinkRailProviderEnvDefaults();
 	await advancePiExtensionCache(getAgentDir());
 	const runtime = guardHiddenProviders(await createRuntimeOfflineByDefault());
 	await generationInitializer(runtime);
