@@ -134,6 +134,7 @@ export {
 	type PreparePiRuntimeGenerationResult,
 	piLoginOptions,
 	preparePiRuntimeGeneration,
+	rebuildPiRuntimeGeneration,
 	settledAvailableModels,
 } from "./piRuntime";
 export {

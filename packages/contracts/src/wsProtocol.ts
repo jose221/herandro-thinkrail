@@ -30,6 +30,8 @@ import type {
 	AndroidEmulatorStatus,
 	AndroidKeyEvent,
 	AndroidPerformanceMode,
+	AntigravityProviderActionResult,
+	AntigravityProviderStatus,
 	AppConfig,
 	AppConfigUpdate,
 	AppSurvey,
@@ -138,6 +140,8 @@ import type {
 	MergeMethod,
 	MergePrResult,
 	OpenBranchReview,
+	OpencodeProviderActionResult,
+	OpencodeProviderStatus,
 	OpenPrResult,
 	PackageInstallResult,
 	PiPackageResourceType,
@@ -315,7 +319,9 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 162;
+export const PROTOCOL_VERSION = 164;
+export const OPENCODE_PROVIDER_PROTOCOL_VERSION = 164;
+export const ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION = 163;
 export const DATABASE_PROTOCOL_VERSION = 162;
 export const RUNS_PROTOCOL_VERSION = 161;
 export const GIT_WORKTREE_ACTIONS_PROTOCOL_VERSION = 160;
@@ -851,6 +857,16 @@ export const WS_METHODS = {
 	providerJbcentralLogin: "provider.jbcentralLogin",
 	providerJbcentralUpdate: "provider.jbcentralUpdate",
 	providerJbcentralQuota: "provider.jbcentralQuota",
+	providerAntigravityStatus: "provider.antigravityStatus",
+	providerAntigravityInstall: "provider.antigravityInstall",
+	providerAntigravityUninstall: "provider.antigravityUninstall",
+	providerAntigravityRefresh: "provider.antigravityRefresh",
+	providerAntigravityLogin: "provider.antigravityLogin",
+	providerAntigravityLogout: "provider.antigravityLogout",
+	providerOpencodeStatus: "provider.opencodeStatus",
+	providerOpencodeInstall: "provider.opencodeInstall",
+	providerOpencodeUninstall: "provider.opencodeUninstall",
+	providerOpencodeRefresh: "provider.opencodeRefresh",
 	hostUpdate: "host.update",
 	settingsUpdate: "settings.update",
 	environmentGet: "environment.get",
@@ -2235,6 +2251,46 @@ export interface WsMethodMap {
 	"provider.jbcentralLogin": { params: Record<string, never>; result: JbcentralLoginResult };
 	"provider.jbcentralUpdate": { params: Record<string, never>; result: JbcentralActionResult };
 	"provider.jbcentralQuota": { params: { force?: boolean }; result: JbcentralQuotaSnapshot };
+	"provider.antigravityStatus": {
+		params: Record<string, never>;
+		result: AntigravityProviderStatus;
+	};
+	"provider.antigravityInstall": {
+		params: Record<string, never>;
+		result: AntigravityProviderActionResult;
+	};
+	"provider.antigravityUninstall": {
+		params: Record<string, never>;
+		result: AntigravityProviderActionResult;
+	};
+	"provider.antigravityRefresh": {
+		params: Record<string, never>;
+		result: AntigravityProviderActionResult;
+	};
+	"provider.antigravityLogin": {
+		params: Record<string, never>;
+		result: AntigravityProviderActionResult;
+	};
+	"provider.antigravityLogout": {
+		params: Record<string, never>;
+		result: AntigravityProviderActionResult;
+	};
+	"provider.opencodeStatus": {
+		params: Record<string, never>;
+		result: OpencodeProviderStatus;
+	};
+	"provider.opencodeInstall": {
+		params: Record<string, never>;
+		result: OpencodeProviderActionResult;
+	};
+	"provider.opencodeUninstall": {
+		params: Record<string, never>;
+		result: OpencodeProviderActionResult;
+	};
+	"provider.opencodeRefresh": {
+		params: Record<string, never>;
+		result: OpencodeProviderActionResult;
+	};
 	"host.update": { params: Record<string, never>; result: Ack };
 	"settings.update": { params: { config: AppConfigUpdate }; result: AppConfig };
 	"environment.get": { params: Record<string, never>; result: HostEnvironmentStatus };

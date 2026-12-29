@@ -156,7 +156,7 @@ the host from env via `bootHost` for dev/e2e.
 - `environment` → `persistence` (`environment.json`), `log` (+ `@thinkrail/shared/shellEnv` for the launch keys and pi's `getAgentDir`, external); never `settings`
 - `assist` → `agent` (the one-shot completion primitive)
 - `acp` → `persistence`, `log`, and the official ACP SDK; workspace cwd and validated user ACP command are injected by `host`, so it has no sibling registry dependency
-- `auth` → `agent` (the current runtime/auth facade plus candidate prepare/activate; one-way, `agent` never imports `auth`)
+- `auth` → `agent` (the current runtime/auth facade, Pi package catalog reads, plus candidate prepare/activate; one-way, `agent` never imports `auth`), `subprocess` (bounded `agy` CLI status/OAuth commands)
 - `agent` → `android` (explicit Pi tools for the host-local emulator), `ssh` (explicit Pi tools for credential-free SSH exec and tunnels), `log`, `persistence` (`dataDir` for delegation plus session lifecycle/receipt load-save operations),
   `trash` (a chat delete's recoverable transcript move), `resourceHistory` (records its owners' lifecycle and reads
   what they no longer hold), `extensions` (the registry's flattened parent and

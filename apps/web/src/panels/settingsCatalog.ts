@@ -1,6 +1,7 @@
 import {
 	ACP_PROTOCOL_VERSION,
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
+	ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION,
 	CACHE_WARMING_SETTINGS_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
@@ -13,6 +14,7 @@ import {
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
 	KEYBINDINGS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
+	OPENCODE_PROVIDER_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
@@ -150,6 +152,22 @@ export const SETTING = {
 		label: "settings.jbcentral.title",
 		description: "settings.catalog.jetbrainsCentral.description",
 		keywords: ["jetbrains", "air", "central", "proxy", "connect", "jcp"],
+	},
+	antigravityProvider: {
+		id: "antigravity-provider",
+		section: SettingsSection.Providers,
+		label: "settings.antigravity.title",
+		description: "settings.catalog.antigravityProvider.description",
+		keywords: ["antigravity", "agy", "pi-antigravity", "google", "oauth", "provider"],
+		requiresProtocolVersion: ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION,
+	},
+	opencodeProvider: {
+		id: "opencode-provider",
+		section: SettingsSection.Providers,
+		label: "settings.opencode.title",
+		description: "settings.catalog.opencodeProvider.description",
+		keywords: ["opencode", "opencode-pi", "opencode-cli", "free", "provider"],
+		requiresProtocolVersion: OPENCODE_PROVIDER_PROTOCOL_VERSION,
 	},
 	jetbrainsQuota: {
 		id: "jetbrains-quota",

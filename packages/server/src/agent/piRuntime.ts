@@ -437,6 +437,15 @@ export function activatePiRuntimeGeneration(generation: PiRuntimeGeneration): vo
 	activeGeneration = Promise.resolve(generation);
 }
 
+export async function rebuildPiRuntimeGeneration(): Promise<PreparePiRuntimeGenerationResult> {
+	const current = await getPiRuntimeGeneration();
+	const prepared = await preparePiRuntimeGeneration(current.additionalExtensionPaths);
+	if (prepared.outcome === "prepared") {
+		activatePiRuntimeGeneration(prepared.generation);
+	}
+	return prepared;
+}
+
 export type AvailableModelsRuntime = ModelAvailabilityRuntime;
 
 export function settledAvailableModels(

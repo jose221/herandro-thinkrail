@@ -6,7 +6,11 @@ import {
 	RiRefreshLine as RefreshCw,
 } from "@remixicon/react";
 import {
+	ANTIGRAVITY_PROVIDER_ID,
+	ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION,
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
+	OPENCODE_CLI_PROVIDER_ID,
+	OPENCODE_PROVIDER_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_OPEN_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_PROTOCOL_VERSION,
 	PROVIDER_MODELS_PROTOCOL_VERSION,
@@ -31,8 +35,10 @@ import {
 } from "@/settingsKit";
 import { toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { AntigravityProviderSettings } from "./AntigravityProviderCard";
 import { CustomEndpointsSettings, useCustomEndpoints } from "./CustomEndpointsSettings";
 import { JetBrainsAiSettings, type JetBrainsQuotaSettings } from "./JetBrainsAiCard";
+import { OpencodeProviderSettings } from "./OpencodeProviderCard";
 import { ProviderConfigDialog } from "./ProviderConfigDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
 import { ProviderRow } from "./ProviderRow";
@@ -106,7 +112,17 @@ export function ProvidersSettings() {
 						),
 				}
 			: null;
+	const antigravityAvailable =
+		protocolVersion !== null &&
+		protocolVersion >= ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION &&
+		report?.antigravity != null;
+	const opencodeAvailable =
+		protocolVersion !== null &&
+		protocolVersion >= OPENCODE_PROVIDER_PROTOCOL_VERSION &&
+		report?.opencode != null;
 	const shownElsewhere = new Set(customEndpoints?.endpoints?.map((endpoint) => endpoint.id));
+	if (antigravityAvailable) shownElsewhere.add(ANTIGRAVITY_PROVIDER_ID);
+	if (opencodeAvailable) shownElsewhere.add(OPENCODE_CLI_PROVIDER_ID);
 	const providers = (report?.providers ?? []).filter((p) => !shownElsewhere.has(p.id));
 	const configured = providers.filter((p) => p.configured);
 	const unconfigured = providers.filter((p) => !p.configured);
@@ -231,6 +247,19 @@ export function ProvidersSettings() {
 					onChanged={load}
 					quota={quota}
 				/>
+			) : null}
+
+			{antigravityAvailable && report?.antigravity ? (
+				<AntigravityProviderSettings
+					status={report.antigravity}
+					onChanged={load}
+					onOAuthSignIn={() => void startLogin(ANTIGRAVITY_PROVIDER_ID, "oauth")}
+					loginBusy={rowBusy(ANTIGRAVITY_PROVIDER_ID)}
+				/>
+			) : null}
+
+			{opencodeAvailable && report?.opencode ? (
+				<OpencodeProviderSettings status={report.opencode} onChanged={load} />
 			) : null}
 
 			{report && subscriptionRows.length > 0 ? (

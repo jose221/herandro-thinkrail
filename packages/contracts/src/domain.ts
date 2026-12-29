@@ -1571,6 +1571,54 @@ export function isJbcentralConnected(status: JbcentralStatus): boolean {
 	return status.state === "configured" && !status.signedOut && !status.proxyStopped;
 }
 
+export const ANTIGRAVITY_PROVIDER_ID = "antigravity";
+export const ANTIGRAVITY_PACKAGE_SOURCE = "npm:pi-antigravity";
+
+export interface AntigravityProviderStatus {
+	cliInstalled: boolean;
+	cliPath?: string;
+	cliVersion?: string;
+	authenticated: boolean;
+	accountEmail?: string;
+	accountPlan?: string;
+	packageInstalled: boolean;
+	packageEnabled: boolean;
+	packageVersion?: string;
+	providerLoaded: boolean;
+	modelCount: number;
+	canOAuth: boolean;
+}
+
+export interface AntigravityProviderActionResult {
+	ok: boolean;
+	status: AntigravityProviderStatus;
+	error?: string;
+}
+
+export const OPENCODE_CLI_PROVIDER_ID = "opencode-cli";
+export const OPENCODE_PACKAGE_SOURCE = "npm:opencode-pi";
+
+export interface OpencodeProviderStatus {
+	cliInstalled: boolean;
+	cliPath?: string;
+	cliVersion?: string;
+	/** Number of stored provider credentials reported by `opencode auth list` (free models work without login). */
+	authEntryCount: number;
+	/** Available models discovered directly from `opencode models`, when probed. */
+	cliModelCount: number;
+	packageInstalled: boolean;
+	packageEnabled: boolean;
+	packageVersion?: string;
+	providerLoaded: boolean;
+	modelCount: number;
+}
+
+export interface OpencodeProviderActionResult {
+	ok: boolean;
+	status: OpencodeProviderStatus;
+	error?: string;
+}
+
 /** A pi `warnings.*` setting the host surfaces; `anthropicExtraUsage` warns that Claude subscription auth bills per token. */
 export type ProviderWarning = "anthropicExtraUsage";
 
@@ -1578,6 +1626,10 @@ export interface ProviderStatusReport {
 	providers: ProviderStatus[];
 	jbcentral: JbcentralStatus;
 	jbcentralInstall: JbcentralInstall;
+	/** Antigravity Pi-provider (`npm:pi-antigravity`) status; absent from hosts older than v163. */
+	antigravity?: AntigravityProviderStatus;
+	/** OpenCode Pi-provider (`npm:opencode-pi`) status; absent from hosts older than v164. */
+	opencode?: OpencodeProviderStatus;
 	/** pi's global `warnings.*` switches (default on); absent from hosts older than v99. */
 	warnings?: Record<ProviderWarning, boolean>;
 }

@@ -1,3 +1,19 @@
+export {
+	configureAntigravityTestHooks,
+	getAntigravityPackageInfo,
+	getAntigravityProviderStatus,
+	invalidateAntigravityProbeCache,
+	isAntigravityPackageEntry,
+	loginAntigravityCli,
+	logoutAntigravityProvider,
+	parseAntigravityCliLoginStatus,
+	parseAntigravityCliVersion,
+	refreshAntigravityProvider,
+	refreshAntigravityProviderModels,
+	resetAntigravityStateForTests,
+	resolveAgyBinary,
+	setAntigravityChangedPublisher,
+} from "./antigravity";
 export { detectAccounts } from "./detectAccounts";
 export {
 	connectJbcentral,
@@ -13,6 +29,20 @@ export {
 	stopJbcentralRuntime,
 	updateJbcentral,
 } from "./jbcentral";
+export {
+	configureOpencodeTestHooks,
+	getOpencodePackageInfo,
+	getOpencodeProviderStatus,
+	invalidateOpencodeProbeCache,
+	isOpencodePackageEntry,
+	parseOpencodeAuthListCount,
+	parseOpencodeCliVersion,
+	parseOpencodeModelsCount,
+	refreshOpencodeProvider,
+	resetOpencodeStateForTests,
+	resolveOpencodeBinary,
+	setOpencodeChangedPublisher,
+} from "./opencode";
 export {
 	cancelAllLogins,
 	cancelLogin,

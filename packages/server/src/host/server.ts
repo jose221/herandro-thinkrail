@@ -147,10 +147,12 @@ import {
 import {
 	cancelAllLogins,
 	detectAccounts,
+	setAntigravityChangedPublisher,
 	setJbcentralAppliedPublisher,
 	setJbcentralChangedPublisher,
 	setLoginPublisher,
 	setLogoutPublisher,
+	setOpencodeChangedPublisher,
 	stopJbcentralRuntime,
 } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
@@ -1893,6 +1895,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		});
 	});
 	setJbcentralChangedPublisher(publishProviderChanged);
+	setAntigravityChangedPublisher(publishProviderChanged);
+	setOpencodeChangedPublisher(publishProviderChanged);
 	setLogoutPublisher(publishProviderChanged);
 	setModelsJsonPublisher(publishProviderChanged);
 	setModelsFilePublisher(publishProviderChanged);
@@ -2093,6 +2097,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		setModelListingPublisher(null);
 		setJbcentralAppliedPublisher(() => {});
 		setJbcentralChangedPublisher(() => {});
+		setAntigravityChangedPublisher(() => {});
+		setOpencodeChangedPublisher(() => {});
 		setLogoutPublisher(() => {});
 		server.stop(true);
 	};
@@ -2215,6 +2221,8 @@ function restoreSeamDefaults(): void {
 	setLoginPublisher(() => {});
 	setJbcentralAppliedPublisher(() => {});
 	setJbcentralChangedPublisher(() => {});
+	setAntigravityChangedPublisher(() => {});
+	setOpencodeChangedPublisher(() => {});
 	setLogoutPublisher(() => {});
 	setModelsFilePublisher(null);
 	setModelListingPublisher(null);

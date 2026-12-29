@@ -46,6 +46,7 @@ import {
 	ACP_STORE_PROTOCOL_VERSION,
 	ANDROID_EMULATOR_PROTOCOL_VERSION,
 	ANDROID_STREAM_PROTOCOL_VERSION,
+	ANTIGRAVITY_PACKAGE_SOURCE,
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	BROWSER_DEVTOOLS_PROTOCOL_VERSION,
 	DEFAULT_ACP_CLIENTS,
@@ -55,6 +56,7 @@ import {
 	isControlMessage,
 	isModelExtraParamValues,
 	isSpeechModel,
+	OPENCODE_PACKAGE_SOURCE,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_OPEN_PROTOCOL_VERSION,
 	PROVIDER_CONFIG_PROTOCOL_VERSION,
@@ -120,6 +122,7 @@ import {
 	nudgeSession,
 	openModelsJson,
 	PROJECT_SKILL_ROOTS,
+	piPackagesRemove,
 	prepareRunAttachments,
 	probeCustomEndpoint,
 	projectTrustSummary,
@@ -127,7 +130,9 @@ import {
 	readBackgroundCommandOutput,
 	readCacheWarmingSetting,
 	readChildTranscript,
+	rebuildPiRuntimeGeneration,
 	refreshAvailableModels,
+	refreshPiPackages,
 	refreshSubagentConcurrency,
 	refreshSubagentTools,
 	reloadSessionResources,
@@ -186,10 +191,20 @@ import {
 	connectJbcentral,
 	detectAccounts,
 	disconnectJbcentral,
+	getAntigravityPackageInfo,
+	getAntigravityProviderStatus,
 	getJbcentralQuota,
+	getOpencodePackageInfo,
+	getOpencodeProviderStatus,
 	getProviderStatus,
+	invalidateAntigravityProbeCache,
+	invalidateOpencodeProbeCache,
 	jbcentralLogin,
+	loginAntigravityCli,
+	logoutAntigravityProvider,
 	logoutProvider,
+	refreshAntigravityProvider,
+	refreshOpencodeProvider,
 	resolveLogin,
 	startLogin,
 	startProxyJbcentral,
@@ -3311,9 +3326,12 @@ const handlers: WsHandlers = {
 			(result) => (result.model ? { model_available: "yes" } : {}),
 		),
 	"provider.status": () =>
-		observeSetupRead(getProviderStatus, (report) => ({
-			provider_available: providerAvailability(report),
-		})),
+		observeSetupRead(
+			() => getProviderStatus(new Set(getConfig().disabledPackages)),
+			(report) => ({
+				provider_available: providerAvailability(report),
+			}),
+		),
 	"provider.models.list": (params) => listProviderModelDefinitions(params.providerId),
 	"provider.models.save": (params) =>
 		saveProviderModelDefinitions(params.providerId, params.models),
@@ -3364,6 +3382,154 @@ const handlers: WsHandlers = {
 			maxAgeMs: config.jbcentralQuotaRefreshSeconds * 1_000,
 			force: params.force === true,
 		});
+	},
+	"provider.antigravityStatus": () =>
+		getAntigravityProviderStatus(new Set(getConfig().disabledPackages)),
+	"provider.antigravityInstall": async () => {
+		const currentDisabled = new Set(getConfig().disabledPackages);
+		try {
+			const pkgInfo = await getAntigravityPackageInfo(currentDisabled);
+			if (pkgInfo.packageInstalled && !pkgInfo.packageEnabled) {
+				const keys = new Set(pkgInfo.switchKeys);
+				const nextDisabled = getConfig().disabledPackages.filter((entry) => !keys.has(entry));
+				updateConfig({ disabledPackages: nextDisabled });
+			} else if (!pkgInfo.packageInstalled) {
+				await packagesInstall({ source: ANTIGRAVITY_PACKAGE_SOURCE, scope: "user" });
+			}
+			refreshPiPackages();
+			const rebuilt = await rebuildPiRuntimeGeneration();
+			const updatedDisabled = new Set(getConfig().disabledPackages);
+			if (rebuilt.outcome !== "prepared") {
+				const status = await getAntigravityProviderStatus(updatedDisabled, { forceProbe: true });
+				return {
+					ok: false,
+					status,
+					error: "Failed to reload Pi runtime after installing pi-antigravity.",
+				};
+			}
+			return await refreshAntigravityProvider(updatedDisabled);
+		} catch (error) {
+			const status = await getAntigravityProviderStatus(new Set(getConfig().disabledPackages), {
+				forceProbe: true,
+			});
+			return {
+				ok: false,
+				status,
+				error: error instanceof Error ? error.message : String(error),
+			};
+		}
+	},
+	"provider.antigravityUninstall": async () => {
+		const currentDisabled = new Set(getConfig().disabledPackages);
+		try {
+			const pkgInfo = await getAntigravityPackageInfo(currentDisabled);
+			if (pkgInfo.installedSource) {
+				await piPackagesRemove(
+					{ projectTrusted: () => false },
+					{ source: pkgInfo.installedSource, scope: "user" },
+				);
+			}
+			if (pkgInfo.switchKeys.length > 0) {
+				const keys = new Set(pkgInfo.switchKeys);
+				const nextDisabled = getConfig().disabledPackages.filter((entry) => !keys.has(entry));
+				if (nextDisabled.length !== getConfig().disabledPackages.length) {
+					updateConfig({ disabledPackages: nextDisabled });
+				}
+			}
+			refreshPiPackages();
+			await rebuildPiRuntimeGeneration();
+			invalidateAntigravityProbeCache();
+			return await refreshAntigravityProvider(new Set(getConfig().disabledPackages));
+		} catch (error) {
+			const status = await getAntigravityProviderStatus(new Set(getConfig().disabledPackages), {
+				forceProbe: true,
+			});
+			return {
+				ok: false,
+				status,
+				error: error instanceof Error ? error.message : String(error),
+			};
+		}
+	},
+	"provider.antigravityRefresh": () =>
+		refreshAntigravityProvider(new Set(getConfig().disabledPackages)),
+	"provider.antigravityLogin": () => loginAntigravityCli(new Set(getConfig().disabledPackages)),
+	"provider.antigravityLogout": () =>
+		logoutAntigravityProvider(new Set(getConfig().disabledPackages)),
+	"provider.opencodeStatus": () => getOpencodeProviderStatus(new Set(getConfig().disabledPackages)),
+	"provider.opencodeInstall": async () => {
+		const currentDisabled = new Set(getConfig().disabledPackages);
+		try {
+			const pkgInfo = await getOpencodePackageInfo(currentDisabled);
+			if (pkgInfo.packageInstalled && !pkgInfo.packageEnabled) {
+				const keys = new Set(pkgInfo.switchKeys);
+				const nextDisabled = getConfig().disabledPackages.filter((entry) => !keys.has(entry));
+				updateConfig({ disabledPackages: nextDisabled });
+			} else if (!pkgInfo.packageInstalled) {
+				await packagesInstall({ source: OPENCODE_PACKAGE_SOURCE, scope: "user" });
+			}
+			refreshPiPackages();
+			const rebuilt = await rebuildPiRuntimeGeneration();
+			const updatedDisabled = new Set(getConfig().disabledPackages);
+			if (rebuilt.outcome !== "prepared") {
+				const status = await getOpencodeProviderStatus(updatedDisabled, { forceProbe: true });
+				return {
+					ok: false,
+					status,
+					error: "Failed to reload Pi runtime after installing opencode-pi.",
+				};
+			}
+			return await refreshOpencodeProvider(updatedDisabled);
+		} catch (error) {
+			const status = await getOpencodeProviderStatus(new Set(getConfig().disabledPackages), {
+				forceProbe: true,
+			});
+			return {
+				ok: false,
+				status,
+				error: error instanceof Error ? error.message : String(error),
+			};
+		}
+	},
+	"provider.opencodeUninstall": async () => {
+		const currentDisabled = new Set(getConfig().disabledPackages);
+		try {
+			const pkgInfo = await getOpencodePackageInfo(currentDisabled);
+			if (pkgInfo.installedSource) {
+				await piPackagesRemove(
+					{ projectTrusted: () => false },
+					{ source: pkgInfo.installedSource, scope: "user" },
+				);
+			}
+			if (pkgInfo.switchKeys.length > 0) {
+				const keys = new Set(pkgInfo.switchKeys);
+				const nextDisabled = getConfig().disabledPackages.filter((entry) => !keys.has(entry));
+				if (nextDisabled.length !== getConfig().disabledPackages.length) {
+					updateConfig({ disabledPackages: nextDisabled });
+				}
+			}
+			refreshPiPackages();
+			await rebuildPiRuntimeGeneration();
+			invalidateOpencodeProbeCache();
+			return await refreshOpencodeProvider(new Set(getConfig().disabledPackages));
+		} catch (error) {
+			const status = await getOpencodeProviderStatus(new Set(getConfig().disabledPackages), {
+				forceProbe: true,
+			});
+			return {
+				ok: false,
+				status,
+				error: error instanceof Error ? error.message : String(error),
+			};
+		}
+	},
+	"provider.opencodeRefresh": async () => {
+		const currentDisabled = new Set(getConfig().disabledPackages);
+		const pkgInfo = await getOpencodePackageInfo(currentDisabled);
+		if (pkgInfo.packageInstalled && pkgInfo.packageEnabled) {
+			await rebuildPiRuntimeGeneration();
+		}
+		return await refreshOpencodeProvider(new Set(getConfig().disabledPackages));
 	},
 	"host.update": (_params, ctx) => {
 		if (!ctx.runHostUpdate) throw new Error("Host update is unavailable.");

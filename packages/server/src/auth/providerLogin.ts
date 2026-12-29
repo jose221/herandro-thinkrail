@@ -1,5 +1,10 @@
 import type { AuthInteraction, AuthPrompt, AuthType } from "@earendil-works/pi-ai";
-import type { LoginFrame, LoginPush, LoginReply } from "@thinkrail/contracts";
+import {
+	ANTIGRAVITY_PROVIDER_ID,
+	type LoginFrame,
+	type LoginPush,
+	type LoginReply,
+} from "@thinkrail/contracts";
 import {
 	isHiddenProvider,
 	type PiRuntimeGeneration,
@@ -7,6 +12,7 @@ import {
 	recheckAnthropicExtraUsage,
 	usePiRuntime,
 } from "../agent";
+import { invalidateAntigravityProbeCache, refreshAntigravityProviderModels } from "./antigravity";
 
 let publish: (push: LoginPush, generation?: PiRuntimeGeneration) => void = () => {};
 export function setLoginPublisher(
@@ -132,6 +138,10 @@ export function startLogin(
 
 	void usePiRuntime(async (runtime, generation) => {
 		await runtime.login(providerId, type, interaction, piLoginOptions);
+		if (providerId === ANTIGRAVITY_PROVIDER_ID) {
+			invalidateAntigravityProbeCache();
+			await refreshAntigravityProviderModels();
+		}
 		return generation;
 	})
 		.then((generation) => {

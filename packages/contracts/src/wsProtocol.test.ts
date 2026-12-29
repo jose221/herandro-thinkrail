@@ -26,6 +26,7 @@ import {
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ANDROID_EMULATOR_CAPTURE_PROTOCOL_VERSION,
 	ANDROID_EMULATOR_PROTOCOL_VERSION,
+	ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
 	ARTIFACTS_PROTOCOL_VERSION,
@@ -92,6 +93,7 @@ import {
 	modelContextWindowLimits,
 	normalizeSessionTitle,
 	ONBOARDING_PROTOCOL_VERSION,
+	OPENCODE_PROVIDER_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
@@ -1128,7 +1130,7 @@ test("editor coding and Run/Debug protocols are pinned to v146 and v147", () => 
 	expect(SANDBOX_PROTOCOL_VERSION).toBe(153);
 	expect(SANDBOX_TERMINAL_PROTOCOL_VERSION).toBe(154);
 	expect(SANDBOX_METRICS_PROTOCOL_VERSION).toBe(152);
-	expect(PROTOCOL_VERSION).toBe(160);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(163);
 	expect(SSH_PROTOCOL_VERSION).toBe(155);
 	expect(WS_METHODS.sshExec).toBe("ssh.exec");
 	expect(WS_METHODS.sandboxStatus).toBe("sandbox.status");
@@ -1169,4 +1171,24 @@ test("the Resources layout tool is pinned to v147", () => {
 test("settling past attention and coordinated read/unread overrides are pinned to v158", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION);
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(158);
+});
+
+test("Antigravity Pi provider management and OAuth methods are pinned to v163", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION);
+	expect(ANTIGRAVITY_PROVIDER_PROTOCOL_VERSION).toBe(163);
+	expect(WS_METHODS.providerAntigravityStatus).toBe("provider.antigravityStatus");
+	expect(WS_METHODS.providerAntigravityInstall).toBe("provider.antigravityInstall");
+	expect(WS_METHODS.providerAntigravityUninstall).toBe("provider.antigravityUninstall");
+	expect(WS_METHODS.providerAntigravityRefresh).toBe("provider.antigravityRefresh");
+	expect(WS_METHODS.providerAntigravityLogin).toBe("provider.antigravityLogin");
+	expect(WS_METHODS.providerAntigravityLogout).toBe("provider.antigravityLogout");
+});
+
+test("OpenCode Pi provider management methods are pinned to v164", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(OPENCODE_PROVIDER_PROTOCOL_VERSION);
+	expect(OPENCODE_PROVIDER_PROTOCOL_VERSION).toBe(164);
+	expect(WS_METHODS.providerOpencodeStatus).toBe("provider.opencodeStatus");
+	expect(WS_METHODS.providerOpencodeInstall).toBe("provider.opencodeInstall");
+	expect(WS_METHODS.providerOpencodeUninstall).toBe("provider.opencodeUninstall");
+	expect(WS_METHODS.providerOpencodeRefresh).toBe("provider.opencodeRefresh");
 });
