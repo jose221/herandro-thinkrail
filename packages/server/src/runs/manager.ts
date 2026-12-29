@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import {
 	isRunParamVisible,
 	type RunDefinition,
@@ -94,22 +94,93 @@ export function buildStaticRunReport(
 	return `${parts.join("\n")}\n`;
 }
 
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|svg)$/i;
+const OUTPUT_URL_RE = /\bhttps?:\/\/[^\s<>()[\]"'`]+/gi;
+const OUTPUT_IMAGE_PATH_RE =
+	/(?:file:\/\/|\/|\.\.?\/|[A-Za-z0-9._-]+\/)[A-Za-z0-9._/\\-]+\.(?:png|jpe?g|webp|gif|svg)\b/gi;
+
+function trimTrailingPunctuation(raw: string): string {
+	return raw.replace(/[.,;:!?)'"\]]+$/, "");
+}
+
+export function extractRunOutputMediaHints(
+	output: string,
+	cwd?: string,
+): { images: string[]; urls: string[] } {
+	const images = new Set<string>();
+	const urls = new Set<string>();
+	const root = cwd ? resolve(cwd) : null;
+
+	for (const match of output.matchAll(OUTPUT_URL_RE)) {
+		const candidate = trimTrailingPunctuation(match[0]);
+		if (!candidate) continue;
+		const cleanPath = candidate.split(/[?#]/)[0] ?? candidate;
+		if (IMAGE_EXT_RE.test(cleanPath)) {
+			if (images.size < 12) images.add(candidate);
+		} else if (urls.size < 12) {
+			urls.add(candidate);
+		}
+	}
+
+	for (const match of output.matchAll(OUTPUT_IMAGE_PATH_RE)) {
+		if (images.size >= 12) break;
+		const raw = trimTrailingPunctuation(match[0]);
+		if (!raw || /^https?:\/\//i.test(raw)) continue;
+		const cleaned = raw.replace(/^file:\/\//i, "");
+		if (root) {
+			const resolved = resolve(root, cleaned);
+			const inside = resolved === root || resolved.startsWith(`${root}${sep}`);
+			if (inside && existsSync(resolved)) {
+				const rel = relative(root, resolved).split(sep).join("/");
+				if (rel && !rel.startsWith("..")) {
+					images.add(rel);
+					continue;
+				}
+			}
+			if (cleaned.startsWith("/")) continue;
+		}
+		if (!cleaned.startsWith("..")) {
+			images.add(cleaned.replace(/^\.\//, ""));
+		}
+	}
+
+	return { images: [...images], urls: [...urls] };
+}
+
 export function buildReportAiPrompt(
 	run: RunDefinition,
 	record: RunExecutionRecord,
 	config: RunReportConfig,
+	cwd?: string,
 ): string {
 	const styleRule =
 		config.depth === "advanced"
 			? "Write a focused, concise Markdown report (executive headline, compact results table, 1 small Mermaid diagram ONLY if it clarifies flow/results, and short action items). Avoid filler or long prose."
 			: "Write a very short, direct-to-the-point Markdown report (max ~15 lines: status headline, compact key bullets or mini table, no filler text).";
+	const mediaRule =
+		"If the execution output references screenshots/images (workspace paths or image URLs), embed them with standard Markdown `![short caption](path-or-url)` (never base64). If it contains relevant URLs, include them as clickable Markdown links `[label](url)`.";
 	const custom = config.aiPrompt?.trim()
 		? `\nAdditional report instructions:\n${config.aiPrompt.trim()}\n`
 		: "";
+	const media = extractRunOutputMediaHints(record.output || "", cwd);
+	const mediaHints: string[] = [];
+	if (media.images.length > 0) {
+		mediaHints.push(
+			"Detected image/screenshot paths or URLs from output (embed relevant ones with `![caption](path)`):",
+			...media.images.map((item) => `- ${item}`),
+		);
+	}
+	if (media.urls.length > 0) {
+		mediaHints.push(
+			"Detected URLs from output (include relevant ones as `[label](url)`):",
+			...media.urls.map((item) => `- ${item}`),
+		);
+	}
 	return [
 		"You summarize ThinkRail script execution results as clean, minimal Markdown.",
 		"Return ONLY the Markdown report (no extra preamble).",
 		styleRule,
+		mediaRule,
 		custom,
 		`Run title: ${run.title}`,
 		`Environment: ${record.environment}`,
@@ -119,6 +190,7 @@ export function buildReportAiPrompt(
 		...(Object.keys(record.paramsSummary).length > 0
 			? [`Params (masked): ${JSON.stringify(record.paramsSummary)}`]
 			: []),
+		...(mediaHints.length > 0 ? ["", ...mediaHints] : []),
 		"",
 		"Execution output:",
 		tailLines(record.output || "(empty output)", 160),
@@ -341,7 +413,7 @@ export class RunsManager {
 			record.reportStatus = "generating";
 			this.store.recordExecution(record, def.scope, def.projectId);
 			this.options.onState?.({ ...record });
-			const prompt = buildReportAiPrompt(def, record, config);
+			const prompt = buildReportAiPrompt(def, record, config, cwd);
 			void this.options
 				.generateReport({ workspaceId, cwd, prompt, run: def, record })
 				.then((md) => {

@@ -59,7 +59,15 @@ import {
 	toAcpModelSelection,
 	toSelectedAcpModel,
 } from "./AiModelConfigControl";
+import { openFileInTab } from "./openTabs";
 import { initialParamValues, RunParamsForm, type RunParamValues } from "./RunParamsForm";
+import { resourceBytesUrl } from "./resourcePane";
+import {
+	isExternalRunReportLink,
+	resolveRunReportImageSrc,
+	resolveRunReportWorkspacePath,
+	runReportUrlTransform,
+} from "./runReportMedia";
 
 const INPUT_CLASS =
 	"h-32 w-full min-w-0 rounded-md border-0 bg-control-bg px-12 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:bg-control-bg-hovered focus-visible:focus-ring";
@@ -80,6 +88,7 @@ function isWideReport(markdown: string): boolean {
 	return (
 		markdown.length > 1200 ||
 		markdown.includes("```mermaid") ||
+		/!\[[^\]]*\]\([^)]+\)/.test(markdown) ||
 		markdown.split("\n").length > 35 ||
 		/\|\s*---/.test(markdown)
 	);
@@ -1757,7 +1766,71 @@ export function RunsPane({ workspaceId }: { workspaceId: string }) {
 					) : null}
 					{reportModal?.record.reportMarkdown ? (
 						<div className="rounded-md bg-container-content-bg p-16">
-							<Markdown text={reportModal.record.reportMarkdown} />
+							<Markdown
+								text={reportModal.record.reportMarkdown}
+								urlTransform={runReportUrlTransform}
+								components={{
+									img: ({ src, alt, title }) => {
+										const resolvedSrc = resolveRunReportImageSrc(src, {
+											workspaceId,
+											...(workspace?.worktreePath ? { worktreePath: workspace.worktreePath } : {}),
+											resolveWorkspaceUrl: resourceBytesUrl,
+										});
+										if (!resolvedSrc) return null;
+										const workspaceRelPath = resolveRunReportWorkspacePath(
+											src,
+											workspace?.worktreePath,
+										);
+										return (
+											<a
+												href={resolvedSrc}
+												target="_blank"
+												rel="noopener noreferrer"
+												onClick={(event) => {
+													if (workspaceRelPath) {
+														event.preventDefault();
+														void openFileInTab(workspaceId, workspaceRelPath, "keep");
+													}
+												}}
+												className="my-8 block w-fit max-w-full overflow-hidden rounded-md border border-border-muted bg-container-elevated-bg"
+											>
+												<img
+													src={resolvedSrc}
+													alt={alt ?? ""}
+													title={title}
+													loading="lazy"
+													className="block max-h-[28rem] max-w-full object-contain"
+												/>
+											</a>
+										);
+									},
+									a: ({ href, children }) => {
+										if (isExternalRunReportLink(href)) {
+											return (
+												<a href={href} target="_blank" rel="noopener noreferrer">
+													{children}
+												</a>
+											);
+										}
+										const workspaceRelPath = resolveRunReportWorkspacePath(
+											href,
+											workspace?.worktreePath,
+										);
+										if (workspaceRelPath) {
+											return (
+												<button
+													type="button"
+													onClick={() => void openFileInTab(workspaceId, workspaceRelPath, "keep")}
+													className="cursor-pointer border-0 bg-transparent p-0 text-left text-primary underline focus-visible:focus-ring"
+												>
+													{children}
+												</button>
+											);
+										}
+										return <span>{children}</span>;
+									},
+								}}
+							/>
 						</div>
 					) : null}
 				</DialogContent>
