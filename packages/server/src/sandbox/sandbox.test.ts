@@ -49,6 +49,8 @@ class FakeEngine implements SandboxEngine {
 	running = false;
 	failImage = false;
 	failUsage = false;
+	startError: string | null = null;
+	mountedPaths: string[] | null = null;
 	runAs = "1000:1000";
 	proxyUpdates: Array<{
 		environmentId: string;
@@ -65,11 +67,25 @@ class FakeEngine implements SandboxEngine {
 	async create(spec: SandboxContainerSpec) {
 		this.created.push(spec);
 		this.running = true;
+		this.mountedPaths = [spec.mountPath, ...(spec.extraMountPaths ?? [])];
 		return { ingressPort: 49152 };
 	}
 	async start(name: string) {
 		this.started.push(name);
+		if (this.startError) {
+			const msg = this.startError;
+			this.startError = null;
+			throw new Error(msg);
+		}
 		this.running = true;
+	}
+	async hasMount(_name: string, targetPath: string): Promise<boolean> {
+		if (!this.mountedPaths) return true;
+		const normalized = targetPath.replace(/\/+$/, "");
+		return this.mountedPaths.some((p) => {
+			const dest = p.replace(/\/+$/, "");
+			return normalized === dest || normalized.startsWith(`${dest}/`);
+		});
 	}
 	async stop(name: string) {
 		this.stopped.push(name);
@@ -866,4 +882,94 @@ test("sandbox service links validate aliases, prevent self-links, and clean up o
 	await manager.remove(api.id);
 	expect(engine.removedLinks).toHaveLength(1);
 	expect(manager.serviceLinks()).toHaveLength(0);
+});
+
+test("recreates environment automatically when docker start fails due to a missing network", async () => {
+	let seq = 0;
+	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
+	dirs.push(dir);
+	const store = new SandboxStore(join(dir, "sandbox.json"));
+	const engine = new FakeEngine();
+	const manager = new SandboxManager({
+		engine,
+		store,
+		id: () => `env-${++seq}`,
+		now: () => 100,
+	});
+	const target: SandboxTarget = {
+		workspaceId: "ws-1",
+		projectId: "p-1",
+		projectName: "TBFront",
+		worktreePath: "/worktrees/tbfront/workspace-1",
+		projectPath: "/projects/tbfront",
+		kind: "managed",
+	};
+
+	store.updateSettings({ enabled: true });
+	const first = await manager.ensureEnvironment(target);
+	if (!first) throw new Error("expected environment");
+	await manager.ensureEnvironment({ ...target, workspaceId: "ws-2" });
+	await manager.stop(first.id);
+
+	engine.startError = "Error response from daemon: network tr-sandbox-net-env-1-tbfront not found";
+	const recovered = await manager.ensureEnvironment(target);
+	expect(recovered?.state).toBe("running");
+	expect(recovered?.id).toBe("env-2");
+	expect(recovered?.workspaceIds).toEqual(["ws-1", "ws-2"]);
+	expect(engine.removed).toHaveLength(1);
+	expect(engine.created).toHaveLength(2);
+});
+
+test("non-recoverable start errors still fail closed without recreating", async () => {
+	const { store, manager, engine, target } = fixture();
+	store.updateSettings({ enabled: true });
+	const first = await manager.ensureEnvironment(target);
+	if (!first) throw new Error("expected environment");
+	await manager.stop(first.id);
+
+	engine.startError = "Error response from daemon: permission denied";
+	await expect(manager.ensureEnvironment(target)).rejects.toThrow(/permission denied/);
+	expect(engine.created).toHaveLength(1);
+});
+
+test("recreates project sandbox when switching from Default workspace to a managed worktree not yet mounted", async () => {
+	let seq = 0;
+	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
+	dirs.push(dir);
+	const store = new SandboxStore(join(dir, "sandbox.json"));
+	const engine = new FakeEngine();
+	const manager = new SandboxManager({
+		engine,
+		store,
+		id: () => `env-${++seq}`,
+		now: () => 100,
+	});
+	store.updateSettings({ enabled: true });
+
+	const defaultTarget: SandboxTarget = {
+		workspaceId: "ws-default",
+		projectId: "p-school",
+		projectName: "herandro-school",
+		worktreePath: "/projects/herandro-school",
+		projectPath: "/projects/herandro-school",
+		kind: "default",
+	};
+	const managedTarget: SandboxTarget = {
+		workspaceId: "ws-1",
+		projectId: "p-school",
+		projectName: "herandro-school",
+		worktreePath: "/worktrees/herandro-school/workspace-1",
+		projectPath: "/projects/herandro-school",
+		kind: "managed",
+	};
+
+	const first = await manager.ensureEnvironment(defaultTarget);
+	expect(first?.id).toBe("env-1");
+	expect(engine.created[0]?.mountPath).toBe("/projects/herandro-school");
+
+	const second = await manager.ensureEnvironment(managedTarget);
+	expect(second?.id).toBe("env-2");
+	expect(second?.workspaceIds).toEqual(["ws-1", "ws-default"]);
+	expect(engine.created[1]?.mountPath).toBe("/worktrees/herandro-school");
+	expect(engine.created[1]?.extraMountPaths).toEqual(["/projects/herandro-school"]);
 });

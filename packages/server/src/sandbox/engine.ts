@@ -21,6 +21,8 @@ export interface SandboxContainerSpec {
 	worktreePath: string;
 	/** Host folder mounted read-write: one worktree, or a project's worktree root. */
 	mountPath: string;
+	/** Additional host folders mounted read-write (e.g. Default projectPath alongside managed worktrees). */
+	extraMountPaths?: readonly string[];
 	projectPath: string;
 	gitDir: string;
 	homeVolume: string;
@@ -96,6 +98,8 @@ export interface SandboxEngine {
 		buildCacheReclaimed: string;
 	}>;
 	inspect(name: string): Promise<{ running: boolean; state: SandboxState; detail?: string }>;
+	/** Whether the container has a bind mount covering `targetPath`. */
+	hasMount?(name: string, targetPath: string): Promise<boolean>;
 	/** The user the container was created with, e.g. `1000:1000`. */
 	user?(name: string): Promise<string | null>;
 	createTcpBridge(spec: {
@@ -371,13 +375,29 @@ export class DockerSandboxEngine implements SandboxEngine {
 					await this.ensureGitBroker(spec);
 				}
 			}
-			const ingressPort = await this.start(spec.name).then(() =>
-				this.ingressPort(spec.ingressProxyName),
-			);
+			const ingressPort = await this.start(spec.name, {
+				environmentId: spec.environmentId,
+				names: {
+					container: spec.name,
+					proxy: spec.proxyName,
+					ingress: spec.ingressProxyName,
+					git: spec.gitBrokerName ?? spec.name.replace(/^tr-sandbox-/, "tr-sandbox-git-"),
+					network: spec.networkName,
+					homeVolume: spec.homeVolume,
+				},
+			}).then(() => this.ingressPort(spec.ingressProxyName));
 			return ingressPort === null ? {} : { ingressPort };
 		}
+		const seenMounts = new Set<string>([spec.mountPath, spec.gitDir]);
 		const mounts = [
 			`type=bind,src=${spec.mountPath},dst=${spec.mountPath}`,
+			...(spec.extraMountPaths ?? [])
+				.filter((extra) => {
+					if (!extra || seenMounts.has(extra)) return false;
+					seenMounts.add(extra);
+					return true;
+				})
+				.map((extra) => `type=bind,src=${extra},dst=${extra}`),
 			`type=bind,src=${spec.gitDir},dst=${spec.gitDir},ro`,
 			`type=volume,src=${spec.homeVolume},dst=/home/sandbox`,
 		];
@@ -575,6 +595,9 @@ export class DockerSandboxEngine implements SandboxEngine {
 				"0.5",
 				"--mount",
 				`type=bind,src=${spec.mountPath},dst=${spec.mountPath}`,
+				...(spec.extraMountPaths ?? [])
+					.filter((extra) => extra && extra !== spec.mountPath && extra !== spec.gitDir)
+					.flatMap((extra) => ["--mount", `type=bind,src=${extra},dst=${extra}`]),
 				"--mount",
 				`type=bind,src=${spec.gitDir},dst=${spec.gitDir}`,
 				"--mount",
@@ -793,17 +816,26 @@ export class DockerSandboxEngine implements SandboxEngine {
 
 	async start(name: string, context?: SandboxResourceContext): Promise<void> {
 		const names = context?.names;
+		if (names?.network) {
+			const net = await command(["docker", "network", "inspect", names.network]);
+			if (!net.ok) {
+				throw new Error(net.stderr || `Sandbox network ${names.network} not found.`);
+			}
+		}
 		const broker = names?.git ?? name.replace(/^tr-sandbox-/, "tr-sandbox-git-");
 		if ((await command(["docker", "container", "inspect", broker])).ok) {
-			await command(["docker", "start", broker]);
+			const brokerRes = await command(["docker", "start", broker]);
+			if (!brokerRes.ok) throw new Error(brokerRes.stderr || `Could not start ${broker}.`);
 		}
 		const proxy = names?.proxy ?? name.replace(/^tr-sandbox-/, "tr-sandbox-proxy-");
 		if ((await command(["docker", "container", "inspect", proxy])).ok) {
-			await command(["docker", "start", proxy]);
+			const proxyRes = await command(["docker", "start", proxy]);
+			if (!proxyRes.ok) throw new Error(proxyRes.stderr || `Could not start ${proxy}.`);
 		}
 		const ingress = names?.ingress ?? name.replace(/^tr-sandbox-/, "tr-sandbox-ingress-");
 		if ((await command(["docker", "container", "inspect", ingress])).ok) {
-			await command(["docker", "start", ingress]);
+			const ingressRes = await command(["docker", "start", ingress]);
+			if (!ingressRes.ok) throw new Error(ingressRes.stderr || `Could not start ${ingress}.`);
 		}
 		const result = await command(["docker", "start", name]);
 		if (!result.ok) throw new Error(result.stderr || `Could not start ${name}.`);
@@ -982,6 +1014,22 @@ export class DockerSandboxEngine implements SandboxEngine {
 			return { running: false, state: "stopped" };
 		} catch {
 			return { running: false, state: "error", detail: "Could not parse docker inspect." };
+		}
+	}
+
+	async hasMount(name: string, targetPath: string): Promise<boolean> {
+		const result = await command(["docker", "inspect", "--format", "{{json .Mounts}}", name]);
+		if (!result.ok) return true;
+		try {
+			const mounts = JSON.parse(result.stdout) as Array<{ Type?: string; Destination?: string }>;
+			const normalized = targetPath.replace(/\/+$/, "");
+			return mounts.some((m) => {
+				if (m.Type !== "bind" || !m.Destination) return false;
+				const dest = m.Destination.replace(/\/+$/, "");
+				return normalized === dest || normalized.startsWith(`${dest}/`);
+			});
+		} catch {
+			return true;
 		}
 	}
 

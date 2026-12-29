@@ -4,9 +4,10 @@ import type { SandboxManager, SandboxTarget } from "./manager";
 const SAFE_ENV = ["CI", "TERM", "LANG", "TZ", "NO_COLOR", "FORCE_COLOR"] as const;
 
 export const SANDBOX_USER_PATH =
-	"/home/sandbox/bin:/home/sandbox/.local/bin:/home/sandbox/go/bin:/home/sandbox/.cargo/bin:/home/sandbox/.bun/bin:/home/sandbox/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+	"/home/sandbox/bin:/home/sandbox/.local/bin:/home/sandbox/.dotnet:/home/sandbox/.dotnet/tools:/home/sandbox/go/bin:/home/sandbox/.cargo/bin:/home/sandbox/.bun/bin:/home/sandbox/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 export const SANDBOX_TOOLCHAIN_ENV = [
+	["DOTNET_ROOT", "/home/sandbox/.dotnet"],
 	["GOPATH", "/home/sandbox/go"],
 	["GOBIN", "/home/sandbox/go/bin"],
 	["npm_config_prefix", "/home/sandbox/.npm-global"],

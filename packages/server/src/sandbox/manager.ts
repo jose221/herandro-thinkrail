@@ -52,6 +52,14 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 	return target.worktreePath;
 }
 
+const RECOVERABLE_START_ERROR =
+	/(?:sandbox\s+)?network\b.*not found|no such network|no such container|endpoint\b.*not found|not attached to/i;
+
+function isRecoverableStartError(error: unknown): boolean {
+	const message = error instanceof Error ? error.message : String(error);
+	return RECOVERABLE_START_ERROR.test(message);
+}
+
 const DEFAULT_IMAGE = "thinkrail/sandbox-base:5";
 const DEFAULT_PROXY_IMAGE = "thinkrail-sandbox-proxy:3";
 const DEFAULT_INGRESS_IMAGE = "thinkrail-sandbox-ingress:2";
@@ -1237,11 +1245,15 @@ export class SandboxManager {
 			if (networkMode === "allowlist") await this.engine.ensureImage(DEFAULT_PROXY_IMAGE);
 			await this.engine.ensureImage(DEFAULT_INGRESS_IMAGE);
 			const names = sandboxResourceNames(environment);
+			const mountPath = mountPathFor(target, mode);
+			const extraMountPaths =
+				mode === "project" && mountPath !== target.projectPath ? [target.projectPath] : undefined;
 			const spec: SandboxContainerSpec = {
 				name: names.container,
 				image: environment.image,
 				worktreePath: target.worktreePath,
-				mountPath: mountPathFor(target, mode),
+				mountPath,
+				...(extraMountPaths ? { extraMountPaths } : {}),
 				projectPath: target.projectPath,
 				gitDir: join(target.projectPath, ".git"),
 				homeVolume: names.homeVolume,
@@ -1327,18 +1339,35 @@ export class SandboxManager {
 		);
 	}
 
+	private async recreateEnvironment(
+		environment: SandboxEnvironment,
+		known: SandboxTarget,
+	): Promise<SandboxEnvironment> {
+		await this.remove(environment.id).catch(() => {
+			this.store.removeEnvironment(environment.id);
+		});
+		const recreated = await this.createEnvironment(known, environment.mode);
+		const mergedWorkspaces = [...new Set([...recreated.workspaceIds, ...environment.workspaceIds])];
+		if (mergedWorkspaces.length !== recreated.workspaceIds.length) {
+			const updated = { ...recreated, workspaceIds: mergedWorkspaces };
+			this.store.upsertEnvironment(updated);
+			return updated;
+		}
+		return recreated;
+	}
+
 	private async startEnvironment(
 		environment: SandboxEnvironment,
 		target?: SandboxTarget,
 	): Promise<SandboxEnvironment> {
 		await this.ensureEngineReady();
+		const known = target ?? this.targets.get(environment.id);
 		if (environment.image !== this.image) {
 			await this.engine.removeContainer?.(containerName(environment)).catch(() => {});
 			environment = { ...environment, image: this.image };
 			this.store.upsertEnvironment(environment);
 		}
 		if (this.gitBroker) {
-			const known = target ?? this.targets.get(environment.id);
 			if (known) {
 				await this.gitBroker
 					.ensure(environment.id, mountPathFor(known, environment.mode))
@@ -1346,6 +1375,14 @@ export class SandboxManager {
 			}
 		}
 		const inspected = await this.engine.inspect(containerName(environment));
+		if (
+			inspected.state !== "error" &&
+			target &&
+			this.engine.hasMount &&
+			!(await this.engine.hasMount(containerName(environment), target.worktreePath))
+		) {
+			return this.recreateEnvironment(environment, target);
+		}
 		if (inspected.running) {
 			if (environment.network.mode === "allowlist") {
 				this.writeProxyAllowlist(
@@ -1359,21 +1396,8 @@ export class SandboxManager {
 			return running;
 		}
 		if (inspected.state === "error") {
-			const known = target ?? this.targets.get(environment.id);
 			if (known) {
-				await this.remove(environment.id).catch(() => {
-					this.store.removeEnvironment(environment.id);
-				});
-				const recreated = await this.createEnvironment(known, environment.mode);
-				const mergedWorkspaces = [
-					...new Set([...recreated.workspaceIds, ...environment.workspaceIds]),
-				];
-				if (mergedWorkspaces.length !== recreated.workspaceIds.length) {
-					const updated = { ...recreated, workspaceIds: mergedWorkspaces };
-					this.store.upsertEnvironment(updated);
-					return updated;
-				}
-				return recreated;
+				return this.recreateEnvironment(environment, known);
 			}
 			throw new Error(
 				"This sandbox container no longer exists. Remove it from Settings › Sandbox and run a command in your workspace to recreate it.",
@@ -1386,7 +1410,14 @@ export class SandboxManager {
 				this.effectivePrivateCidrs(environment),
 			);
 		}
-		await this.engine.start(containerName(environment), resourceContext(environment));
+		try {
+			await this.engine.start(containerName(environment), resourceContext(environment));
+		} catch (error) {
+			if (known && isRecoverableStartError(error)) {
+				return this.recreateEnvironment(environment, known);
+			}
+			throw error;
+		}
 		const ingressPort = await this.engine
 			.ingressPort(sandboxResourceNames(environment).ingress)
 			.catch(() => null);

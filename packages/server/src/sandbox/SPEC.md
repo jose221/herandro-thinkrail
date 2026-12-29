@@ -37,9 +37,12 @@ lazily on first use.
 - **Optional and lazy.** `settings.enabled` false means no engine call, no container, no VM. `ensureEnvironment`
   returns `null` for `off`. Starting is idempotent and single-flight per workspace.
 - **Project scope by default.** `mode: "project"` keeps one container per project and mounts the managed
-  worktree root (or the project folder for the Default workspace) so sibling worktrees are visible.
-  `mode: "workspace"` mounts only that worktree. `stack` records its members but the first version does not
-  create a multi-project network.
+  worktree root (plus `projectPath` via `extraMountPaths` when they differ, or `projectPath` for the
+  Default workspace) so Default and sibling worktrees stay visible. If an existing container's mounts do
+  not cover a newly attached worktree, or if `docker start` fails because the environment network or
+  container disappeared, `startEnvironment` recreates the environment and preserves attached
+  `workspaceIds`. `mode: "workspace"` mounts only that worktree. `stack` records its members but the
+  first version does not create a multi-project network.
 - **Mounts are explicit.** The worktree/root is RW at the same absolute host path; the project `.git` is RO
   at the same path; a named volume backs `/home/sandbox`. The real home, `~/.thinkrail`, the Docker socket
   and the host `/var/run` are never mounted.
