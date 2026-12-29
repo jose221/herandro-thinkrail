@@ -152,7 +152,7 @@ import {
 	showPendingMcpReload,
 	watchMcpStatus,
 } from "./mcpSessions";
-import { refreshModelListings } from "./modelAvailability";
+import { isHiddenProvider, refreshModelListings } from "./modelAvailability";
 import { createPiSettings } from "./packages";
 import {
 	getPiRuntimeGeneration,
@@ -1295,6 +1295,24 @@ function reconsiderPendingReload(entry: Entry): void {
 	});
 }
 
+async function restoreExtensionProviderCatalogs(
+	generation: PiRuntimeGeneration,
+	extraProviders: Iterable<string> = [],
+): Promise<void> {
+	const providers = [...new Set([...generation.extensionProviderIds, ...extraProviders])].filter(
+		(id) =>
+			!generation.opaqueProviderIds.has(id) &&
+			!isHiddenProvider(id) &&
+			Boolean(generation.runtime.getProvider(id)),
+	);
+	if (providers.length === 0) return;
+	try {
+		await generation.runtime.refresh({ providers, allowNetwork: false });
+	} catch {
+		// Best-effort local catalog restore from stored models after extension re-registration.
+	}
+}
+
 function runGatedReload(entry: Entry): Promise<void> {
 	if (entry.reloadRunning) return entry.reloadRunning;
 	entry.reloadPending = false;
@@ -1314,6 +1332,11 @@ function runGatedReload(entry: Entry): Promise<void> {
 			beforeSessionStart();
 			await entry.session.reload({ beforeSessionStart });
 			beforeSessionStart();
+			const activeGeneration = await getPiRuntimeGeneration().catch(() => undefined);
+			await restoreExtensionProviderCatalogs(
+				entry.generation,
+				activeGeneration?.extensionProviderIds ?? [],
+			);
 			reloaded = true;
 		} catch (error) {
 			if (!entry.disposed && !entry.resourcesClosing) {
@@ -1979,6 +2002,7 @@ async function createParentSessionInternal(
 			),
 		});
 		session = result.session;
+		await restoreExtensionProviderCatalogs(generation);
 		const chosenByPi = agentOptions.model ? undefined : session.model;
 		const unavailableModel: UnavailableModel | undefined =
 			unavailableSavedModel ??
@@ -3766,10 +3790,66 @@ function serializeModelWrite<T>(entry: Entry, run: () => Promise<T>): Promise<T>
 	return next;
 }
 
+async function resolveSessionModelWithRecovery(
+	entry: Entry,
+	model: WireModel,
+): Promise<Model<string>> {
+	const direct = settledAvailableModels(entry.generation.runtime).find((candidate) =>
+		sameModel(candidate, model),
+	);
+	if (direct) return direct;
+	if (isHiddenProvider(model.provider) || entry.generation.opaqueProviderIds.has(model.provider)) {
+		throw new Error(`Unknown or unavailable model: ${model.provider}/${model.id}`);
+	}
+
+	if (!entry.generation.runtime.getProvider(model.provider)) {
+		const current = await getPiRuntimeGeneration();
+		const inCurrent =
+			!current.opaqueProviderIds.has(model.provider) &&
+			settledAvailableModels(current.runtime).some((candidate) => sameModel(candidate, model));
+		if (inCurrent && !reloadBlockedReason(entry)) {
+			await runGatedReload(entry);
+		}
+	}
+
+	if (entry.generation.runtime.getProvider(model.provider)) {
+		try {
+			await entry.generation.runtime.refresh({
+				providers: [model.provider],
+				allowNetwork: false,
+			});
+		} catch {}
+		const afterLocal = settledAvailableModels(entry.generation.runtime).find((candidate) =>
+			sameModel(candidate, model),
+		);
+		if (afterLocal) return afterLocal;
+
+		if (!process.env.PI_OFFLINE) {
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), 15_000);
+			timer.unref?.();
+			try {
+				await entry.generation.runtime.refresh({
+					providers: [model.provider],
+					allowNetwork: true,
+					force: true,
+					signal: controller.signal,
+				});
+			} catch {
+				// Fall through to standard resolution error if live discovery did not yield the model.
+			} finally {
+				clearTimeout(timer);
+			}
+		}
+	}
+
+	return resolveWireModel(entry.generation.runtime, model);
+}
+
 export async function setSessionModel(sessionId: string, model: WireModel): Promise<WireModel> {
 	const entry = mustGetEntry(sessionId);
 	return serializeModelWrite(entry, async () => {
-		const resolved = resolveWireModel(entry.generation.runtime, model);
+		const resolved = await resolveSessionModelWithRecovery(entry, model);
 		const defs = getModelExtraParams(resolved.provider, resolved.id);
 		const sanitized = sanitizeExtraParamSelections(defs, entry.extraParams);
 		entry.extraParams = sanitized;
