@@ -37,12 +37,17 @@ jobs:
         run: |
           VERSION=$(bun -e 'import { version } from "./packages/shared/src/version.ts"; console.log(version);')
           TAG="v${VERSION}"
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "::error::Tag $TAG already exists. Bump packages/shared/src/version.ts before pushing to main."
-            exit 1
+          HEAD_SHA=$(git rev-parse HEAD)
+          if TAG_SHA=$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}" 2>/dev/null); then
+            if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+              echo "::error::Tag $TAG already exists on $TAG_SHA (not HEAD $HEAD_SHA). Bump packages/shared/src/version.ts before pushing to main."
+              exit 1
+            fi
+            echo "Tag $TAG already points to HEAD ($HEAD_SHA); reusing existing tag."
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
           fi
-          git tag "$TAG"
-          git push origin "$TAG"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
