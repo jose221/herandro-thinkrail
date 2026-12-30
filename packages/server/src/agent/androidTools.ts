@@ -286,4 +286,41 @@ export function androidEmulatorToolsExtension(pi: ExtensionAPI): void {
 			return jsonResult(await manager.listPackages(params.thirdPartyOnly ?? true));
 		},
 	});
+	pi.registerTool({
+		name: "android_emulator_stop_app",
+		label: "Force Stop Android App",
+		description: "Force-stop a running Android app by packageName.",
+		parameters: Type.Object({ packageName: Type.String({ minLength: 3, maxLength: 256 }) }),
+		async execute(_id, params) {
+			return jsonResult(await manager.stopApp(params.packageName));
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_clear_app_data",
+		label: "Clear Android App Data",
+		description: "Clear an app's cached data and storage (fresh install state) by packageName.",
+		parameters: Type.Object({ packageName: Type.String({ minLength: 3, maxLength: 256 }) }),
+		async execute(_id, params) {
+			return jsonResult(await manager.clearAppData(params.packageName));
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_uninstall_apk",
+		label: "Uninstall Android App",
+		description: "Uninstall an Android app package from the managed emulator.",
+		parameters: Type.Object({ packageName: Type.String({ minLength: 3, maxLength: 256 }) }),
+		async execute(_id, params) {
+			return jsonResult(await manager.uninstallApp(params.packageName));
+		},
+	});
+	pi.registerTool({
+		name: "android_emulator_open_url",
+		label: "Open URL / Deep Link on Android",
+		description:
+			"Open an http(s) URL or custom app deep link (e.g. herandro://...) on the managed Android emulator.",
+		parameters: Type.Object({ url: Type.String({ minLength: 4, maxLength: 2048 }) }),
+		async execute(_id, params) {
+			return jsonResult(await manager.openUrl(params.url));
+		},
+	});
 }

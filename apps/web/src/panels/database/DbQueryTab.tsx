@@ -1,29 +1,37 @@
 import {
 	RiArrowLeftSLine,
 	RiArrowRightSLine,
+	RiBookmarkLine,
 	RiDeleteBinLine,
 	RiDownloadLine,
 	RiFileCopyLine,
+	RiFileTextLine,
 	RiHistoryLine,
+	RiLockLine,
 	RiPlayFill,
+	RiSaveLine,
+	RiSearchLine,
 	RiSparklingLine,
 	RiSpeedLine,
 	RiTimeLine,
 } from "@remixicon/react";
-import type {
-	DbConnectionListItem,
-	DbExplainResult,
-	DbHistoryEntry,
-	DbQueryResult,
-	DbTableInfo,
+import {
+	DB_ENVIRONMENT_LABELS,
+	type DbConnectionListItem,
+	type DbExplainResult,
+	type DbHistoryEntry,
+	type DbQueryResult,
+	type DbSavedQuery,
+	type DbTableInfo,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { copyText } from "@/lib";
-import { toast } from "@/store";
+import { selectWorkspaceById, toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { openReportTab } from "../studio/shared";
 import { DbAiPromptBar } from "./DbAiPromptBar";
 import { DB_ENGINE_SHORT, DB_INPUT_CLASS, DB_TEXTAREA_CLASS } from "./shared";
 
@@ -87,6 +95,12 @@ export function DbQueryTab({
 	const [history, setHistory] = useState<DbHistoryEntry[]>([]);
 	const [tables, setTables] = useState<DbTableInfo[]>([]);
 	const [showHistory, setShowHistory] = useState(false);
+	const [showSaved, setShowSaved] = useState(false);
+	const [savedQueries, setSavedQueries] = useState<DbSavedQuery[]>([]);
+	const [savingQueryName, setSavingQueryName] = useState("");
+	const [showSavePrompt, setShowSavePrompt] = useState(false);
+	const [dryRun, setDryRun] = useState(false);
+	const [rowFilter, setRowFilter] = useState("");
 	const [showAi, setShowAi] = useState(false);
 	const [sortCol, setSortCol] = useState<string | null>(null);
 	const [sortAsc, setSortAsc] = useState(true);
@@ -98,16 +112,78 @@ export function DbQueryTab({
 
 	const loadMeta = useCallback(async () => {
 		try {
-			const [list, hist] = await Promise.all([
+			const [list, hist, saved] = await Promise.all([
 				getTransport().request("db.connection.list", {}),
 				getTransport().request("db.history.list", { connectionId, limit: 30 }),
+				getTransport().request("db.saved.list", { connectionId }),
 			]);
 			setConnections(list);
 			setHistory(hist);
+			setSavedQueries(saved);
 		} catch {
 			// Ignore initial meta error.
 		}
 	}, [connectionId]);
+
+	const handleSaveQuery = () => {
+		const name = savingQueryName.trim();
+		const text = sql.trim();
+		if (!name || !text) return;
+		const projectId = selectWorkspaceById(useAppStore.getState(), workspaceId)?.projectId;
+		const run = async () => {
+			const saved = await getTransport().request("db.saved.save", {
+				input: {
+					name,
+					sql: text,
+					connectionId,
+					...(projectId ? { projectId } : {}),
+				},
+			});
+			setSavedQueries((prev) => [saved, ...prev.filter((q) => q.id !== saved.id)]);
+			setSavingQueryName("");
+			setShowSavePrompt(false);
+			toast.success(t("db.saved.savedToast"));
+		};
+		void run().catch((err) => toast.error(errorText(err)));
+	};
+
+	const handleDeleteSavedQuery = (id: string) => {
+		const run = async () => {
+			await getTransport().request("db.saved.delete", { id });
+			setSavedQueries((prev) => prev.filter((q) => q.id !== id));
+		};
+		void run().catch((err) => toast.error(errorText(err)));
+	};
+
+	const sendResultToReport = () => {
+		if (!result || result.columns.length === 0) return;
+		const projectId = selectWorkspaceById(useAppStore.getState(), workspaceId)?.projectId;
+		if (!projectId) return;
+		const header = `| ${result.columns.map((c) => c.name).join(" | ")} |`;
+		const sep = `| ${result.columns.map(() => "---").join(" | ")} |`;
+		const body = result.rows
+			.slice(0, 50)
+			.map(
+				(row) =>
+					`| ${result.columns.map((c) => formatCellValue(row[c.name]).replace(/\|/g, "\\|").replace(/\n/g, " ")).join(" | ")} |`,
+			)
+			.join("\n");
+		const title = `Query Report · ${activeConnection?.profile.name ?? "DB"}`;
+		const content = `# ${title}\n\n\`\`\`sql\n${result.sql}\n\`\`\`\n\n**Rows:** ${result.rowCount} · **Duration:** ${result.durationMs} ms\n\n${header}\n${sep}\n${body}\n`;
+		const run = async () => {
+			const created = await getTransport().request("studio.report.create", {
+				projectId,
+				workspaceId,
+				scope: "project",
+				title,
+				tags: ["database", activeConnection?.profile.engine ?? "sql"],
+				content,
+				createdBy: "user",
+			});
+			openReportTab({ workspaceId, projectId, reportId: created.id, title: created.title });
+		};
+		void run().catch((err) => toast.error(errorText(err)));
+	};
 
 	useEffect(() => {
 		void loadMeta();
@@ -160,6 +236,7 @@ export function DbQueryTab({
 					sql: text,
 					limit,
 					offset: nextOffset,
+					...(dryRun ? { dryRun: true } : {}),
 				});
 				setResult(res);
 				setOffset(nextOffset);
@@ -173,7 +250,7 @@ export function DbQueryTab({
 				setRunning(false);
 			}
 		},
-		[connectionId, limit, sql],
+		[connectionId, dryRun, limit, sql],
 	);
 
 	const runExplain = useCallback(
@@ -211,8 +288,15 @@ export function DbQueryTab({
 	};
 
 	const sortedRows = useMemo(() => {
-		if (!result || !sortCol) return result?.rows ?? [];
-		return [...result.rows].sort((a, b) => {
+		const rawRows = result?.rows ?? [];
+		const q = rowFilter.trim().toLowerCase();
+		const filtered = q
+			? rawRows.filter((row) =>
+					Object.values(row).some((val) => formatCellValue(val).toLowerCase().includes(q)),
+				)
+			: rawRows;
+		if (!result || !sortCol) return filtered;
+		return [...filtered].sort((a, b) => {
 			const av = a[sortCol];
 			const bv = b[sortCol];
 			if (av == null && bv == null) return 0;
@@ -224,7 +308,7 @@ export function DbQueryTab({
 			const cmp = String(av).localeCompare(String(bv));
 			return sortAsc ? cmp : -cmp;
 		});
-	}, [result, sortCol, sortAsc]);
+	}, [result, rowFilter, sortCol, sortAsc]);
 
 	const pageNumber = Math.floor(offset / limit) + 1;
 
@@ -278,6 +362,26 @@ export function DbQueryTab({
 					</Button>
 				)}
 
+				<Button
+					variant={dryRun ? "primary" : "ghost"}
+					size="s"
+					onClick={() => setDryRun((v) => !v)}
+					tooltip={t("db.query.dryRunHint")}
+				>
+					{t("db.query.dryRun")}
+				</Button>
+				{activeConnection?.profile.environment ? (
+					<span className="rounded-sm bg-control-bg px-6 py-2 tr-text-metadata text-text-muted">
+						{DB_ENVIRONMENT_LABELS[activeConnection.profile.environment]}
+					</span>
+				) : null}
+				{activeConnection?.profile.readOnly ? (
+					<span className="inline-flex items-center gap-4 rounded-sm bg-feedback-warning-subtle px-6 py-2 tr-text-metadata text-feedback-warning">
+						<RiLockLine className="size-12" />
+						{t("db.field.readOnly")}
+					</span>
+				) : null}
+
 				<div className="ml-auto flex items-center gap-8">
 					<select
 						className={cn(DB_INPUT_CLASS, "h-control-s w-auto")}
@@ -297,9 +401,29 @@ export function DbQueryTab({
 					<IconButton
 						variant="ghost"
 						size="s"
+						icon={RiSaveLine}
+						label={t("db.saved.save")}
+						onClick={() => setShowSavePrompt((v) => !v)}
+					/>
+					<IconButton
+						variant="ghost"
+						size="s"
+						icon={RiBookmarkLine}
+						label={t("db.saved.title")}
+						onClick={() => {
+							setShowSaved((v) => !v);
+							setShowHistory(false);
+						}}
+					/>
+					<IconButton
+						variant="ghost"
+						size="s"
 						icon={RiHistoryLine}
 						label={t("db.query.history")}
-						onClick={() => setShowHistory((v) => !v)}
+						onClick={() => {
+							setShowHistory((v) => !v);
+							setShowSaved(false);
+						}}
 					/>
 				</div>
 			</div>
@@ -317,6 +441,30 @@ export function DbQueryTab({
 			)}
 
 			<div className="relative border-b border-border-muted p-12">
+				{showSavePrompt ? (
+					<div className="mb-8 flex items-center gap-8">
+						<input
+							className={cn(DB_INPUT_CLASS, "max-w-xs")}
+							value={savingQueryName}
+							onChange={(e) => setSavingQueryName(e.currentTarget.value)}
+							placeholder={t("db.saved.namePlaceholder")}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") handleSaveQuery();
+							}}
+						/>
+						<Button
+							variant="primary"
+							size="s"
+							disabled={!savingQueryName.trim() || !sql.trim()}
+							onClick={handleSaveQuery}
+						>
+							{t("common.save")}
+						</Button>
+						<Button variant="ghost" size="s" onClick={() => setShowSavePrompt(false)}>
+							{t("common.cancel")}
+						</Button>
+					</div>
+				) : null}
 				<textarea
 					className={cn(DB_TEXTAREA_CLASS, "h-[140px] resize-y")}
 					value={sql}
@@ -329,6 +477,40 @@ export function DbQueryTab({
 					}
 					spellCheck={false}
 				/>
+				{showSaved && (
+					<div className="absolute right-12 top-12 z-20 flex max-h-[260px] w-[380px] flex-col overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-8">
+						<div className="mb-4 text-text-muted tr-text-metadata">{t("db.saved.title")}</div>
+						{savedQueries.length === 0 ? (
+							<div className="p-8 text-text-subtle tr-text-metadata">{t("db.saved.empty")}</div>
+						) : (
+							savedQueries.map((item) => (
+								<div
+									key={item.id}
+									className="flex items-start gap-6 rounded-sm p-6 hover:bg-control-bg-hovered"
+								>
+									<button
+										type="button"
+										onClick={() => {
+											setSql(item.sql);
+											setShowSaved(false);
+										}}
+										className="flex min-w-0 flex-1 flex-col gap-2 text-left"
+									>
+										<span className="truncate text-text-default tr-text-ui">{item.name}</span>
+										<span className="truncate text-text-subtle tr-code-text">{item.sql}</span>
+									</button>
+									<IconButton
+										icon={RiDeleteBinLine}
+										label={t("common.delete")}
+										variant="ghost"
+										size="s"
+										onClick={() => handleDeleteSavedQuery(item.id)}
+									/>
+								</div>
+							))
+						)}
+					</div>
+				)}
 				{showHistory && (
 					<div className="absolute right-12 top-12 z-20 flex max-h-[260px] w-[380px] flex-col overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-8">
 						<div className="mb-4 text-text-muted tr-text-metadata">{t("db.query.history")}</div>
@@ -439,12 +621,25 @@ export function DbQueryTab({
 				)}
 
 				{result && activeView === "results" && (
-					<div className="flex items-center gap-12 text-text-muted tr-text-metadata">
+					<div className="flex flex-wrap items-center gap-8 text-text-muted tr-text-metadata">
+						<div className="relative flex items-center">
+							<RiSearchLine className="pointer-events-none absolute left-8 size-12 text-text-subtle" />
+							<input
+								className={cn(DB_INPUT_CLASS, "h-control-s w-44 pl-24")}
+								value={rowFilter}
+								onChange={(e) => setRowFilter(e.currentTarget.value)}
+								placeholder={t("db.query.filterRows")}
+							/>
+						</div>
 						<span className="flex items-center gap-4">
 							<RiTimeLine className="size-12" />
 							{result.durationMs} ms
 						</span>
-						<span>{t("db.query.rows", { count: result.rowCount })}</span>
+						<span>{t("db.query.rows", { count: sortedRows.length })}</span>
+						<Button variant="ghost" size="s" onClick={sendResultToReport}>
+							<RiFileTextLine className="size-12" />
+							{t("db.query.sendToReport")}
+						</Button>
 						<Button
 							variant="ghost"
 							size="s"

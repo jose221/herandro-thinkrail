@@ -30,5 +30,9 @@ test("registers explicit Android emulator tools only for Pi sessions", () => {
 		"android_emulator_current_activity",
 		"android_emulator_launch_app",
 		"android_emulator_list_packages",
+		"android_emulator_stop_app",
+		"android_emulator_clear_app_data",
+		"android_emulator_uninstall_apk",
+		"android_emulator_open_url",
 	]);
 });

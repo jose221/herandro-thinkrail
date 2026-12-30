@@ -1247,6 +1247,58 @@ export class AndroidEmulatorManager {
 		return { launched: trimmedPkg };
 	}
 
+	async stopApp(packageName: string): Promise<{ stopped: string }> {
+		const trimmedPkg = packageName.trim();
+		if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(trimmedPkg)) {
+			throw new Error("Invalid Android package name.");
+		}
+		const active = await this.requireRunning();
+		this.touch(active);
+		await this.runDeviceAction(active.serial, ["shell", "am", "force-stop", trimmedPkg]);
+		return { stopped: trimmedPkg };
+	}
+
+	async clearAppData(packageName: string): Promise<{ cleared: string }> {
+		const trimmedPkg = packageName.trim();
+		if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(trimmedPkg)) {
+			throw new Error("Invalid Android package name.");
+		}
+		const active = await this.requireRunning();
+		this.touch(active);
+		await this.runDeviceAction(active.serial, ["shell", "pm", "clear", trimmedPkg]);
+		return { cleared: trimmedPkg };
+	}
+
+	async uninstallApp(packageName: string): Promise<{ uninstalled: string }> {
+		const trimmedPkg = packageName.trim();
+		if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(trimmedPkg)) {
+			throw new Error("Invalid Android package name.");
+		}
+		const active = await this.requireRunning();
+		this.touch(active);
+		await this.runDeviceAction(active.serial, ["uninstall", trimmedPkg]);
+		return { uninstalled: trimmedPkg };
+	}
+
+	async openUrl(url: string): Promise<{ opened: string }> {
+		const trimmed = url.trim();
+		if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+			throw new Error("Invalid URL or deep link scheme.");
+		}
+		const active = await this.requireRunning();
+		this.touch(active);
+		await this.runDeviceAction(active.serial, [
+			"shell",
+			"am",
+			"start",
+			"-a",
+			"android.intent.action.VIEW",
+			"-d",
+			trimmed,
+		]);
+		return { opened: trimmed };
+	}
+
 	async listPackages(thirdPartyOnly = true): Promise<{ packages: string[]; truncated: boolean }> {
 		const active = await this.requireRunning();
 		this.touch(active);

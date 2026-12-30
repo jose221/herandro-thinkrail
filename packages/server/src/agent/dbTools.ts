@@ -1,19 +1,26 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
+	compactDbSchema,
+	compareDbSchemas,
 	deleteDbConnection,
+	detectProjectDbConfigs,
 	disconnectDb,
 	explainDbQuery,
 	inspectDbSchema,
 	listDbConnectionItems,
 	listDbHistory,
+	listDbSavedQueries,
+	requireDbConnection,
 	runDbQuery,
+	sampleDbTable,
 	saveDbConnection,
+	saveDbSavedQuery,
 	testDbConnection,
 } from "../database";
 import { listSshHosts } from "../ssh";
 import { publishToolReveal } from "./toolReveal";
-import { workspaceIdAt } from "./workspaceTools";
+import { workspaceContextAt, workspaceIdAt } from "./workspaceTools";
 
 const EngineSchema = Type.Union([
 	Type.Literal("postgres"),
@@ -38,6 +45,13 @@ const IdSchema = Type.Object({
 	}),
 });
 
+const EnvironmentSchema = Type.Union([
+	Type.Literal("local"),
+	Type.Literal("dev"),
+	Type.Literal("staging"),
+	Type.Literal("prod"),
+]);
+
 const CreateSchema = Type.Object({
 	id: Type.Optional(Type.String({ description: "Existing connection id to update." })),
 	name: Type.String({ minLength: 1, maxLength: 120 }),
@@ -53,6 +67,10 @@ const CreateSchema = Type.Object({
 		Type.String({ description: "Stored write-only in the host secret store." }),
 	),
 	ssl: Type.Optional(Type.Boolean()),
+	environment: Type.Optional(EnvironmentSchema),
+	readOnly: Type.Optional(
+		Type.Boolean({ description: "Block mutating DML/DDL statements on this connection." }),
+	),
 	filePath: Type.Optional(Type.String({ description: "SQLite file path." })),
 	sshHostAlias: Type.Optional(
 		Type.String({ description: "Existing SSH host alias (from ssh_list_hosts) for mode='ssh'." }),
@@ -64,6 +82,12 @@ const CreateSchema = Type.Object({
 const InspectSchema = Type.Object({
 	connectionId: Type.String({ minLength: 1 }),
 	schema: Type.Optional(Type.String({ description: "Optional schema/database filter." })),
+	compact: Type.Optional(
+		Type.Boolean({
+			description:
+				"Return compact schema notation (recommended for large databases to save tokens).",
+		}),
+	),
 });
 
 const QuerySchema = Type.Object({
@@ -75,6 +99,12 @@ const QuerySchema = Type.Object({
 	}),
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000 })),
 	offset: Type.Optional(Type.Integer({ minimum: 0 })),
+	dryRun: Type.Optional(
+		Type.Boolean({
+			description:
+				"Validate SQL inside BEGIN ... ROLLBACK without persisting changes (Postgres/MySQL/SQLite).",
+		}),
+	),
 });
 
 const ExplainSchema = Type.Object({
@@ -120,6 +150,8 @@ export function dbToolsExtension(pi: ExtensionAPI): void {
 					name: profile.name,
 					engine: profile.engine,
 					mode: profile.mode,
+					environment: profile.environment ?? "dev",
+					readOnly: Boolean(profile.readOnly),
 					host: profile.host,
 					port: profile.port,
 					database: profile.database,
@@ -211,11 +243,12 @@ export function dbToolsExtension(pi: ExtensionAPI): void {
 		name: "db_inspect_schema",
 		label: "Inspect Database Schema",
 		description:
-			"Lazily connect if needed and inspect schemas, tables, views, columns, primary keys, foreign keys, and indexes (or Redis keyspace prefixes).",
+			"Lazily connect via the host pool (works even when the workspace is sandboxed) and inspect schemas, tables, views, columns, primary keys, foreign keys, and indexes. Pass compact=true on large schemas to save tokens.",
 		parameters: InspectSchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			revealDatabase(ctx.cwd);
-			return json(await inspectDbSchema(params.connectionId, params.schema));
+			const schema = await inspectDbSchema(params.connectionId, params.schema);
+			return json(params.compact ? compactDbSchema(schema) : schema);
 		},
 	});
 
@@ -223,7 +256,7 @@ export function dbToolsExtension(pi: ExtensionAPI): void {
 		name: "db_query",
 		label: "Query Database",
 		description:
-			"Run a SQL query or Redis command using the single shared global pool for the connection. Supports limit/offset pagination and returns columns, rows, rowCount, hasMore, and durationMs.",
+			"Run a SQL query or Redis command using the ThinkRail HOST global pool (reaches localhost:5432/6379 even when commands are sandboxed). Respects Read-Only connections and supports dryRun=true (BEGIN ... ROLLBACK) to validate DML/DDL safely.",
 		parameters: QuerySchema,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			revealDatabase(ctx.cwd);
@@ -233,7 +266,126 @@ export function dbToolsExtension(pi: ExtensionAPI): void {
 					sql: params.sql,
 					...(params.limit !== undefined ? { limit: params.limit } : {}),
 					...(params.offset !== undefined ? { offset: params.offset } : {}),
+					...(params.dryRun !== undefined ? { dryRun: params.dryRun } : {}),
 					source: "agent",
+				}),
+			);
+		},
+	});
+
+	pi.registerTool({
+		name: "db_sample_table",
+		label: "Sample Database Table",
+		description:
+			"Inspect a table's columns, foreign keys, and up to 25 sample rows in one call with automatic redaction of sensitive columns (password, token, secret, hash, api_key).",
+		parameters: Type.Object({
+			connectionId: Type.String({ minLength: 1 }),
+			table: Type.String({ minLength: 1 }),
+			schema: Type.Optional(Type.String()),
+			limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 25 })),
+		}),
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			revealDatabase(ctx.cwd);
+			return json(
+				await sampleDbTable({
+					id: params.connectionId,
+					table: params.table,
+					...(params.schema ? { schema: params.schema } : {}),
+					...(params.limit !== undefined ? { limit: params.limit } : {}),
+				}),
+			);
+		},
+	});
+
+	pi.registerTool({
+		name: "db_schema_diff",
+		label: "Compare Database Schemas",
+		description:
+			"Compare two global database connections (e.g. Local vs VPS/Staging) and return missing/extra/modified tables & columns plus suggested migration SQL.",
+		parameters: Type.Object({
+			sourceConnectionId: Type.String({ minLength: 1 }),
+			targetConnectionId: Type.String({ minLength: 1 }),
+			schema: Type.Optional(Type.String()),
+		}),
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			revealDatabase(ctx.cwd);
+			const srcProfile = requireDbConnection(params.sourceConnectionId);
+			const tgtProfile = requireDbConnection(params.targetConnectionId);
+			const [source, target] = await Promise.all([
+				inspectDbSchema(params.sourceConnectionId, params.schema),
+				inspectDbSchema(params.targetConnectionId, params.schema),
+			]);
+			return json(
+				compareDbSchemas({
+					source,
+					sourceName: srcProfile.name,
+					target,
+					targetName: tgtProfile.name,
+				}),
+			);
+		},
+	});
+
+	pi.registerTool({
+		name: "db_detect_project_config",
+		label: "Detect Project DB Config",
+		description:
+			"Scan the workspace's .env, application.yml/properties, and docker-compose files for database engine/host/port/database metadata without ever exposing passwords.",
+		parameters: EmptySchema,
+		async execute(_id, _params, _signal, _onUpdate, ctx) {
+			const ws = workspaceContextAt(ctx.cwd);
+			return json(detectProjectDbConfigs(ws.worktreePath));
+		},
+	});
+
+	pi.registerTool({
+		name: "db_list_saved_queries",
+		label: "List Saved DB Queries",
+		description: "List reusable saved SQL/Redis queries for the current project or connection.",
+		parameters: Type.Object({
+			connectionId: Type.Optional(Type.String()),
+			search: Type.Optional(Type.String()),
+		}),
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			let projectId: string | undefined;
+			try {
+				projectId = workspaceContextAt(ctx.cwd).projectId;
+			} catch {}
+			return json(
+				listDbSavedQueries({
+					...(params.connectionId ? { connectionId: params.connectionId } : {}),
+					...(projectId ? { projectId } : {}),
+					...(params.search ? { search: params.search } : {}),
+				}),
+			);
+		},
+	});
+
+	pi.registerTool({
+		name: "db_save_query",
+		label: "Save DB Query",
+		description:
+			"Save a reusable SQL/Redis query (supports {{param}} placeholders) so the user can run it later from Database Explorer.",
+		parameters: Type.Object({
+			name: Type.String({ minLength: 1, maxLength: 120 }),
+			sql: Type.String({ minLength: 1, maxLength: 20_000 }),
+			description: Type.Optional(Type.String({ maxLength: 400 })),
+			connectionId: Type.Optional(Type.String()),
+			tags: Type.Optional(Type.Array(Type.String({ maxLength: 32 }), { maxItems: 12 })),
+		}),
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			let projectId: string | undefined;
+			try {
+				projectId = workspaceContextAt(ctx.cwd).projectId;
+			} catch {}
+			return json(
+				saveDbSavedQuery({
+					name: params.name,
+					sql: params.sql,
+					...(params.description ? { description: params.description } : {}),
+					...(params.connectionId ? { connectionId: params.connectionId } : {}),
+					...(projectId ? { projectId } : {}),
+					...(params.tags ? { tags: params.tags } : {}),
 				}),
 			);
 		},

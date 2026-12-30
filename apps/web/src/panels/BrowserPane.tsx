@@ -1644,6 +1644,35 @@ export function BrowserPane({ workspaceId }: { workspaceId: string }) {
 								busy={annotatingBusy}
 								onCancel={() => setAnnotatingFrame(null)}
 								onSend={sendAnnotatedCapture}
+								onSaveToStudio={async (annotated, notes) => {
+									const projectId =
+										Object.values(useAppStore.getState().workspaces)
+											.flat()
+											.find((w) => w?.id === workspaceId)?.projectId ?? "";
+									if (!projectId) return;
+									setAnnotatingBusy(true);
+									try {
+										const saved = await getTransport().request("studio.media.save", {
+											projectId,
+											workspaceId,
+											scope: "project",
+											title: activeTab?.title || t("studio.media.browserCaptureTitle"),
+											source: "annotated",
+											mimeType: annotated.mimeType === "image/jpeg" ? "image/jpeg" : "image/png",
+											dataBase64: annotated.data,
+											width: annotated.width,
+											height: annotated.height,
+											tags: ["browser"],
+											...(notes.length > 0 ? { notes: notes.join("\n") } : {}),
+										});
+										setAnnotatingFrame(null);
+										toast.success(t("studio.media.httpCardSaved", { title: saved.title }));
+									} catch (err) {
+										toast.error(errorText(err));
+									} finally {
+										setAnnotatingBusy(false);
+									}
+								}}
 							/>
 						</div>
 					) : (

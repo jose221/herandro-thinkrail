@@ -5,12 +5,14 @@ import {
 	RiFileLine as FileIcon,
 	RiAttachment2 as Paperclip,
 	RiFilePdf2Line as PdfFileIcon,
+	RiMarkPenLine,
 	RiFileTextLine as TextFileIcon,
 	RiFileVideoLine as VideoFileIcon,
 	RiCloseLine as X,
 } from "@remixicon/react";
 import {
 	attachmentImageType,
+	type CaptureFrame,
 	type NativeClipboardContent,
 	type NativeClipboardFile,
 	REQUEST_IMAGE_BASE64_BUDGET,
@@ -32,6 +34,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
+import { CaptureAnnotator } from "../components/CaptureAnnotator";
 import { fileToAttachedImage } from "../components/imageAttachment";
 import { randomUuid } from "../lib";
 import {
@@ -79,6 +83,7 @@ export interface PromptImagesController {
 	addFiles: (files: File[]) => void;
 	addClipboard: (content: NativeClipboardContent) => void;
 	remove: (id: string) => void;
+	updateImage?: (id: string, frame: CaptureFrame) => void;
 	restore: (attachments: ChatAttachment[]) => void;
 	holdForUpload: (upload: AbortController) => () => void;
 	cancelUpload: () => void;
@@ -382,6 +387,29 @@ export function usePromptImages(
 		update(newPromptImagesState);
 	}, [update]);
 
+	const updateImage = useCallback(
+		(id: string, frame: CaptureFrame) => {
+			update((current) => ({
+				...current,
+				images: current.images.map((img) =>
+					img.id === id
+						? {
+								...img,
+								width: frame.width,
+								height: frame.height,
+								content: {
+									type: "image",
+									mimeType: frame.mimeType,
+									data: frame.data,
+								},
+							}
+						: img,
+				),
+			}));
+		},
+		[update],
+	);
+
 	return {
 		images,
 		files,
@@ -392,6 +420,7 @@ export function usePromptImages(
 		addFiles,
 		addClipboard,
 		remove,
+		updateImage,
 		restore,
 		holdForUpload,
 		cancelUpload,
@@ -530,6 +559,7 @@ export function PromptImageChips({
 	const destination = FILE_DESTINATION[filesTo];
 	const items = chipItems(controller);
 	const [activeId, setActiveId] = useState<string | null>(null);
+	const [editingImage, setEditingImage] = useState<PromptImage | null>(null);
 	const chipRefs = useRef(new Map<string, HTMLDivElement>());
 	const pendingFocus = useRef<string | null>(null);
 	const active = items.find((item) => item.id === activeId) ?? items[0];
@@ -633,7 +663,21 @@ export function PromptImageChips({
 					}
 					label={image.name}
 					meta={image.width && image.height ? ` · ${image.width}×${image.height}` : undefined}
-					trailing={removeButton(t("chat.promptImages.remove"))}
+					trailing={
+						<span className="inline-flex items-center gap-2">
+							{controller.updateImage ? (
+								<IconButton
+									icon={RiMarkPenLine}
+									size="s"
+									tabIndex={-1}
+									label={t("chat.promptImages.annotate")}
+									disabled={held}
+									onClick={() => setEditingImage(image)}
+								/>
+							) : null}
+							{removeButton(t("chat.promptImages.remove"))}
+						</span>
+					}
 				/>
 			);
 		}
@@ -725,6 +769,29 @@ export function PromptImageChips({
 					}
 				/>
 			) : null}
+			{editingImage && controller.updateImage && typeof document !== "undefined"
+				? createPortal(
+						<div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-16">
+							<div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-border-default bg-container-elevated-bg p-12">
+								<CaptureAnnotator
+									frame={{
+										mimeType:
+											editingImage.content.mimeType === "image/jpeg" ? "image/jpeg" : "image/png",
+										data: editingImage.content.data,
+										width: editingImage.width ?? 1280,
+										height: editingImage.height ?? 720,
+									}}
+									onCancel={() => setEditingImage(null)}
+									onSend={(annotated) => {
+										controller.updateImage?.(editingImage.id, annotated);
+										setEditingImage(null);
+									}}
+								/>
+							</div>
+						</div>,
+						document.body,
+					)
+				: null}
 		</div>
 	);
 }

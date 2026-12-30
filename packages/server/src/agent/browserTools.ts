@@ -352,4 +352,80 @@ export function browserToolsExtension(pi: ExtensionAPI): void {
 			return json(endpoint);
 		},
 	});
+	pi.registerTool({
+		name: "browser_wait_for",
+		label: "Browser Wait For",
+		description:
+			"Wait until a CSS selector appears or text becomes visible on the live Chromium page (up to timeoutMs, default 10000).",
+		parameters: Type.Object({
+			selector: Type.Optional(Type.String({ minLength: 1, maxLength: 1_000 })),
+			text: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+			timeoutMs: Type.Optional(Type.Integer({ minimum: 200, maximum: 30_000 })),
+		}),
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			if (!params.selector && !params.text) {
+				throw new Error("Provide either selector or text to wait for.");
+			}
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			const timeoutMs = params.timeoutMs ?? 10_000;
+			const start = Date.now();
+			const checkExpr = params.selector
+				? `Boolean(document.querySelector(${JSON.stringify(params.selector)}))`
+				: `Boolean(document.body && document.body.innerText.includes(${JSON.stringify(params.text ?? "")}))`;
+			while (Date.now() - start < timeoutMs) {
+				const found = await browserEngineEvaluate(workspaceId, checkExpr).catch(() => false);
+				if (
+					found === true ||
+					(found &&
+						typeof found === "object" &&
+						"value" in found &&
+						(found as { value?: unknown }).value === true)
+				) {
+					return json({ ok: true, waitedMs: Date.now() - start });
+				}
+				await new Promise((r) => setTimeout(r, 250));
+			}
+			return json({ ok: false, timeout: true, waitedMs: Date.now() - start });
+		},
+	});
+	pi.registerTool({
+		name: "browser_scroll",
+		label: "Browser Scroll",
+		description:
+			"Scroll the live browser page by direction ('up', 'down', 'top', 'bottom'), pixel amount, or bring a CSS selector into view.",
+		parameters: Type.Object({
+			direction: Type.Optional(
+				Type.Union([
+					Type.Literal("up"),
+					Type.Literal("down"),
+					Type.Literal("top"),
+					Type.Literal("bottom"),
+				]),
+			),
+			pixels: Type.Optional(Type.Integer({ minimum: 50, maximum: 5_000 })),
+			selector: Type.Optional(Type.String({ minLength: 1, maxLength: 1_000 })),
+		}),
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			const workspaceId = workspaceIdAt(ctx.cwd);
+			if (params.selector) {
+				await browserEngineEvaluate(
+					workspaceId,
+					`(() => { const el = document.querySelector(${JSON.stringify(params.selector)}); if (el) el.scrollIntoView({ behavior: "instant", block: "center" }); return Boolean(el); })()`,
+				);
+				return json({ ok: true, selector: params.selector });
+			}
+			const px = params.pixels ?? 500;
+			const dir = params.direction ?? "down";
+			const script =
+				dir === "top"
+					? "window.scrollTo(0, 0)"
+					: dir === "bottom"
+						? "window.scrollTo(0, document.documentElement.scrollHeight)"
+						: dir === "up"
+							? `window.scrollBy(0, -${px})`
+							: `window.scrollBy(0, ${px})`;
+			await browserEngineEvaluate(workspaceId, script);
+			return json({ ok: true, direction: dir, pixels: px });
+		},
+	});
 }

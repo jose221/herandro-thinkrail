@@ -255,16 +255,23 @@ import { deleteCapture, saveCapture } from "../captures";
 import { forgetWorkspaceChanges, revertChange, undoChange } from "../changes";
 import {
 	clearDbHistory,
+	compareDbSchemas,
 	connectDb,
 	deleteDbConnection,
+	deleteDbSavedQuery,
+	detectProjectDbConfigs,
 	disconnectAllDatabases,
 	disconnectDb,
 	explainDbQuery,
 	inspectDbSchema,
 	listDbConnectionItems,
 	listDbHistory,
+	listDbSavedQueries,
+	requireDbConnection,
 	runDbQuery,
+	sampleDbTable,
 	saveDbConnection,
+	saveDbSavedQuery,
 	testDbConnection,
 } from "../database";
 import {
@@ -2606,13 +2613,14 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"db.schema.inspect": ({ id, schema }) => inspectDbSchema(id, schema),
-	"db.query.run": ({ id, sql, limit, offset }) =>
+	"db.query.run": ({ id, sql, limit, offset, dryRun }) =>
 		runDbQuery({
 			id,
 			sql,
 			source: "user",
 			...(limit !== undefined ? { limit } : {}),
 			...(offset !== undefined ? { offset } : {}),
+			...(dryRun !== undefined ? { dryRun } : {}),
 		}),
 	"db.query.explain": ({ id, sql, analyze }) =>
 		explainDbQuery({ id, sql, ...(analyze !== undefined ? { analyze } : {}) }),
@@ -2625,6 +2633,31 @@ const handlers: WsHandlers = {
 		clearDbHistory(connectionId);
 		return { ok: true } as const;
 	},
+	"db.saved.list": (params) => listDbSavedQueries(params),
+	"db.saved.save": ({ input }) => saveDbSavedQuery(input),
+	"db.saved.delete": ({ id }) => {
+		deleteDbSavedQuery(id);
+		return { ok: true } as const;
+	},
+	"db.schema.diff": async ({ sourceId, targetId, schema }) => {
+		const srcProfile = requireDbConnection(sourceId);
+		const tgtProfile = requireDbConnection(targetId);
+		const [source, target] = await Promise.all([
+			inspectDbSchema(sourceId, schema),
+			inspectDbSchema(targetId, schema),
+		]);
+		return compareDbSchemas({
+			source,
+			sourceName: srcProfile.name,
+			target,
+			targetName: tgtProfile.name,
+		});
+	},
+	"db.config.detect": ({ workspaceId }) => {
+		const ws = getWorkspace(workspaceId);
+		return detectProjectDbConfigs(ws.worktreePath);
+	},
+	"db.table.sample": (params) => sampleDbTable(params),
 	"studio.report.list": (params) => listReports(params),
 	"studio.report.get": ({ id, projectId, workspaceId }) => getReport(id, projectId, workspaceId),
 	"studio.report.create": (params) => createReport(params),

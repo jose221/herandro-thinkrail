@@ -1372,6 +1372,35 @@ export function AndroidEmulatorPane({ workspaceId }: { workspaceId: string }) {
 								busy={annotatingBusy}
 								onCancel={() => setAnnotatingFrame(null)}
 								onSend={sendAnnotatedScreen}
+								onSaveToStudio={async (annotated, notes) => {
+									const projectId =
+										Object.values(useAppStore.getState().workspaces)
+											.flat()
+											.find((w) => w?.id === workspaceId)?.projectId ?? "";
+									if (!projectId) return;
+									setAnnotatingBusy(true);
+									try {
+										const saved = await getTransport().request("studio.media.save", {
+											projectId,
+											workspaceId,
+											scope: "project",
+											title: t("studio.media.androidCaptureTitle"),
+											source: "annotated",
+											mimeType: "image/png",
+											dataBase64: annotated.data,
+											width: annotated.width,
+											height: annotated.height,
+											tags: ["android"],
+											...(notes.length > 0 ? { notes: notes.join("\n") } : {}),
+										});
+										setAnnotatingFrame(null);
+										toast.success(t("studio.media.httpCardSaved", { title: saved.title }));
+									} catch (err) {
+										toast.error(errorText(err));
+									} finally {
+										setAnnotatingBusy(false);
+									}
+								}}
 							/>
 						) : (
 							<div className="flex min-w-0 justify-center overflow-hidden rounded-md bg-container-terminal-bg p-12">

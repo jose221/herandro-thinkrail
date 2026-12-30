@@ -7,8 +7,10 @@ import {
 	RiDeleteBinLine,
 	RiEditLine,
 	RiGitForkLine,
+	RiGitMergeLine,
 	RiKey2Line,
 	RiLinkM,
+	RiLockLine,
 	RiPlugLine,
 	RiRefreshLine,
 	RiServerLine,
@@ -22,7 +24,11 @@ import type {
 	DbSchemaInfo,
 	DbTableInfo,
 } from "@thinkrail/contracts";
-import { DATABASE_PROTOCOL_VERSION } from "@thinkrail/contracts";
+import {
+	DATABASE_PROTOCOL_VERSION,
+	DB_ENVIRONMENT_LABELS,
+	type DbEnvironment,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
@@ -31,8 +37,16 @@ import { toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DbConnectionDialog } from "./DbConnectionDialog";
+import { DbSchemaDiffDialog } from "./DbSchemaDiffDialog";
 import { DbTableEditorDialog } from "./DbTableEditorDialog";
 import { DB_ENGINE_SHORT, defaultSelectSql, openDbDiagramTab, openDbQueryTab } from "./shared";
+
+const ENV_BADGE_CLASS: Record<DbEnvironment, string> = {
+	local: "bg-control-bg text-text-muted",
+	dev: "bg-primary-subtle text-primary",
+	staging: "bg-feedback-warning-subtle text-feedback-warning",
+	prod: "bg-feedback-error-subtle text-feedback-error",
+};
 
 export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
@@ -43,6 +57,7 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 	const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 	const [loadingId, setLoadingId] = useState<string | null>(null);
 	const [dialogOpen, setDialogOpen] = useState(false);
+	const [diffOpen, setDiffOpen] = useState(false);
 	const [editing, setEditing] = useState<DbConnectionProfile | null>(null);
 	const [deleting, setDeleting] = useState<DbConnectionProfile | null>(null);
 	const [editingTable, setEditingTable] = useState<{
@@ -170,6 +185,14 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 					<IconButton
 						variant="ghost"
 						size="s"
+						icon={RiGitMergeLine}
+						label={t("db.diff.title")}
+						disabled={items.length < 2}
+						onClick={() => setDiffOpen(true)}
+					/>
+					<IconButton
+						variant="ghost"
+						size="s"
 						icon={RiShutDownLine}
 						label={t("db.action.disconnectAll")}
 						onClick={() => void disconnectAll()}
@@ -236,6 +259,22 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 											<span className="shrink-0 rounded-sm bg-control-bg px-4 text-text-muted tr-text-metadata">
 												{DB_ENGINE_SHORT[profile.engine]}
 											</span>
+											{profile.environment ? (
+												<span
+													className={cn(
+														"shrink-0 rounded-sm px-4 tr-text-metadata",
+														ENV_BADGE_CLASS[profile.environment],
+													)}
+												>
+													{DB_ENVIRONMENT_LABELS[profile.environment]}
+												</span>
+											) : null}
+											{profile.readOnly ? (
+												<RiLockLine
+													className="size-12 shrink-0 text-feedback-warning"
+													aria-label={t("db.field.readOnly")}
+												/>
+											) : null}
 											<span className="truncate text-text-default tr-text-ui">{profile.name}</span>
 										</button>
 
@@ -433,6 +472,13 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 				onApplied={() => {
 					if (editingTable) void refreshSchema(editingTable.connectionId);
 				}}
+			/>
+
+			<DbSchemaDiffDialog
+				open={diffOpen}
+				workspaceId={workspaceId}
+				connections={items}
+				onClose={() => setDiffOpen(false)}
 			/>
 		</div>
 	);

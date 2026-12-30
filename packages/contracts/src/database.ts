@@ -4,6 +4,15 @@ export type DbConnectionMode = "localhost" | "direct" | "ssh";
 
 export type DbConnectionState = "disconnected" | "connecting" | "connected" | "error";
 
+export type DbEnvironment = "local" | "dev" | "staging" | "prod";
+
+export const DB_ENVIRONMENT_LABELS: Record<DbEnvironment, string> = {
+	local: "Local",
+	dev: "Dev",
+	staging: "Staging",
+	prod: "Prod",
+};
+
 export const DB_DEFAULT_PORTS: Record<DbEngine, number> = {
 	postgres: 5432,
 	mysql: 3306,
@@ -33,6 +42,8 @@ export interface DbConnectionProfile {
 	username: string;
 	hasPassword: boolean;
 	ssl: boolean;
+	environment?: DbEnvironment;
+	readOnly?: boolean;
 	filePath?: string;
 	sshHostId?: string;
 	sshHostAlias?: string;
@@ -58,6 +69,8 @@ export interface DbConnectionInput {
 	password?: string;
 	clearPassword?: boolean;
 	ssl?: boolean;
+	environment?: DbEnvironment;
+	readOnly?: boolean;
 	filePath?: string;
 	sshHostId?: string;
 	sshLocalPort?: number;
@@ -179,4 +192,78 @@ export interface DbHistoryEntry {
 	error?: string;
 	source: "user" | "agent";
 	executedAt: number;
+}
+
+export interface DbSavedQuery {
+	id: string;
+	name: string;
+	sql: string;
+	description?: string;
+	connectionId?: string;
+	projectId?: string;
+	tags: string[];
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface DbSavedQueryInput {
+	id?: string;
+	name: string;
+	sql: string;
+	description?: string;
+	connectionId?: string;
+	projectId?: string;
+	tags?: string[];
+}
+
+export interface DbColumnDiff {
+	column: string;
+	kind: "missing-in-target" | "extra-in-target" | "type-changed" | "nullable-changed";
+	sourceType?: string;
+	targetType?: string;
+	sourceNullable?: boolean;
+	targetNullable?: boolean;
+}
+
+export interface DbTableDiff {
+	schema: string;
+	table: string;
+	kind: "missing-in-target" | "extra-in-target" | "modified";
+	columns: DbColumnDiff[];
+}
+
+export interface DbSchemaDiffResult {
+	sourceConnectionId: string;
+	sourceName: string;
+	targetConnectionId: string;
+	targetName: string;
+	tables: DbTableDiff[];
+	summary: {
+		missingTables: number;
+		extraTables: number;
+		modifiedTables: number;
+	};
+	migrationSql: string;
+	comparedAt: number;
+}
+
+export interface DbDetectedConfig {
+	file: string;
+	engine: DbEngine;
+	host?: string;
+	port?: number;
+	database?: string;
+	username?: string;
+	hasPasswordConfigured: boolean;
+	notes?: string;
+}
+
+export interface DbTableSampleResult {
+	connectionId: string;
+	schema: string;
+	table: string;
+	columns: DbColumnInfo[];
+	foreignKeys: DbForeignKey[];
+	rows: Array<Record<string, unknown>>;
+	redactedColumns: string[];
 }

@@ -20,6 +20,7 @@ import {
 	type DbDriverSession,
 	type DbResolvedConfig,
 } from "./drivers/types";
+import { isMutatingDbCommand, redactSensitiveRow } from "./helpers";
 import { appendDbHistory } from "./history";
 import { dbSecretStore } from "./secrets";
 import { buildProfileFromInput, listDbConnections, requireDbConnection } from "./store";
@@ -256,15 +257,42 @@ export async function runDbQuery(params: {
 	limit?: number;
 	offset?: number;
 	source?: "user" | "agent";
+	dryRun?: boolean;
 }): Promise<DbQueryResult> {
 	const trimmed = params.sql.trim();
 	if (!trimmed) throw new Error("Query cannot be empty.");
 	const profile = requireDbConnection(params.id);
+	if (profile.readOnly && isMutatingDbCommand(trimmed, profile.engine)) {
+		throw new Error(
+			`Connection "${profile.name}" is marked Read-Only. Disable Read-Only in connection settings to run mutating statements.`,
+		);
+	}
 	const limit = clampLimit(params.limit);
 	const offset = clampOffset(params.offset);
 	const start = performance.now();
 	try {
 		const entry = await ensureConnected(params.id);
+		if (params.dryRun && profile.engine !== "redis" && profile.engine !== "mssql") {
+			await entry.session.query("BEGIN", 1, 0);
+			try {
+				const result = await entry.session.query(trimmed, limit, offset);
+				await entry.session.query("ROLLBACK", 1, 0).catch(() => {});
+				appendDbHistory({
+					connectionId: profile.id,
+					connectionName: profile.name,
+					engine: profile.engine,
+					sql: `[DRY-RUN] ${trimmed}`,
+					durationMs: result.durationMs,
+					rowCount: result.rowCount,
+					ok: true,
+					source: params.source ?? "user",
+				});
+				return { ...result, command: `${result.command ?? "QUERY"} (DRY-RUN ROLLED BACK)` };
+			} catch (err) {
+				await entry.session.query("ROLLBACK", 1, 0).catch(() => {});
+				throw err;
+			}
+		}
 		const result = await entry.session.query(trimmed, limit, offset);
 		appendDbHistory({
 			connectionId: profile.id,
@@ -303,4 +331,63 @@ export async function explainDbQuery(params: {
 	if (!trimmed) throw new Error("Query cannot be empty.");
 	const entry = await ensureConnected(params.id);
 	return entry.session.explain(trimmed, Boolean(params.analyze));
+}
+
+export async function sampleDbTable(params: {
+	id: string;
+	schema?: string;
+	table: string;
+	limit?: number;
+}): Promise<{
+	connectionId: string;
+	schema: string;
+	table: string;
+	columns: import("@thinkrail/contracts").DbColumnInfo[];
+	foreignKeys: import("@thinkrail/contracts").DbForeignKey[];
+	rows: Array<Record<string, unknown>>;
+	redactedColumns: string[];
+}> {
+	const profile = requireDbConnection(params.id);
+	const schemaInfo = await inspectDbSchema(params.id, params.schema);
+	const target = schemaInfo.tables.find(
+		(t) =>
+			t.name.toLowerCase() === params.table.trim().toLowerCase() &&
+			(!params.schema || t.schema.toLowerCase() === params.schema.trim().toLowerCase()),
+	);
+	if (!target) {
+		throw new Error(`Table not found: ${params.schema ? `${params.schema}.` : ""}${params.table}`);
+	}
+	const sampleLimit = Math.min(Math.max(Math.trunc(params.limit ?? 5), 1), 25);
+	const sql =
+		profile.engine === "redis"
+			? `KEYS ${target.name}`
+			: profile.engine === "mssql"
+				? `SELECT TOP ${sampleLimit} * FROM [${target.schema}].[${target.name}]`
+				: profile.engine === "mysql"
+					? `SELECT * FROM \`${target.schema}\`.\`${target.name}\` LIMIT ${sampleLimit}`
+					: profile.engine === "sqlite"
+						? `SELECT * FROM "${target.name}" LIMIT ${sampleLimit}`
+						: `SELECT * FROM "${target.schema}"."${target.name}" LIMIT ${sampleLimit}`;
+	const queryRes = await runDbQuery({
+		id: params.id,
+		sql,
+		limit: sampleLimit,
+		offset: 0,
+		source: "agent",
+	});
+	const redactedSet = new Set<string>();
+	const safeRows = queryRes.rows.map((row) => {
+		const { row: safe, redactedKeys } = redactSensitiveRow(row);
+		for (const k of redactedKeys) redactedSet.add(k);
+		return safe;
+	});
+	return {
+		connectionId: profile.id,
+		schema: target.schema,
+		table: target.name,
+		columns: target.columns,
+		foreignKeys: target.foreignKeys,
+		rows: safeRows,
+		redactedColumns: [...redactedSet].sort(),
+	};
 }

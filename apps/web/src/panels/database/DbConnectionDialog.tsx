@@ -13,10 +13,12 @@ import {
 import {
 	DB_DEFAULT_PORTS,
 	DB_ENGINE_LABELS,
+	DB_ENVIRONMENT_LABELS,
 	type DbConnectionInput,
 	type DbConnectionMode,
 	type DbConnectionProfile,
 	type DbEngine,
+	type DbEnvironment,
 	type DbTestResult,
 	type SshHost,
 } from "@thinkrail/contracts";
@@ -31,6 +33,7 @@ import { DB_ENGINE_SHORT, DB_INPUT_CLASS as FIELD_CLASS } from "./shared";
 
 const ENGINES: readonly DbEngine[] = ["postgres", "mysql", "mssql", "sqlite", "redis"];
 const MODES: readonly DbConnectionMode[] = ["localhost", "direct", "ssh"];
+const ENVIRONMENTS: readonly DbEnvironment[] = ["local", "dev", "staging", "prod"];
 
 const LABEL_CLASS = "text-text-muted tr-text-metadata";
 
@@ -92,6 +95,8 @@ export function DbConnectionDialog({ open, editing, onClose, onSaved }: DbConnec
 	const [password, setPassword] = useState("");
 	const [showPassword, setShowPassword] = useState(false);
 	const [ssl, setSsl] = useState(false);
+	const [environment, setEnvironment] = useState<DbEnvironment>("local");
+	const [readOnly, setReadOnly] = useState(false);
 	const [filePath, setFilePath] = useState("");
 	const [sshHostId, setSshHostId] = useState("");
 	const [sshLocalPort, setSshLocalPort] = useState("");
@@ -119,6 +124,8 @@ export function DbConnectionDialog({ open, editing, onClose, onSaved }: DbConnec
 			setDatabase(editing.database);
 			setUsername(editing.username);
 			setSsl(editing.ssl);
+			setEnvironment(editing.environment ?? (editing.mode === "localhost" ? "local" : "dev"));
+			setReadOnly(Boolean(editing.readOnly));
 			setFilePath(editing.filePath ?? "");
 			setSshHostId(editing.sshHostId ?? "");
 			setSshLocalPort(editing.sshLocalPort ? String(editing.sshLocalPort) : "");
@@ -134,6 +141,8 @@ export function DbConnectionDialog({ open, editing, onClose, onSaved }: DbConnec
 			setDatabase("postgres");
 			setUsername("");
 			setSsl(false);
+			setEnvironment("local");
+			setReadOnly(false);
 			setFilePath("");
 			setSshHostId("");
 			setSshLocalPort("");
@@ -191,6 +200,8 @@ export function DbConnectionDialog({ open, editing, onClose, onSaved }: DbConnec
 			username: username.trim(),
 			...(password.length > 0 ? { password } : {}),
 			ssl,
+			environment,
+			readOnly,
 			...(engine === "sqlite" && filePath.trim() ? { filePath: filePath.trim() } : {}),
 			...(mode === "ssh" && sshHostId ? { sshHostId } : {}),
 			...(mode === "ssh" && Number.isFinite(parsedSshPort) && parsedSshPort > 0
@@ -523,6 +534,31 @@ export function DbConnectionDialog({ open, editing, onClose, onSaved }: DbConnec
 								)}
 							</>
 						)}
+					</div>
+
+					<div className="grid grid-cols-1 items-end gap-12 sm:grid-cols-[1fr_auto]">
+						<label className="flex flex-col gap-6">
+							<span className={LABEL_CLASS}>{t("db.field.environment")}</span>
+							<select
+								className={FIELD_CLASS}
+								value={environment}
+								onChange={(e) => setEnvironment(e.target.value as DbEnvironment)}
+							>
+								{ENVIRONMENTS.map((env) => (
+									<option key={env} value={env}>
+										{DB_ENVIRONMENT_LABELS[env]}
+									</option>
+								))}
+							</select>
+						</label>
+						<div className="flex h-control-m items-center gap-8 rounded-md border border-border-default bg-container-workspace-bg px-12">
+							<Switch
+								checked={readOnly}
+								label={t("db.field.readOnly")}
+								onCheckedChange={setReadOnly}
+							/>
+							<span className="text-text-default tr-text-metadata">{t("db.field.readOnly")}</span>
+						</div>
 					</div>
 
 					<label className="flex flex-col gap-6">

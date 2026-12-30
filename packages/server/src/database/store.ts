@@ -7,6 +7,7 @@ import {
 	type DbConnectionMode,
 	type DbConnectionProfile,
 	type DbEngine,
+	type DbEnvironment,
 } from "@thinkrail/contracts";
 import { dataDir } from "../persistence";
 import { findSshHost } from "../ssh";
@@ -28,6 +29,10 @@ function isDbEngine(value: unknown): value is DbEngine {
 
 function isDbMode(value: unknown): value is DbConnectionMode {
 	return value === "localhost" || value === "direct" || value === "ssh";
+}
+
+function isDbEnvironment(value: unknown): value is DbEnvironment {
+	return value === "local" || value === "dev" || value === "staging" || value === "prod";
 }
 
 function readRaw(): DbConnectionProfile[] {
@@ -177,6 +182,14 @@ export function buildProfileFromInput(
 			? true
 			: (existing?.hasPassword ?? false);
 
+	const rawEnv = input.environment ?? existing?.environment;
+	const environment: DbEnvironment = isDbEnvironment(rawEnv)
+		? rawEnv
+		: mode === "localhost"
+			? "local"
+			: "dev";
+	const readOnly = Boolean(input.readOnly ?? existing?.readOnly ?? false);
+
 	const profile: DbConnectionProfile = {
 		id,
 		name,
@@ -190,6 +203,8 @@ export function buildProfileFromInput(
 		username,
 		hasPassword,
 		ssl: Boolean(input.ssl ?? existing?.ssl ?? false),
+		environment,
+		readOnly,
 		...(filePath ? { filePath } : {}),
 		...(sshHostId ? { sshHostId } : {}),
 		...(sshLocalPort ? { sshLocalPort } : {}),

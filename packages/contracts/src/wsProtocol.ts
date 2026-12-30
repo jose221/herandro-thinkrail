@@ -4,10 +4,15 @@ import type {
 	DbConnectionListItem,
 	DbConnectionProfile,
 	DbConnectionStatus,
+	DbDetectedConfig,
 	DbExplainResult,
 	DbHistoryEntry,
 	DbQueryResult,
+	DbSavedQuery,
+	DbSavedQueryInput,
+	DbSchemaDiffResult,
 	DbSchemaInfo,
+	DbTableSampleResult,
 	DbTestResult,
 } from "./database";
 import type {
@@ -1032,6 +1037,12 @@ export const WS_METHODS = {
 	dbQueryExplain: "db.query.explain",
 	dbHistoryList: "db.history.list",
 	dbHistoryClear: "db.history.clear",
+	dbSavedList: "db.saved.list",
+	dbSavedSave: "db.saved.save",
+	dbSavedDelete: "db.saved.delete",
+	dbSchemaDiff: "db.schema.diff",
+	dbConfigDetect: "db.config.detect",
+	dbTableSample: "db.table.sample",
 	studioReportList: "studio.report.list",
 	studioReportGet: "studio.report.get",
 	studioReportCreate: "studio.report.create",
@@ -2835,6 +2846,7 @@ export interface WsMethodMap {
 			sql: string;
 			limit?: number;
 			offset?: number;
+			dryRun?: boolean;
 		};
 		result: DbQueryResult;
 	};
@@ -2847,6 +2859,24 @@ export interface WsMethodMap {
 		result: DbHistoryEntry[];
 	};
 	"db.history.clear": { params: { connectionId?: string }; result: Ack };
+	"db.saved.list": {
+		params: { connectionId?: string; projectId?: string; search?: string };
+		result: DbSavedQuery[];
+	};
+	"db.saved.save": { params: { input: DbSavedQueryInput }; result: DbSavedQuery };
+	"db.saved.delete": { params: { id: string }; result: Ack };
+	"db.schema.diff": {
+		params: { sourceId: string; targetId: string; schema?: string };
+		result: DbSchemaDiffResult;
+	};
+	"db.config.detect": {
+		params: { workspaceId: string };
+		result: DbDetectedConfig[];
+	};
+	"db.table.sample": {
+		params: { id: string; schema?: string; table: string; limit?: number };
+		result: DbTableSampleResult;
+	};
 	"studio.report.list": { params: ReportListQuery; result: ReportListPage };
 	"studio.report.get": {
 		params: { id: string; projectId: string; workspaceId?: string };
