@@ -79,6 +79,10 @@ import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/revie
 import { SandboxTerminalPane } from "../panels/SandboxTerminalPane";
 import { SpecsPanel } from "../panels/SpecsPanel";
 import { SshPane } from "../panels/SshPane";
+import { PresentationsPane } from "../panels/studio/PresentationsPane";
+import { PresentationTabPane } from "../panels/studio/PresentationTabPane";
+import { ReportsPane } from "../panels/studio/ReportsPane";
+import { ReportTabPane } from "../panels/studio/ReportTabPane";
 
 const DbDiagramTab = lazy(() =>
 	import("../panels/database/DbDiagramTab").then((m) => ({ default: m.DbDiagramTab })),
@@ -877,6 +881,41 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					</Suspense>
 				);
 			}
+			if (tab.kind === "report") {
+				return (
+					<ErrorBoundary
+						label={t("workbench.tool.reports")}
+						reportId="report"
+						resetKeys={[workspaceId, tab.id]}
+					>
+						<ReportTabPane
+							key={tab.id}
+							workspaceId={workspaceId}
+							projectId={tab.projectId}
+							reportId={tab.reportId}
+							onDeleted={() => useAppStore.getState().closeTab(tab.id)}
+						/>
+					</ErrorBoundary>
+				);
+			}
+			if (tab.kind === "presentation") {
+				return (
+					<ErrorBoundary
+						label={t("workbench.tool.presentations")}
+						reportId="presentation"
+						resetKeys={[workspaceId, tab.id]}
+					>
+						<PresentationTabPane
+							key={tab.id}
+							workspaceId={workspaceId}
+							projectId={tab.projectId}
+							presentationId={tab.presentationId}
+							initialPresenting={tab.startPresenting === true}
+							onDeleted={() => useAppStore.getState().closeTab(tab.id)}
+						/>
+					</ErrorBoundary>
+				);
+			}
 			if (tab.kind === "document") {
 				if (deletedSessions?.[tab.sourceId]) return <MissingResource kind="plan" />;
 				return (
@@ -1027,6 +1066,8 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			runs: <RunsPane key={workspaceId} workspaceId={workspaceId} />,
 			ssh: <SshPane key={workspaceId} workspaceId={workspaceId} />,
 			database: <DatabasePane key={workspaceId} workspaceId={workspaceId} />,
+			reports: <ReportsPane key={workspaceId} workspaceId={workspaceId} />,
+			presentations: <PresentationsPane key={workspaceId} workspaceId={workspaceId} />,
 			requests: <RequestsPane key={workspaceId} workspaceId={workspaceId} />,
 			memory: <MemoryPane key={workspaceId} workspaceId={workspaceId} />,
 			git: <GitPane key={workspaceId} workspaceId={workspaceId} />,

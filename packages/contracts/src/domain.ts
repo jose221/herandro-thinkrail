@@ -1863,7 +1863,9 @@ export type LayoutToolId =
 	| "sandboxTerminal"
 	| "runs"
 	| "ssh"
-	| "database";
+	| "database"
+	| "reports"
+	| "presentations";
 
 export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"projects",
@@ -1884,6 +1886,8 @@ export const LAYOUT_TOOL_IDS: readonly LayoutToolId[] = [
 	"runs",
 	"ssh",
 	"database",
+	"reports",
+	"presentations",
 ];
 
 export type AndroidEmulatorState = "stopped" | "starting" | "running" | "stopping";
@@ -3632,6 +3636,10 @@ export interface ToolRevealPush {
 	workspaceId?: string;
 	/** Open this workspace-relative file in a tab at the position (scrolls to it) before revealing the tool. */
 	file?: { path: string; line?: number; column?: number };
+	/** Open this report in a center report tab. */
+	reportId?: string;
+	/** Open this presentation in a center presentation tab. */
+	presentationId?: string;
 }
 
 export interface EditorCompletionItem {

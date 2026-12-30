@@ -21,6 +21,7 @@ import {
 	RiFileEditLine,
 	RiFileList3Line,
 	RiFileSearchLine,
+	RiFileTextLine,
 	RiFolder2Line,
 	RiFolderLine,
 	RiFolderOpenLine,
@@ -50,6 +51,7 @@ import {
 	RiServerLine,
 	RiSettings3Line,
 	RiShapesLine,
+	RiSlideshow3Line,
 	RiSparkling2Line,
 	RiStackLine,
 	RiTerminalBoxLine,
@@ -96,6 +98,8 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	runs: "workbench.tool.runs",
 	ssh: "workbench.tool.ssh",
 	database: "workbench.tool.database",
+	reports: "workbench.tool.reports",
+	presentations: "workbench.tool.presentations",
 };
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
@@ -116,6 +120,8 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	runs: RiPlayList2Line,
 	ssh: RiServerLine,
 	database: RiDatabase2Line,
+	reports: RiFileTextLine,
+	presentations: RiSlideshow3Line,
 };
 
 export interface PaletteCatalogDeps {

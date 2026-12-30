@@ -254,6 +254,26 @@ import type {
 	SandboxUsage,
 } from "./sandbox";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
+import type {
+	HttpRequestVisualInput,
+	MediaAnnotationOp,
+	PresentationCreateInput,
+	PresentationDeck,
+	PresentationExportResult,
+	PresentationListPage,
+	PresentationListQuery,
+	PresentationUpdateInput,
+	ReportCreateInput,
+	ReportDocument,
+	ReportExportPdfResult,
+	ReportListPage,
+	ReportListQuery,
+	ReportUpdateInput,
+	SlideData,
+	StudioMediaAsset,
+	StudioMediaSource,
+	StudioScope,
+} from "./studio";
 
 export interface TerminalDataPush {
 	id: string;
@@ -1012,6 +1032,28 @@ export const WS_METHODS = {
 	dbQueryExplain: "db.query.explain",
 	dbHistoryList: "db.history.list",
 	dbHistoryClear: "db.history.clear",
+	studioReportList: "studio.report.list",
+	studioReportGet: "studio.report.get",
+	studioReportCreate: "studio.report.create",
+	studioReportUpdate: "studio.report.update",
+	studioReportDelete: "studio.report.delete",
+	studioReportExportPdf: "studio.report.exportPdf",
+	studioPresentationList: "studio.presentation.list",
+	studioPresentationGet: "studio.presentation.get",
+	studioPresentationCreate: "studio.presentation.create",
+	studioPresentationUpdate: "studio.presentation.update",
+	studioPresentationDelete: "studio.presentation.delete",
+	studioPresentationAddSlide: "studio.presentation.addSlide",
+	studioPresentationUpdateSlide: "studio.presentation.updateSlide",
+	studioPresentationDeleteSlide: "studio.presentation.deleteSlide",
+	studioPresentationReorderSlides: "studio.presentation.reorderSlides",
+	studioPresentationExportPptx: "studio.presentation.exportPptx",
+	studioPresentationExportPdf: "studio.presentation.exportPdf",
+	studioMediaList: "studio.media.list",
+	studioMediaSave: "studio.media.save",
+	studioMediaAnnotate: "studio.media.annotate",
+	studioMediaCaptureHttp: "studio.media.captureHttp",
+	studioMediaDelete: "studio.media.delete",
 	systemResources: "system.resources",
 	systemResourcesCheckpoint: "system.resources.checkpoint",
 	systemResourcesCheckpoints: "system.resources.checkpoints",
@@ -2805,6 +2847,133 @@ export interface WsMethodMap {
 		result: DbHistoryEntry[];
 	};
 	"db.history.clear": { params: { connectionId?: string }; result: Ack };
+	"studio.report.list": { params: ReportListQuery; result: ReportListPage };
+	"studio.report.get": {
+		params: { id: string; projectId: string; workspaceId?: string };
+		result: ReportDocument | null;
+	};
+	"studio.report.create": { params: ReportCreateInput; result: ReportDocument };
+	"studio.report.update": { params: ReportUpdateInput; result: ReportDocument };
+	"studio.report.delete": {
+		params: { id: string; projectId: string; workspaceId?: string };
+		result: Ack;
+	};
+	"studio.report.exportPdf": {
+		params: {
+			id: string;
+			projectId: string;
+			workspaceId?: string;
+			renderedHtml?: string;
+			outputRelativePath?: string;
+		};
+		result: ReportExportPdfResult;
+	};
+	"studio.presentation.list": { params: PresentationListQuery; result: PresentationListPage };
+	"studio.presentation.get": {
+		params: { id: string; projectId: string; workspaceId?: string };
+		result: PresentationDeck | null;
+	};
+	"studio.presentation.create": { params: PresentationCreateInput; result: PresentationDeck };
+	"studio.presentation.update": { params: PresentationUpdateInput; result: PresentationDeck };
+	"studio.presentation.delete": {
+		params: { id: string; projectId: string; workspaceId?: string };
+		result: Ack;
+	};
+	"studio.presentation.addSlide": {
+		params: {
+			id: string;
+			projectId: string;
+			workspaceId?: string;
+			slide: Omit<SlideData, "id"> & { id?: string };
+			index?: number;
+		};
+		result: { deck: PresentationDeck; slide: SlideData };
+	};
+	"studio.presentation.updateSlide": {
+		params: {
+			id: string;
+			projectId: string;
+			workspaceId?: string;
+			slideId: string;
+			patch: Partial<Omit<SlideData, "id">>;
+		};
+		result: { deck: PresentationDeck; slide: SlideData };
+	};
+	"studio.presentation.deleteSlide": {
+		params: { id: string; projectId: string; workspaceId?: string; slideId: string };
+		result: PresentationDeck;
+	};
+	"studio.presentation.reorderSlides": {
+		params: { id: string; projectId: string; workspaceId?: string; slideIds: string[] };
+		result: PresentationDeck;
+	};
+	"studio.presentation.exportPptx": {
+		params: {
+			id: string;
+			projectId: string;
+			workspaceId?: string;
+			outputRelativePath?: string;
+		};
+		result: PresentationExportResult;
+	};
+	"studio.presentation.exportPdf": {
+		params: {
+			id: string;
+			projectId: string;
+			workspaceId?: string;
+			outputRelativePath?: string;
+		};
+		result: PresentationExportResult;
+	};
+	"studio.media.list": {
+		params: {
+			projectId: string;
+			workspaceId?: string;
+			scope?: StudioScope | "all";
+			search?: string;
+			source?: StudioMediaSource;
+		};
+		result: StudioMediaAsset[];
+	};
+	"studio.media.save": {
+		params: {
+			projectId: string;
+			workspaceId?: string;
+			scope: StudioScope;
+			title: string;
+			source: StudioMediaSource;
+			mimeType: "image/png" | "image/jpeg" | "image/svg+xml";
+			dataBase64: string;
+			width?: number;
+			height?: number;
+			tags?: string[];
+			notes?: string;
+		};
+		result: StudioMediaAsset;
+	};
+	"studio.media.annotate": {
+		params: {
+			projectId: string;
+			workspaceId?: string;
+			scope: StudioScope;
+			mediaId?: string;
+			dataBase64?: string;
+			mimeType?: "image/png" | "image/jpeg";
+			title?: string;
+			tags?: string[];
+			notes?: string;
+			operations: MediaAnnotationOp[];
+		};
+		result: StudioMediaAsset;
+	};
+	"studio.media.captureHttp": {
+		params: HttpRequestVisualInput;
+		result: StudioMediaAsset;
+	};
+	"studio.media.delete": {
+		params: { id: string; projectId: string; workspaceId?: string };
+		result: Ack;
+	};
 	"system.resources": {
 		params: { workspaceId?: string };
 		result: SystemResourceSnapshot;

@@ -489,6 +489,32 @@ import {
 	testHost,
 } from "../ssh";
 import {
+	addPresentationSlide,
+	annotateStudioImage,
+	captureHttpRequestVisual,
+	createPresentation,
+	createReport,
+	deletePresentation,
+	deletePresentationSlide,
+	deleteReport,
+	deleteStudioMedia,
+	exportPresentationToPdf,
+	exportPresentationToPptx,
+	exportReportToPdf,
+	getPresentation,
+	getReport,
+	listPresentations,
+	listReports,
+	listStudioMedia,
+	removeProjectStudioData,
+	removeWorkspaceStudioData,
+	reorderPresentationSlides,
+	saveStudioMedia,
+	updatePresentation,
+	updatePresentationSlide,
+	updateReport,
+} from "../studio";
+import {
 	analyzeMemory,
 	captureMemoryCheckpoint,
 	killMonitoredProcess,
@@ -727,6 +753,7 @@ function archiveWorkspace(id: string, reclaim = true, acp?: AcpSessionManager): 
 	forgetWorkspaceTurns(ws.id);
 	forgetBrowserSession(ws.id);
 	removeWorkspaceArtifacts(ws.id);
+	removeWorkspaceStudioData(ws.id);
 	stopWatch(ws.id);
 	closeWorkspaceTerminals(ws.id);
 	return archiveTeardown(ws, reclaim, acp);
@@ -1218,6 +1245,7 @@ const handlers: WsHandlers = {
 		const project = repositoryProject(params.id);
 		closeProject(params.id);
 		removeProjectFromCodeIndex(project.path);
+		removeProjectStudioData(project.id);
 		return { ok: true } as const;
 	},
 	"project.rename": (params) => {
@@ -2595,6 +2623,81 @@ const handlers: WsHandlers = {
 		}),
 	"db.history.clear": ({ connectionId }) => {
 		clearDbHistory(connectionId);
+		return { ok: true } as const;
+	},
+	"studio.report.list": (params) => listReports(params),
+	"studio.report.get": ({ id, projectId, workspaceId }) => getReport(id, projectId, workspaceId),
+	"studio.report.create": (params) => createReport(params),
+	"studio.report.update": (params) => updateReport(params),
+	"studio.report.delete": ({ id, projectId, workspaceId }) => {
+		deleteReport(id, projectId, workspaceId);
+		return { ok: true } as const;
+	},
+	"studio.report.exportPdf": ({ id, projectId, workspaceId, renderedHtml, outputRelativePath }) => {
+		let worktreeRoot: string | undefined;
+		if (workspaceId) {
+			try {
+				worktreeRoot = getWorkspace(workspaceId).worktreePath;
+			} catch {}
+		}
+		return exportReportToPdf({
+			id,
+			projectId,
+			...(workspaceId ? { workspaceId } : {}),
+			...(renderedHtml ? { renderedHtml } : {}),
+			...(worktreeRoot ? { worktreeRoot } : {}),
+			...(outputRelativePath ? { outputRelativePath } : {}),
+		});
+	},
+	"studio.presentation.list": (params) => listPresentations(params),
+	"studio.presentation.get": ({ id, projectId, workspaceId }) =>
+		getPresentation(id, projectId, workspaceId),
+	"studio.presentation.create": (params) => createPresentation(params),
+	"studio.presentation.update": (params) => updatePresentation(params),
+	"studio.presentation.delete": ({ id, projectId, workspaceId }) => {
+		deletePresentation(id, projectId, workspaceId);
+		return { ok: true } as const;
+	},
+	"studio.presentation.addSlide": (params) => addPresentationSlide(params),
+	"studio.presentation.updateSlide": (params) => updatePresentationSlide(params),
+	"studio.presentation.deleteSlide": (params) => deletePresentationSlide(params),
+	"studio.presentation.reorderSlides": (params) => reorderPresentationSlides(params),
+	"studio.presentation.exportPptx": ({ id, projectId, workspaceId, outputRelativePath }) => {
+		let worktreeRoot: string | undefined;
+		if (workspaceId) {
+			try {
+				worktreeRoot = getWorkspace(workspaceId).worktreePath;
+			} catch {}
+		}
+		return exportPresentationToPptx({
+			id,
+			projectId,
+			...(workspaceId ? { workspaceId } : {}),
+			...(worktreeRoot ? { worktreeRoot } : {}),
+			...(outputRelativePath ? { outputRelativePath } : {}),
+		});
+	},
+	"studio.presentation.exportPdf": ({ id, projectId, workspaceId, outputRelativePath }) => {
+		let worktreeRoot: string | undefined;
+		if (workspaceId) {
+			try {
+				worktreeRoot = getWorkspace(workspaceId).worktreePath;
+			} catch {}
+		}
+		return exportPresentationToPdf({
+			id,
+			projectId,
+			...(workspaceId ? { workspaceId } : {}),
+			...(worktreeRoot ? { worktreeRoot } : {}),
+			...(outputRelativePath ? { outputRelativePath } : {}),
+		});
+	},
+	"studio.media.list": (params) => listStudioMedia(params),
+	"studio.media.save": (params) => saveStudioMedia(params),
+	"studio.media.annotate": (params) => annotateStudioImage(params),
+	"studio.media.captureHttp": (params) => captureHttpRequestVisual(params),
+	"studio.media.delete": ({ id, projectId, workspaceId }) => {
+		deleteStudioMedia(id, projectId, workspaceId);
 		return { ok: true } as const;
 	},
 	"system.resources": (params) => {

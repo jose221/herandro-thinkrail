@@ -18,6 +18,8 @@ import {
 	RiDonutChartLine,
 	RiFileFill,
 	RiFileLine,
+	RiFileTextFill,
+	RiFileTextLine,
 	RiFolder2Fill,
 	RiFolder2Line,
 	RiGitBranchLine,
@@ -44,6 +46,8 @@ import {
 	RiShapesFill,
 	RiShapesLine,
 	RiShieldCheckLine,
+	RiSlideshow3Fill,
+	RiSlideshow3Line,
 	RiStackFill,
 	RiStackLine,
 	RiTaskFill,
@@ -78,6 +82,10 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 			return <RiCodeSSlashLine className={cls} />;
 		case "db-diagram":
 			return <RiGitForkLine className={cls} />;
+		case "report":
+			return active ? <RiFileTextFill className={cls} /> : <RiFileTextLine className={cls} />;
+		case "presentation":
+			return active ? <RiSlideshow3Fill className={cls} /> : <RiSlideshow3Line className={cls} />;
 		case "document":
 			return <RiListCheck3 className={cls} />;
 		case "extension":
@@ -148,6 +156,14 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 					return active ? <RiServerFill className={cls} /> : <RiServerLine className={cls} />;
 				case "database":
 					return active ? <RiDatabase2Fill className={cls} /> : <RiDatabase2Line className={cls} />;
+				case "reports":
+					return active ? <RiFileTextFill className={cls} /> : <RiFileTextLine className={cls} />;
+				case "presentations":
+					return active ? (
+						<RiSlideshow3Fill className={cls} />
+					) : (
+						<RiSlideshow3Line className={cls} />
+					);
 				default:
 					return active ? <RiLayout2Fill className={cls} /> : <RiLayout2Line className={cls} />;
 			}

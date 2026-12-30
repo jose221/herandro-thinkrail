@@ -198,14 +198,29 @@ export function workspaceToolsExtension(pi: ExtensionAPI): void {
 	pi.registerTool(createWorkspaceStatusTool());
 }
 
-/** Resolves the workspace whose worktree contains the tool's cwd, for host-owned workspace tools. */
-export function workspaceIdAt(cwd: string): string {
+/** Resolves the workspace and owning project whose worktree contains the tool's cwd. */
+export function workspaceContextAt(cwd: string): {
+	projectId: string;
+	workspaceId: string;
+	worktreePath: string;
+} {
 	const target = canonical(cwd);
 	for (const project of listProjects()) {
 		for (const workspace of listWorkspaceRecords(project.id)) {
 			const root = canonical(workspace.worktreePath);
-			if (target === root || target.startsWith(`${root}${sep}`)) return workspace.id;
+			if (target === root || target.startsWith(`${root}${sep}`)) {
+				return {
+					projectId: project.id,
+					workspaceId: workspace.id,
+					worktreePath: workspace.worktreePath,
+				};
+			}
 		}
 	}
 	throw new Error("This tool must run inside a ThinkRail workspace");
+}
+
+/** Resolves the workspace whose worktree contains the tool's cwd, for host-owned workspace tools. */
+export function workspaceIdAt(cwd: string): string {
+	return workspaceContextAt(cwd).workspaceId;
 }

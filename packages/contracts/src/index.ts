@@ -201,4 +201,5 @@ export {
 	SPEECH_SAMPLE_RATE,
 	SPEECH_SOCKET_ROUTE,
 } from "./speech";
+export * from "./studio";
 export * from "./wsProtocol";

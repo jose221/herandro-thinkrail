@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type {
@@ -362,7 +362,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 	async create(spec: SandboxContainerSpec): Promise<{ ingressPort?: number }> {
 		const exists = await command(["docker", "container", "inspect", spec.name]);
 		if (exists.ok) {
-			if (spec.gitBrokerName && spec.gitBrokerCredentialsPath) {
+			if (spec.gitBrokerName) {
 				const brokerInspect = await command([
 					"docker",
 					"container",
@@ -371,7 +371,34 @@ export class DockerSandboxEngine implements SandboxEngine {
 					"{{json .Mounts}}",
 					spec.gitBrokerName,
 				]);
-				if (!brokerInspect.ok || !brokerInspect.stdout.includes("/tmp/git-credentials.json")) {
+				let needsBrokerRecreate = !brokerInspect.ok;
+				if (!needsBrokerRecreate) {
+					try {
+						const mounts = JSON.parse(brokerInspect.stdout) as Array<{
+							Type?: string;
+							Source?: string;
+							Destination?: string;
+						}>;
+						const hasStaleBind = mounts.some((m) => {
+							if (m.Type !== "bind" || !m.Source) return false;
+							const hostSource = m.Source.startsWith("/host_mnt/")
+								? m.Source.slice("/host_mnt".length)
+								: m.Source;
+							return !existsSync(m.Source) && !existsSync(hostSource);
+						});
+						const credsMount = mounts.find((m) => m.Destination === "/tmp/git-credentials.json");
+						const credsMismatch = Boolean(
+							spec.gitBrokerCredentialsPath &&
+								(!credsMount ||
+									(credsMount.Source !== spec.gitBrokerCredentialsPath &&
+										credsMount.Source !== `/host_mnt${spec.gitBrokerCredentialsPath}`)),
+						);
+						needsBrokerRecreate = hasStaleBind || credsMismatch;
+					} catch {
+						needsBrokerRecreate = true;
+					}
+				}
+				if (needsBrokerRecreate) {
 					await this.ensureGitBroker(spec);
 				}
 			}

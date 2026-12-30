@@ -403,6 +403,8 @@ export function tabSearchKeywords(
 			return [name, tab.kind, tab.acpSessionId];
 		case "db-query":
 		case "db-diagram":
+		case "report":
+		case "presentation":
 			return [name, tab.kind, tab.id];
 		case "document":
 			return [name, tab.kind, tab.sourceId, tab.docPath];

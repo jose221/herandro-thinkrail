@@ -285,6 +285,23 @@ export interface DbDiagramTab {
 	connectionId: string;
 	schema?: string;
 }
+export interface ReportTab {
+	kind: "report";
+	id: string;
+	workspaceId: string;
+	name: string;
+	reportId: string;
+	projectId: string;
+}
+export interface PresentationTab {
+	kind: "presentation";
+	id: string;
+	workspaceId: string;
+	name: string;
+	presentationId: string;
+	projectId: string;
+	startPresenting?: boolean;
+}
 export interface DocTab {
 	kind: "doc";
 	id: string;
@@ -420,7 +437,9 @@ export type EditorTab =
 	| ExtensionTab
 	| ResourceTab
 	| DbQueryTab
-	| DbDiagramTab;
+	| DbDiagramTab
+	| ReportTab
+	| PresentationTab;
 
 export function chatTabId(workspaceId: string, sessionId: string): string {
 	return tupleKey("chat", workspaceId, sessionId);
@@ -436,6 +455,14 @@ export function dbQueryTabId(workspaceId: string, queryKey: string): string {
 
 export function dbDiagramTabId(workspaceId: string, connectionId: string): string {
 	return tupleKey("db-diagram", workspaceId, connectionId);
+}
+
+export function reportTabId(workspaceId: string, reportId: string): string {
+	return tupleKey("report", workspaceId, reportId);
+}
+
+export function presentationTabId(workspaceId: string, presentationId: string): string {
+	return tupleKey("presentation", workspaceId, presentationId);
 }
 
 export function createChangesTab(

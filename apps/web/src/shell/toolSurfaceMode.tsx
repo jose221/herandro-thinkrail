@@ -19,11 +19,22 @@ import { GitPane } from "../panels/GitPane";
 import { MemoryPane } from "../panels/MemoryPane";
 import { RequestsPane } from "../panels/RequestsPane";
 import { SshPane } from "../panels/SshPane";
+import { PresentationsPane } from "../panels/studio/PresentationsPane";
+import { ReportsPane } from "../panels/studio/ReportsPane";
 import { useAppStore } from "../store";
 import type { LayoutToolId } from "./layout";
 
 export type WindowableToolId =
-	"browser" | "emulator" | "memory" | "requests" | "artifacts" | "git" | "ssh" | "database";
+	| "browser"
+	| "emulator"
+	| "memory"
+	| "requests"
+	| "artifacts"
+	| "git"
+	| "ssh"
+	| "database"
+	| "reports"
+	| "presentations";
 
 const WINDOWABLE_TOOLS = new Set<LayoutToolId>([
 	"browser",
@@ -34,6 +45,8 @@ const WINDOWABLE_TOOLS = new Set<LayoutToolId>([
 	"git",
 	"ssh",
 	"database",
+	"reports",
+	"presentations",
 ]);
 
 const TOOL_TITLE_KEYS: Record<WindowableToolId, MessageKey> = {
@@ -45,6 +58,8 @@ const TOOL_TITLE_KEYS: Record<WindowableToolId, MessageKey> = {
 	git: "workbench.tool.git",
 	ssh: "workbench.tool.ssh",
 	database: "workbench.tool.database",
+	reports: "workbench.tool.reports",
+	presentations: "workbench.tool.presentations",
 };
 
 const DETACHED_CHANNEL = "thinkrail-detached-tools";
@@ -319,6 +334,10 @@ function DetachedToolBody({ tool, workspaceId }: { tool: WindowableToolId; works
 			return <SshPane workspaceId={workspaceId} />;
 		case "database":
 			return <DatabasePane workspaceId={workspaceId} />;
+		case "reports":
+			return <ReportsPane workspaceId={workspaceId} />;
+		case "presentations":
+			return <PresentationsPane workspaceId={workspaceId} />;
 	}
 }
 

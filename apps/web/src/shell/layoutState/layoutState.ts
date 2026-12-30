@@ -389,6 +389,26 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 					typeof tab.connectionId === "string" &&
 					(tab.schema === undefined || typeof tab.schema === "string")
 				);
+			case "report":
+				return (
+					hasOnlyKeys(tab, ["kind", "id", "name", "reportId", "projectId"]) &&
+					typeof tab.reportId === "string" &&
+					typeof tab.projectId === "string"
+				);
+			case "presentation":
+				return (
+					hasOnlyKeys(tab, [
+						"kind",
+						"id",
+						"name",
+						"presentationId",
+						"projectId",
+						"startPresenting",
+					]) &&
+					typeof tab.presentationId === "string" &&
+					typeof tab.projectId === "string" &&
+					(tab.startPresenting === undefined || typeof tab.startPresenting === "boolean")
+				);
 			case "document":
 				return (
 					hasOnlyKeys(tab, ["kind", "id", "name", "documentKind", "sourceId", "docPath"]) &&

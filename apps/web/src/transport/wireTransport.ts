@@ -650,6 +650,26 @@ export function initTransport(): WsTransport {
 					),
 				);
 			},
+			openReport: (workspaceId, reportId) => {
+				const projectId =
+					Object.values(useAppStore.getState().workspaces)
+						.flat()
+						.find((w) => w?.id === workspaceId)?.projectId ?? "";
+				if (!projectId) return;
+				void import("../panels/studio/shared").then(({ openReportTab }) =>
+					openReportTab({ workspaceId, projectId, reportId, title: "Report" }),
+				);
+			},
+			openPresentation: (workspaceId, presentationId) => {
+				const projectId =
+					Object.values(useAppStore.getState().workspaces)
+						.flat()
+						.find((w) => w?.id === workspaceId)?.projectId ?? "";
+				if (!projectId) return;
+				void import("../panels/studio/shared").then(({ openPresentationTab }) =>
+					openPresentationTab({ workspaceId, projectId, presentationId, title: "Presentation" }),
+				);
+			},
 		});
 	});
 

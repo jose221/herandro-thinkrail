@@ -58,6 +58,23 @@ export interface LayoutDbDiagramTab {
 	schema?: string;
 }
 
+export interface LayoutReportTab {
+	kind: "report";
+	id: string;
+	name: string;
+	reportId: string;
+	projectId: string;
+}
+
+export interface LayoutPresentationTab {
+	kind: "presentation";
+	id: string;
+	name: string;
+	presentationId: string;
+	projectId: string;
+	startPresenting?: boolean;
+}
+
 export interface LayoutDocumentTab {
 	kind: "document";
 	id: string;
@@ -113,7 +130,9 @@ export type LayoutCenterTab =
 	| LayoutResourceTab
 	| LayoutTerminalTab
 	| LayoutDbQueryTab
-	| LayoutDbDiagramTab;
+	| LayoutDbDiagramTab
+	| LayoutReportTab
+	| LayoutPresentationTab;
 export type LayoutAuxiliaryTab = LayoutToolTab | LayoutTerminalTab;
 export type LayoutSideTab = LayoutAuxiliaryTab;
 export type LayoutTab = LayoutCenterTab | LayoutAuxiliaryTab;

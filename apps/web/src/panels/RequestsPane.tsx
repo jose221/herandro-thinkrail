@@ -1,5 +1,6 @@
 import {
 	RiAddLine,
+	RiCameraLine,
 	RiChatUploadLine,
 	RiCheckLine,
 	RiDeleteBinLine,
@@ -32,7 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyText, randomId } from "../lib";
 import { activeChatSessionId } from "../lib/activeChatSession";
 import { announceMediaCapture } from "../lib/mediaCapture";
-import { toast, useAppStore } from "../store";
+import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DebugConsoleHighlightsDialog } from "./DebugConsoleHighlightsDialog";
@@ -376,6 +377,35 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 			note: `${header}\n\`\`\`${lang}\n${snippet}\n\`\`\``,
 		});
 		toast.success(t("requests.responseSentToChat"));
+	};
+
+	const captureVisualCard = () => {
+		if (!response) return;
+		const workspace = selectWorkspaceById(useAppStore.getState(), workspaceId);
+		const projectId = workspace?.projectId;
+		if (!projectId) return;
+		const reqHeaders: Record<string, string> = {};
+		for (const row of draft.headers) {
+			if (row.key.trim()) reqHeaders[row.key.trim()] = row.value;
+		}
+		const run = async () => {
+			const asset = await getTransport().request("studio.media.captureHttp", {
+				projectId,
+				workspaceId,
+				scope: "project",
+				method: draft.method,
+				url: draft.url.trim(),
+				status: response.status,
+				statusText: response.statusText,
+				durationMs: response.durationMs,
+				requestHeaders: reqHeaders,
+				requestBody: draft.body,
+				responseHeaders: response.headers,
+				responseBody: parsedResponse.ok ? parsedResponse.formatted : response.body,
+			});
+			toast.success(t("studio.media.httpCardSaved", { title: asset.title }));
+		};
+		void run().catch((err) => toast.error(errorText(err)));
 	};
 	const [highlightPrefs, setHighlightPrefs] = useState<ConsoleHighlightPrefs>(() =>
 		loadConsoleHighlightPrefs(
@@ -1173,6 +1203,14 @@ export function RequestsPane({ workspaceId }: { workspaceId: string }) {
 														tooltip={t("requests.copyResponse")}
 														data-testid="requests-copy-response"
 														onClick={() => void copyResponseBody()}
+													/>
+													<IconButton
+														size="s"
+														variant="ghost"
+														icon={RiCameraLine}
+														label={t("studio.media.captureHttp")}
+														tooltip={t("studio.media.captureHttp")}
+														onClick={captureVisualCard}
 													/>
 													<IconButton
 														size="s"

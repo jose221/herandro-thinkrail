@@ -196,6 +196,23 @@ export function toLayoutTab(tab: EditorTab): LayoutCenterTab | null {
 				connectionId: tab.connectionId,
 				...(tab.schema ? { schema: tab.schema } : {}),
 			};
+		case "report":
+			return {
+				kind: "report",
+				id: tab.id,
+				name: tab.name,
+				reportId: tab.reportId,
+				projectId: tab.projectId,
+			};
+		case "presentation":
+			return {
+				kind: "presentation",
+				id: tab.id,
+				name: tab.name,
+				presentationId: tab.presentationId,
+				projectId: tab.projectId,
+				...(tab.startPresenting ? { startPresenting: true } : {}),
+			};
 		case "doc": {
 			if (!tab.sourceId) return null;
 			return {

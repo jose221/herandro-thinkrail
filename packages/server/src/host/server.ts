@@ -254,6 +254,7 @@ import {
 	stopSpeechInstall,
 } from "../speech";
 import { stopAllTunnels } from "../ssh";
+import { serveStudioMedia } from "../studio";
 import { setSandboxUsageProvider } from "../system";
 import {
 	clearTerminalClient,
@@ -812,6 +813,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			}
 			if (url.pathname.startsWith(CHAT_ATTACHMENTS_ROUTE)) {
 				return serveChatAttachments(req, url);
+			}
+			const studioMediaResponse = serveStudioMedia(req);
+			if (studioMediaResponse) {
+				return studioMediaResponse;
 			}
 			if (url.pathname.startsWith(WORKSPACE_VIEW_ROUTE)) {
 				return serveWorktreeView(req.method, url);
