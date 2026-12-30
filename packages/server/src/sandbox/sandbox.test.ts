@@ -679,6 +679,18 @@ test("ensureEnvironment resolves gitBroker credentials against projectPath in pr
 		kind: "managed",
 	});
 	expect(ensuredRoot).toBe("/projects/app");
+
+	await manager.stop("env-git");
+	ensuredRoot = "";
+	await manager.ensureEnvironment({
+		workspaceId: "ws-1",
+		projectId: "p-1",
+		projectName: "App",
+		worktreePath: "/worktrees/app/workspace-1",
+		projectPath: "/projects/app",
+		kind: "managed",
+	});
+	expect(ensuredRoot).toBe("/projects/app");
 });
 
 test("allowHosts supports temporary, project, and global scopes with live allowlist updates", async () => {
@@ -916,6 +928,42 @@ test("recreates environment automatically when docker start fails due to a missi
 	expect(recovered?.state).toBe("running");
 	expect(recovered?.id).toBe("env-2");
 	expect(recovered?.workspaceIds).toEqual(["ws-1", "ws-2"]);
+	expect(engine.removed).toHaveLength(1);
+	expect(engine.created).toHaveLength(2);
+});
+
+test("recreates sandbox when docker start fails due to missing git broker credentials bind mount", async () => {
+	let seq = 0;
+	const dir = mkdtempSync(join(tmpdir(), "tr-sandbox-"));
+	dirs.push(dir);
+	const store = new SandboxStore(join(dir, "sandbox.json"));
+	const engine = new FakeEngine();
+	const manager = new SandboxManager({
+		engine,
+		store,
+		id: () => `env-${++seq}`,
+		now: () => 100,
+	});
+	const target: SandboxTarget = {
+		workspaceId: "ws-1",
+		projectId: "p-1",
+		projectName: "pt-qa-automation",
+		worktreePath: "/worktrees/pt-qa-automation/workspace-1",
+		projectPath: "/projects/pt-qa-automation",
+		kind: "managed",
+	};
+
+	store.updateSettings({ enabled: true });
+	const first = await manager.ensureEnvironment(target);
+	if (!first) throw new Error("expected environment");
+	await manager.stop(first.id);
+
+	engine.startError =
+		'Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /host_mnt/Users/jose220/.thinkrail/sandbox-git/credentials/env-1.json failed to start containers: tr-sandbox-git-env-1-pt-qa-automation';
+	const recovered = await manager.ensureEnvironment(target);
+	expect(recovered?.state).toBe("running");
+	expect(recovered?.id).toBe("env-2");
+	expect(recovered?.workspaceIds).toEqual(["ws-1"]);
 	expect(engine.removed).toHaveLength(1);
 	expect(engine.created).toHaveLength(2);
 });

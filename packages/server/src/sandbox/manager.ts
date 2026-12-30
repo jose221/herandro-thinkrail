@@ -53,7 +53,7 @@ function mountPathFor(target: SandboxTarget, mode: SandboxMode): string {
 }
 
 const RECOVERABLE_START_ERROR =
-	/(?:sandbox\s+)?network\b.*not found|no such network|no such container|endpoint\b.*not found|not attached to/i;
+	/(?:sandbox\s+)?network\b.*not found|no such network|no such container|endpoint\b.*not found|not attached to|invalid mount config.*bind source path does not exist|bind source path does not exist/i;
 
 function isRecoverableStartError(error: unknown): boolean {
 	const message = error instanceof Error ? error.message : String(error);
@@ -1369,9 +1369,7 @@ export class SandboxManager {
 		}
 		if (this.gitBroker) {
 			if (known) {
-				await this.gitBroker
-					.ensure(environment.id, mountPathFor(known, environment.mode))
-					.catch(() => undefined);
+				await this.gitBroker.ensure(environment.id, known.projectPath).catch(() => undefined);
 			}
 		}
 		const inspected = await this.engine.inspect(containerName(environment));

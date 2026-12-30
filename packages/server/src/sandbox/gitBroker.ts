@@ -319,8 +319,10 @@ export class SidecarGitBroker implements SandboxGitBroker {
 		if (Object.keys(credentials).length > 0) {
 			writeFileSync(credentialsPath, JSON.stringify(credentials), { mode: 0o600 });
 			chmodSync(credentialsPath, 0o600);
-		} else {
-			rmSync(credentialsPath, { force: true });
+		} else if (existsSync(credentialsPath)) {
+			// Keep existing mount source on disk so stopped broker containers remain startable.
+			writeFileSync(credentialsPath, "{}", { mode: 0o600 });
+			chmodSync(credentialsPath, 0o600);
 		}
 		return {
 			url: "http://git-broker:8080/git",
