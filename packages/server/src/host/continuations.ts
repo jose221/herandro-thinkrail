@@ -42,10 +42,20 @@ const REQUEST_ACK_MS = 1_500;
 
 type Publisher = (continuation: ChatContinuation) => void;
 
+export interface StartContinuationOptions {
+	baseRef?: string;
+	name?: string;
+	sessionId?: string;
+}
+
 interface Operation {
 	state: ChatContinuation;
 	project: Project;
+	sourceKind: Workspace["kind"];
+	sourceWorkspaceName?: string;
 	sourceTitle?: string;
+	baseRef?: string;
+	name?: string;
 	request?: ContinueInWorkspaceRequestDetails;
 	/** The operation's one apply: every later tool call joins it (pi runs one response's calls in parallel). */
 	applying?: Promise<string>;
@@ -104,17 +114,26 @@ function projectWorkspace(workspaceId: string, projectId: string): Workspace | n
 	}
 }
 
-function requestText(project: Project): string {
+function requestText(project: Project, baseRef?: string): string {
+	const branchNote = baseRef ? ` based on branch "${baseRef}"` : "";
 	return [
-		`ThinkRail: the user asked to continue this conversation in a new workspace of the project "${project.name}".`,
+		`ThinkRail: the user asked to continue this conversation in a new workspace of the project "${project.name}"${branchNote}.`,
 		"Write a short handoff summary for the agent that will pick it up there — what was asked, what was decided, what is still open, anything it must know — then call `continue_in_workspace` with that summary. Do not do anything else in this turn.",
 	].join("\n\n");
 }
 
-function handoffText(details: ChatHandoffDetails): string {
+function handoffText(
+	details: ChatHandoffDetails,
+	sourceWorkspaceName?: string,
+	baseRef?: string,
+): string {
+	const origin = sourceWorkspaceName
+		? `the workspace “${sourceWorkspaceName}”`
+		: "a chat without a project";
+	const branchNote = baseRef ? ` (new workspace based on branch \`${baseRef}\`)` : "";
 	return [
 		'<handoff source="thinkrail-chat">',
-		`This chat continues a chat without a project${details.sourceTitle ? ` (“${details.sourceTitle}”)` : ""}. The summary its agent wrote:`,
+		`This chat continues ${origin}${details.sourceTitle ? ` (“${details.sourceTitle}”)` : ""}${branchNote}. The summary its agent wrote:`,
 		"",
 		details.summary,
 		"",
@@ -131,6 +150,7 @@ function handoffText(details: ChatHandoffDetails): string {
 export function startContinuation(
 	sourceWorkspaceId: string,
 	projectId: string,
+	options: StartContinuationOptions = {},
 ): Promise<{ operationId: string }> {
 	const admitting = admissions.get(sourceWorkspaceId);
 	if (admitting) {
@@ -138,7 +158,7 @@ export function startContinuation(
 			? admitting.done
 			: Promise.reject(continuingElsewhere(admitting.projectId));
 	}
-	const done = admitContinuation(sourceWorkspaceId, projectId).finally(() => {
+	const done = admitContinuation(sourceWorkspaceId, projectId, options).finally(() => {
 		if (admissions.get(sourceWorkspaceId)?.done === done) admissions.delete(sourceWorkspaceId);
 	});
 	admissions.set(sourceWorkspaceId, { projectId, done });
@@ -148,13 +168,22 @@ export function startContinuation(
 async function admitContinuation(
 	sourceWorkspaceId: string,
 	projectId: string,
+	options: StartContinuationOptions = {},
 ): Promise<{ operationId: string }> {
-	const source = getChatWorkspace(sourceWorkspaceId);
-	assertChatOpen(source.id);
+	const allowProjectWorkspace = Boolean(options.baseRef || options.sessionId || options.name);
+	const source = allowProjectWorkspace
+		? getWorkspace(sourceWorkspaceId)
+		: getChatWorkspace(sourceWorkspaceId);
+	const isProjectlessChat = source.kind === "chat";
+	if (isProjectlessChat) assertChatOpen(source.id);
 	const project = openRepository(projectId);
 	if (!project) throw new CodedError("CHATS_CONTAINER", "Pick an open project to continue in.");
-	const summary = (await listSessions(source.id, source.worktreePath))[0];
-	assertChatOpen(source.id);
+	const sessions = await listSessions(source.id, source.worktreePath);
+	if (isProjectlessChat) assertChatOpen(source.id);
+	const requested = options.sessionId
+		? sessions.find((candidate) => candidate.sessionId === options.sessionId)
+		: undefined;
+	const summary = requested ?? sessions[0];
 	if (!summary || summary.messageCount === 0) {
 		throw new CodedError("NOT_A_CHAT", "This chat has no conversation to continue.");
 	}
@@ -171,13 +200,15 @@ async function admitContinuation(
 	) {
 		throw new CodedError("NOT_A_CHAT", "This chat's conversation could not be opened.");
 	}
-	assertChatOpen(source.id);
+	if (isProjectlessChat) assertChatOpen(source.id);
 	const leftover =
 		previous?.state.phase === "failed" &&
 		previous.state.projectId === project.id &&
 		previous.state.workspaceId
 			? projectWorkspace(previous.state.workspaceId, project.id)
 			: null;
+	const baseRef = options.baseRef?.trim() || undefined;
+	const name = options.name?.trim() || undefined;
 	const operation: Operation = {
 		state: {
 			operationId: randomUUID(),
@@ -188,7 +219,11 @@ async function admitContinuation(
 			...(leftover ? { workspaceId: leftover.id } : {}),
 		},
 		project,
+		sourceKind: source.kind,
+		...(!isProjectlessChat ? { sourceWorkspaceName: source.name } : {}),
 		...(summary.title ? { sourceTitle: summary.title } : {}),
+		...(baseRef ? { baseRef } : {}),
+		...(name ? { name } : {}),
 	};
 	operations.set(operation.state.operationId, operation);
 	bySource.set(sourceSessionId, operation.state.operationId);
@@ -206,7 +241,7 @@ async function admitContinuation(
 				sendHostMessageToSession(
 					sourceSessionId,
 					CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
-					requestText(project),
+					requestText(project, baseRef),
 					details,
 					{
 						stage,
@@ -279,7 +314,7 @@ async function runContinuation(operation: Operation, summary: string): Promise<s
 		: null;
 	let workspace: Workspace;
 	try {
-		workspace = leftover ?? (await createWorkspace(project.id));
+		workspace = leftover ?? (await createWorkspace(project.id, operation.name, operation.baseRef));
 	} catch (error) {
 		fail(operation, error);
 		throw error;
@@ -307,7 +342,7 @@ async function runContinuation(operation: Operation, summary: string): Promise<s
 				sendHostMessageToSession(
 					targetSessionId,
 					CHAT_HANDOFF_CUSTOM_TYPE,
-					handoffText(details),
+					handoffText(details, operation.sourceWorkspaceName, operation.baseRef),
 					details,
 					{ stage },
 				),
@@ -317,15 +352,17 @@ async function runContinuation(operation: Operation, summary: string): Promise<s
 		firstMessage = "failed";
 		log.warn(`handoff message failed for continuation ${operationId}`, error);
 	}
-	try {
-		recordChatContinuation(sourceWorkspaceId, {
-			operationId,
-			projectId: project.id,
-			workspaceId: workspace.id,
-			sessionId: targetSessionId,
-		});
-	} catch (error) {
-		log.warn(`continuation link not recorded for ${sourceWorkspaceId}`, error);
+	if (operation.sourceKind === "chat") {
+		try {
+			recordChatContinuation(sourceWorkspaceId, {
+				operationId,
+				projectId: project.id,
+				workspaceId: workspace.id,
+				sessionId: targetSessionId,
+			});
+		} catch (error) {
+			log.warn(`continuation link not recorded for ${sourceWorkspaceId}`, error);
+		}
 	}
 	emit(operation, { phase: "started", firstMessage });
 	return `Continued in workspace "${workspace.name}" of ${project.name} (workspace ${workspace.id}, chat ${targetSessionId}); the handoff ${firstMessage === "sent" ? "was delivered" : "could not be delivered"}.`;

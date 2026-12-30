@@ -56,6 +56,10 @@ import {
 	toSelectedAcpModel,
 } from "./AiModelConfigControl";
 import { BranchPicker } from "./BranchPicker";
+import {
+	type BranchConflictTarget,
+	BranchSwitchConflictDialog,
+} from "./BranchSwitchConflictDialog";
 import { isProtectedBranch, normalizeBranchName, normalizeBranchNameDraft } from "./branches";
 import { CommitChecks } from "./CommitChecks";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -321,7 +325,15 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		writeStorage(COMMIT_ACP_STORAGE_KEY, next ? JSON.stringify(next) : "");
 	};
 	const [branchName, setBranchName] = useState("");
+	const [branchBaseRef, setBranchBaseRef] = useState("");
 	const [createOpen, setCreateOpen] = useState(false);
+	const [branchConflict, setBranchConflict] = useState<BranchConflictTarget | null>(null);
+	const [newWorktreeBaseRef, setNewWorktreeBaseRef] = useState<string | undefined>(undefined);
+	const activeSessionId = useAppStore((s) => {
+		const tabs = s.tabsByWorkspace[workspaceId] ?? [];
+		const chatTab = tabs.find((tab) => tab.kind === "chat");
+		return chatTab?.kind === "chat" ? chatTab.sessionId : undefined;
+	});
 	const [mergeOpen, setMergeOpen] = useState(false);
 	const [stashMessage, setStashMessage] = useState("");
 	const [filter, setFilter] = useState("");
@@ -714,16 +726,12 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		if (!name || name === branches?.current) return;
 		const otherWt = worktreeByBranch.get(name);
 		if (otherWt) {
-			if (otherWt.workspaceId && switchToWorkspace(otherWt.workspaceId)) {
-				toast.info(
-					t("git.switchedWorktreeWorkspace", {
-						branch: name,
-						workspace: otherWt.workspaceName ?? name,
-					}),
-				);
-				return;
-			}
-			toast.error(t("git.branchInOtherWorktree", { branch: name, path: otherWt.path }));
+			setBranchConflict({
+				branch: name,
+				otherWorkspaceId: otherWt.workspaceId,
+				otherWorkspaceName: otherWt.workspaceName,
+				otherPath: otherWt.path,
+			});
 			return;
 		}
 		void run("switch", async () => {
@@ -741,11 +749,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 		run("create", async () => {
 			const normalized = normalizeBranchName(branchName);
 			if (!normalized) return;
+			const base = branchBaseRef.trim();
 			await getTransport().request("git.control.createBranch", {
 				workspaceId,
 				name: normalized,
+				...(base && base !== branches?.current ? { baseRef: base } : {}),
 			});
 			setBranchName("");
+			setBranchBaseRef("");
 			setCreateOpen(false);
 			await load();
 		});
@@ -1403,14 +1414,14 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 
 					{createOpen ? (
 						<form
-							className="flex shrink-0 items-center gap-4 border-border-default border-b px-8 py-4"
+							className="flex shrink-0 flex-wrap items-center gap-4 border-border-default border-b px-8 py-4"
 							onSubmit={(event) => {
 								event.preventDefault();
 								if (normalizeBranchName(branchName)) void createBranch();
 							}}
 						>
 							<input
-								className={cn(INPUT_CLASS, "flex-1 tr-code-text")}
+								className={cn(INPUT_CLASS, "min-w-160 flex-1 tr-code-text")}
 								value={branchName}
 								onChange={(event) =>
 									setBranchName(normalizeBranchNameDraft(event.currentTarget.value))
@@ -1418,6 +1429,24 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 								placeholder={t("git.branchCreatePlaceholder")}
 								aria-label={t("git.branchCreatePlaceholder")}
 								maxLength={200}
+							/>
+							<BranchPicker
+								branches={
+									branches
+										? {
+												local: branches.local,
+												remote: branches.remote,
+												defaultBranch: branches.current,
+											}
+										: null
+								}
+								selected={branchBaseRef || branches?.current || ""}
+								refreshing={loading}
+								disabled={busy !== null}
+								label={t("git.branchBaseLabel")}
+								testid="git-create-branch-base"
+								onSelect={setBranchBaseRef}
+								onRefresh={() => void load({ silent: true })}
 							/>
 							<Button
 								type="submit"
@@ -2698,15 +2727,48 @@ export function GitPane({ workspaceId }: { workspaceId: string }) {
 			/>
 			<NewWorktreeDialog
 				open={newWorktreeOpen}
-				onOpenChange={setNewWorktreeOpen}
+				onOpenChange={(next) => {
+					setNewWorktreeOpen(next);
+					if (!next) setNewWorktreeBaseRef(undefined);
+				}}
 				projectId={workspaceProjectId ?? null}
 				branches={branches}
+				initialBaseRef={newWorktreeBaseRef}
 				onRefreshBranches={() => void load({ silent: true })}
 				onCreated={async (created) => {
 					setSelectedWorktreePath(created.worktreePath);
 					setView("worktrees");
 					toast.success(t("git.worktreeCreated", { branch: created.branch }));
 					await load();
+				}}
+			/>
+			<BranchSwitchConflictDialog
+				conflict={branchConflict}
+				workspaceId={workspaceId}
+				projectId={workspaceProjectId ?? null}
+				activeSessionId={activeSessionId}
+				onOpenChange={(next) => {
+					if (!next) setBranchConflict(null);
+				}}
+				onBranchCreated={async () => {
+					setSelectedFile(null);
+					setDiff(null);
+					await load();
+				}}
+				onSwitchWorkspace={(targetWorkspaceId, branch) => {
+					if (switchToWorkspace(targetWorkspaceId)) {
+						toast.info(
+							t("git.switchedWorktreeWorkspace", {
+								branch,
+								workspace:
+									selectWorkspaceById(useAppStore.getState(), targetWorkspaceId)?.name ?? branch,
+							}),
+						);
+					}
+				}}
+				onCreateWorkspace={(baseRef) => {
+					setNewWorktreeBaseRef(baseRef);
+					setNewWorktreeOpen(true);
 				}}
 			/>
 			<GitNameDialog

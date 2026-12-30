@@ -101,4 +101,25 @@ describe("AntigravityProviderSettings", () => {
 		expect(markup).toContain('data-testid="antigravity-signout"');
 		expect(markup).toContain('data-testid="antigravity-uninstall"');
 	});
+
+	test("renders as a native provider list row when asRow is enabled", () => {
+		const markup = renderToStaticMarkup(
+			<AntigravityProviderSettings
+				asRow
+				status={status({
+					packageInstalled: true,
+					packageEnabled: true,
+					providerLoaded: true,
+					modelCount: 8,
+					canOAuth: true,
+				})}
+				onChanged={noop}
+				onOAuthSignIn={noop}
+				loginBusy={false}
+			/>,
+		);
+		expect(markup.startsWith("<li")).toBe(true);
+		expect(markup).toContain('data-provider="antigravity"');
+		expect(markup).toContain('data-configured="true"');
+	});
 });

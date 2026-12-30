@@ -1443,7 +1443,12 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"chat.inspect": (params) => inspectChat(params.workspaceId),
-	"chat.continue": (params) => startContinuation(params.workspaceId, params.projectId),
+	"chat.continue": (params) =>
+		startContinuation(params.workspaceId, params.projectId, {
+			...(params.baseRef ? { baseRef: params.baseRef } : {}),
+			...(params.name ? { name: params.name } : {}),
+			...(params.sessionId ? { sessionId: params.sessionId } : {}),
+		}),
 	"chat.continuationStatus": (params) => continuationStatus(params.operationId),
 	"workspace.openIn": async (p) => {
 		await openEditor(p.editor, getWorkspace(p.id).worktreePath);
@@ -2743,7 +2748,8 @@ const handlers: WsHandlers = {
 	"git.control.fetch": (params) => gitControlFetch(params.workspaceId),
 	"git.control.pull": (params) => gitControlPull(params.workspaceId),
 	"git.control.push": (params) => gitControlPush(params.workspaceId),
-	"git.control.createBranch": (params) => gitControlCreateBranch(params.workspaceId, params.name),
+	"git.control.createBranch": (params) =>
+		gitControlCreateBranch(params.workspaceId, params.name, params.baseRef),
 	"git.control.switchBranch": (params) =>
 		gitControlSwitchBranch(params.workspaceId, params.name, params.carryChanges),
 	"git.control.showCommit": (params) => gitControlShowCommit(params.workspaceId, params.sha),

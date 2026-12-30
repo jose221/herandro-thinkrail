@@ -92,3 +92,38 @@ test("the turn-start hook adds the pending-naming section only while something i
 	expect(run("Named")).toBeUndefined();
 	expect(run(undefined)).toContain("this chat has no title yet");
 });
+
+test("bridged providers receive a hidden turn reminder while naming is pending", () => {
+	type Hook = (event: unknown, ctx: unknown) => unknown;
+	let hook: Hook = () => undefined;
+	const pi = {
+		registerTool: () => {},
+		on: (_name: string, fn: Hook) => {
+			hook = fn;
+		},
+	} as unknown as ExtensionAPI;
+	setTitleExtension(pi);
+	setTitleToolHost({ apply: async () => "", workspaceNeedsName: () => true });
+
+	const antigravityResult = hook(
+		{ messageType: "user", systemPromptOptions: { sections: {} as Record<string, string> } },
+		{
+			model: { provider: "antigravity" },
+			sessionManager: { getSessionId: () => "s-1", getSessionName: () => undefined },
+		},
+	) as { message?: { customType?: string; content?: string; display?: boolean } } | undefined;
+	expect(antigravityResult?.message?.customType).toBe("thinkrail/naming-reminder");
+	expect(antigravityResult?.message?.display).toBe(false);
+	expect(antigravityResult?.message?.content).toContain(
+		"call set_title with chat_title, workspace_name and branch",
+	);
+
+	const nativeResult = hook(
+		{ messageType: "user", systemPromptOptions: { sections: {} as Record<string, string> } },
+		{
+			model: { provider: "anthropic" },
+			sessionManager: { getSessionId: () => "s-1", getSessionName: () => undefined },
+		},
+	);
+	expect(nativeResult).toBeUndefined();
+});

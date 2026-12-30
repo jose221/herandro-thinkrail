@@ -64,6 +64,8 @@ import {
 	handleProjectPiSettingsChanged,
 	initializeSessionStates,
 	isProjectSkillPath,
+	listEffectiveMcpServerConfigs,
+	listSkillCatalog,
 	liveSessionIdsOf,
 	mayHoldProjectSkills,
 	mcpPolicyOf,
@@ -299,9 +301,12 @@ import {
 import { AbandonmentReporter } from "./abandonmentReporter";
 import {
 	ACP_MCP_ROUTE_PREFIX,
+	buildAcpMcpServers,
 	getOrCreateSessionToken,
 	handleAcpMcpRequest,
+	setAcpSkillsResolver,
 	setAcpSuggestionsRecorder,
+	setAcpTitleHandler,
 } from "./acpMcpBridge";
 import { setAcpSessionWorkspaceResolver } from "./acpSessionWorkspace";
 import { createArtifactEventMapper } from "./artifactEvents";
@@ -370,7 +375,7 @@ import {
 	drainedClientKeys,
 	terminalDeliveryForSendStatus,
 } from "./terminalSend";
-import { titleToolHost } from "./titleTool";
+import { applyAgentTitle, titleToolHost } from "./titleTool";
 import { markClientStale, reconcilePendingReviewsOnBoot } from "./todoReview";
 import { workspaceToolsHost } from "./workspaceTools";
 
@@ -1056,6 +1061,29 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setAcpSuggestionsRecorder((sessionId, suggestions) => {
 		acpSessions?.recordSuggestions(sessionId, suggestions);
 	});
+	setAcpTitleHandler((sessionId, workspaceId, params) =>
+		applyAgentTitle(sessionId, params, {
+			workspaceOf: () => workspaceId,
+			writeChatTitle: async (id, _wsId, _cwd, title, opts) =>
+				acpSessions?.renameSession(id, title, opts) ?? false,
+		}),
+	);
+	setAcpSkillsResolver(async (workspaceId, cwd) => {
+		let admission = admissionContextFor(undefined, {}, getConfig().otherAgentSkills);
+		try {
+			const { projectId, skillOverrides } = getWorkspace(workspaceId);
+			const project = getProjects().find((p) => p.id === projectId);
+			admission = admissionContextFor(project, skillOverrides ?? {}, getConfig().otherAgentSkills);
+		} catch {}
+		const catalog = await listSkillCatalog(cwd, admission);
+		return catalog
+			.filter((entry) => entry.decision === "load" && !entry.manualOnly)
+			.map((entry) => ({
+				name: entry.name,
+				description: entry.description ?? "",
+				filePath: entry.sourceInfo.path,
+			}));
+	});
 	setExtUiDialogRouter(
 		(sessionId, request, opts) =>
 			acpSessions?.requestToolDialog(sessionId, request, opts?.signal) ?? null,
@@ -1067,14 +1095,24 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		resolveMcpServers: (workspaceId, cwd, sessionId) => {
 			const boundPort = server.port ?? port;
 			const token = getOrCreateSessionToken(sessionId, workspaceId, cwd);
-			return [
-				{
-					type: "http",
-					name: "thinkrail",
-					url: `http://127.0.0.1:${boundPort}${ACP_MCP_ROUTE_PREFIX}${token}`,
-					headers: [],
-				},
-			];
+			const thinkrailBridge = {
+				type: "http" as const,
+				name: "thinkrail",
+				url: `http://127.0.0.1:${boundPort}${ACP_MCP_ROUTE_PREFIX}${token}`,
+				headers: [],
+			};
+			try {
+				const { projectId } = getWorkspace(workspaceId);
+				const project = getProjects().find((p) => p.id === projectId);
+				const hostServers = listEffectiveMcpServerConfigs({
+					cwd,
+					projectTrusted: project?.piResourceTrust === "granted",
+					policy: mcpPolicyOf(project),
+				});
+				return buildAcpMcpServers(thinkrailBridge, hostServers);
+			} catch {
+				return [thinkrailBridge];
+			}
 		},
 		publish: (event: AcpSessionEvent) => {
 			publishScoped(WS_CHANNELS.acpEvent, event);
@@ -2218,6 +2256,9 @@ function restoreSeamDefaults(): void {
 	setExtUiPublisher(() => {});
 	setExtUiDialogRouter(null);
 	setAcpSessionWorkspaceResolver(null);
+	setAcpTitleHandler(null);
+	setAcpSkillsResolver(null);
+	setAcpSuggestionsRecorder(null);
 	setLoginPublisher(() => {});
 	setJbcentralAppliedPublisher(() => {});
 	setJbcentralChangedPublisher(() => {});

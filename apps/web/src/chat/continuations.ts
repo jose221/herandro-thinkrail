@@ -69,8 +69,18 @@ export function reconcileContinuations(): void {
 }
 
 /** Asks the host to continue `workspaceId` in a new workspace of `projectId`; this client then follows it. */
-export async function requestContinuation(workspaceId: string, projectId: string): Promise<string> {
-	const { operationId } = await getTransport().request("chat.continue", { workspaceId, projectId });
+export async function requestContinuation(
+	workspaceId: string,
+	projectId: string,
+	options?: { baseRef?: string; name?: string; sessionId?: string },
+): Promise<string> {
+	const { operationId } = await getTransport().request("chat.continue", {
+		workspaceId,
+		projectId,
+		...(options?.baseRef ? { baseRef: options.baseRef } : {}),
+		...(options?.name ? { name: options.name } : {}),
+		...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+	});
 	useAppStore.getState().noteInitiatedContinuation(operationId);
 	return operationId;
 }

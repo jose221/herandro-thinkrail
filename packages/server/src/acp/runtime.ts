@@ -189,6 +189,7 @@ interface AcpInitialization {
 	canResumeSession: boolean;
 	canLogout: boolean;
 	supportsHttpMcp: boolean;
+	supportsSseMcp: boolean;
 	agentTitle?: string;
 	agentVersion?: string;
 	accountLabel?: string;
@@ -580,11 +581,28 @@ export interface AcpMcpHttpServer {
 	headers: Array<{ name: string; value: string }>;
 }
 
+export interface AcpMcpSseServer {
+	type: "sse";
+	name: string;
+	url: string;
+	headers: Array<{ name: string; value: string }>;
+}
+
+export interface AcpMcpStdioServer {
+	type: "stdio";
+	name: string;
+	command: string;
+	args: string[];
+	env: Array<{ name: string; value: string }>;
+}
+
+export type AcpMcpServerConfig = AcpMcpHttpServer | AcpMcpSseServer | AcpMcpStdioServer;
+
 export interface AcpSessionManagerOptions {
 	getClient: (id: string) => AcpClientConfig | undefined;
 	getStartTimeout?: () => number;
 	resolveWorkspaceCwd: (workspaceId: string) => string;
-	resolveMcpServers?: (workspaceId: string, cwd: string, sessionId: string) => AcpMcpHttpServer[];
+	resolveMcpServers?: (workspaceId: string, cwd: string, sessionId: string) => AcpMcpServerConfig[];
 	publish: (event: AcpSessionEvent) => void;
 	publishAuthTerminal: (clientKey: string, event: AcpAuthTerminalEvent) => boolean;
 	publishAuthEvent?: (clientKey: string, event: AcpAuthStatusEvent) => void;
@@ -2575,6 +2593,25 @@ export class AcpSessionManager {
 		return { ok: true };
 	}
 
+	renameSession(
+		sessionId: string,
+		rawTitle: string,
+		options: { onlyIfUnnamed?: boolean } = {},
+	): boolean {
+		const title = normalizeSessionTitle(rawTitle);
+		if (!title) return false;
+		const record = this.records.get(sessionId);
+		if (!record) return false;
+		const current = record.snapshot.summary.title.trim();
+		const isDefaultTitle = current.length === 0 || current === record.snapshot.summary.clientName;
+		if (options.onlyIfUnnamed && !isDefaultTitle) return false;
+		record.snapshot.summary.title = title;
+		record.snapshot.summary.updatedAt = Date.now();
+		this.persist();
+		this.emit({ type: "title", sessionId, title });
+		return true;
+	}
+
 	recordSuggestions(sessionId: string, suggestions: string[]): void {
 		const normalized = normalizeSuggestionList(suggestions);
 		if (!normalized) return;
@@ -3657,15 +3694,20 @@ export class AcpSessionManager {
 			const agentTitle = agentInfo?.title ?? agentInfo?.name;
 			const accountMeta = extractAccountMetadata(initialized);
 			const caps = initialized.agentCapabilities as
-				| { mcpCapabilities?: { http?: boolean }; mcp_capabilities?: { http?: boolean } }
+				| {
+						mcpCapabilities?: { http?: boolean; sse?: boolean };
+						mcp_capabilities?: { http?: boolean; sse?: boolean };
+				  }
 				| undefined;
 			const supportsHttpMcp = Boolean(caps?.mcpCapabilities?.http ?? caps?.mcp_capabilities?.http);
+			const supportsSseMcp = Boolean(caps?.mcpCapabilities?.sse ?? caps?.mcp_capabilities?.sse);
 			return {
 				protocolVersion: initialized.protocolVersion,
 				authMethods: (initialized.authMethods ?? []).map(normalizeV1AuthMethod),
 				canResumeSession: initialized.agentCapabilities?.loadSession === true,
 				canLogout: initialized.agentCapabilities?.auth?.logout != null,
 				supportsHttpMcp,
+				supportsSseMcp,
 				...(agentTitle ? { agentTitle } : {}),
 				...(agentInfo?.version ? { agentVersion: agentInfo.version } : {}),
 				...accountMeta,
@@ -3686,16 +3728,18 @@ export class AcpSessionManager {
 		const v2Title = v2Info?.title ?? v2Info?.name;
 		const v2Meta = extractAccountMetadata(initialized);
 		const v2SessionCapabilities = initialized.capabilities?.session as
-			| { mcp?: { http?: unknown } | null }
+			| { mcp?: { http?: unknown; sse?: unknown } | null }
 			| null
 			| undefined;
 		const supportsHttpMcp = v2SessionCapabilities?.mcp?.http != null;
+		const supportsSseMcp = v2SessionCapabilities?.mcp?.sse != null;
 		return {
 			protocolVersion: initialized.protocolVersion,
 			authMethods: v2AuthMethods,
 			canResumeSession: initialized.capabilities?.session != null,
 			canLogout: v2AuthMethods.length > 0,
 			supportsHttpMcp,
+			supportsSseMcp,
 			...(v2Title ? { agentTitle: v2Title } : {}),
 			...(v2Info?.version ? { agentVersion: v2Info.version } : {}),
 			...v2Meta,
@@ -3722,18 +3766,67 @@ export class AcpSessionManager {
 		}
 	}
 
+	private toV1McpServers(
+		connection: ConnectedAcp,
+		mcpServers: AcpMcpServerConfig[],
+	): Array<
+		| AcpMcpHttpServer
+		| AcpMcpSseServer
+		| { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
+	> {
+		const out: Array<
+			| AcpMcpHttpServer
+			| AcpMcpSseServer
+			| {
+					name: string;
+					command: string;
+					args: string[];
+					env: Array<{ name: string; value: string }>;
+			  }
+		> = [];
+		for (const server of mcpServers) {
+			if (server.type === "http") {
+				if (connection.initialized.supportsHttpMcp) out.push(server);
+			} else if (server.type === "sse") {
+				if (connection.initialized.supportsSseMcp) out.push(server);
+			} else {
+				out.push({
+					name: server.name,
+					command: server.command,
+					args: server.args,
+					env: server.env,
+				});
+			}
+		}
+		return out;
+	}
+
+	private toV2McpServers(
+		connection: ConnectedAcp,
+		mcpServers: AcpMcpServerConfig[],
+	): Array<AcpMcpHttpServer | AcpMcpStdioServer> {
+		const out: Array<AcpMcpHttpServer | AcpMcpStdioServer> = [];
+		for (const server of mcpServers) {
+			if (server.type === "http") {
+				if (connection.initialized.supportsHttpMcp) out.push(server);
+			} else if (server.type === "stdio") {
+				out.push(server);
+			}
+		}
+		return out;
+	}
+
 	private async createAgentSession(
 		connection: ConnectedAcp,
 		cwd: string,
 		timeoutMs: number,
-		mcpServers: AcpMcpHttpServer[] = [],
+		mcpServers: AcpMcpServerConfig[] = [],
 	): Promise<NormalizedSessionSetup> {
-		const effectiveMcp = connection.initialized.supportsHttpMcp ? mcpServers : [];
 		if (connection.version === ACP_V1) {
 			const setup = (await this.requestWithTimeout(
 				connection.connection.agent.request(methods.agent.session.new, {
 					cwd,
-					mcpServers: effectiveMcp,
+					mcpServers: this.toV1McpServers(connection, mcpServers),
 				}),
 				timeoutMs,
 			)) as Parameters<typeof normalizeV1SessionSetup>[0];
@@ -3742,7 +3835,7 @@ export class AcpSessionManager {
 		const setup = await this.requestWithTimeout(
 			connection.connection.agent.request(AcpV2.methods.agent.session.new, {
 				cwd,
-				mcpServers: effectiveMcp,
+				mcpServers: this.toV2McpServers(connection, mcpServers),
 			}),
 			timeoutMs,
 		);
@@ -3754,15 +3847,14 @@ export class AcpSessionManager {
 		cwd: string,
 		sessionId: string,
 		timeoutMs: number,
-		mcpServers: AcpMcpHttpServer[] = [],
+		mcpServers: AcpMcpServerConfig[] = [],
 	): Promise<NormalizedSessionSetup> {
-		const effectiveMcp = connection.initialized.supportsHttpMcp ? mcpServers : [];
 		if (connection.version === ACP_V1) {
 			const setup = (await this.requestWithTimeout(
 				connection.connection.agent.request(methods.agent.session.load, {
 					cwd,
 					sessionId,
-					mcpServers: effectiveMcp,
+					mcpServers: this.toV1McpServers(connection, mcpServers),
 				}),
 				timeoutMs,
 			)) as Omit<Parameters<typeof normalizeV1SessionSetup>[0], "sessionId">;
@@ -3772,7 +3864,7 @@ export class AcpSessionManager {
 			connection.connection.agent.request(AcpV2.methods.agent.session.resume, {
 				cwd,
 				sessionId,
-				mcpServers: effectiveMcp,
+				mcpServers: this.toV2McpServers(connection, mcpServers),
 			}),
 			timeoutMs,
 		);

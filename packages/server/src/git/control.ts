@@ -388,9 +388,15 @@ export function normalizeBranchName(raw: string): string {
 export async function gitControlCreateBranch(
 	workspaceId: string,
 	name: string,
+	baseRef?: string,
 ): Promise<{ output: string }> {
 	const normalized = normalizeBranchName(typeof name === "string" ? name : "");
 	if (!isSafeRef(normalized)) throw new Error("Invalid branch name");
+	const trimmedBase = typeof baseRef === "string" ? baseRef.trim() : "";
+	if (trimmedBase) {
+		if (!isSafeRef(trimmedBase)) throw new Error("Invalid base branch");
+		return localOutput(workspaceId, ["switch", "-c", normalized, trimmedBase]);
+	}
 	return localOutput(workspaceId, ["switch", "-c", normalized]);
 }
 

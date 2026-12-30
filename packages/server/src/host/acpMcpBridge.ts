@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import type {
 	ExtensionAPI,
 	ExtensionToolContext,
+	McpServerConfig,
 	ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { createWebUiContext, HOST_INLINE_FACTORIES } from "../agent";
+import type { AcpMcpHttpServer, AcpMcpServerConfig } from "../acp";
+import { createWebUiContext, HOST_INLINE_FACTORIES, type SetTitleParams } from "../agent";
 import { builtinServerExtensions } from "../extensions";
 import { logger } from "../log";
 
@@ -12,6 +14,8 @@ const log = logger("acp-mcp");
 
 export const ACP_MCP_INSTRUCTIONS = [
 	"ThinkRail IDE tools are bound to the workspace the user is looking at.",
+	"Naming (set_title): on the first turn with a concrete task, call set_title once with chat_title, workspace_name, and branch (a short English kebab-case slug, e.g. 'fix-auth-redirect') together before other tool calls so ThinkRail names the conversation, workspace, and git branch. Write chat_title and workspace_name in the user's language. Skip only for greetings or messages with no concrete task yet.",
+	"Skills (skill_search): call skill_search with task keywords to discover installed ThinkRail, user, and project skills, then read a matching skill's SKILL.md file before following it.",
 	"For any browser work — opening a web app, checking a UI, taking a screenshot, reading console logs/network requests, clicking/testing a page or running browser automation — use ThinkRail's integrated browser tools (browser_navigate, browser_open_tab, browser_screenshot, browser_click, browser_type, browser_console_logs, browser_network_requests, browser_cdp_endpoint, ...) instead of launching Playwright, Puppeteer, Chrome or another host browser. The integrated browser is visible in the user's Browser panel and uses a sandbox Chromium sidecar when the workspace is sandboxed.",
 	"browser_cdp_endpoint returns a loopback CDP HTTP endpoint for Playwright/Puppeteer connectOverCDP so project automation can reuse the same browser; in sandboxed commands/executables THINKRAIL_BROWSER_CDP_URL and PLAYWRIGHT_MCP_CDP_ENDPOINT are injected automatically.",
 	"For any database work (PostgreSQL, MySQL, SQL Server, SQLite, Redis) — inspecting schemas, checking foreign keys, running paginated queries, analyzing performance with EXPLAIN, reading console output/errors, or creating/reusing localhost, direct, or SSH-bridge connections — use ThinkRail's shared global db_* tools (db_list_connections, db_create_connection, db_test_connection, db_inspect_schema, db_query, db_explain, db_history, db_console_output, db_disconnect, db_open_panel). Reuse existing global connections and SSH aliases (ssh_list_hosts) instead of spawning duplicate connections or CLI clients.",
@@ -20,12 +24,104 @@ export const ACP_MCP_INSTRUCTIONS = [
 
 const BRIDGED_BUILTIN_EXTENSIONS = new Set(["next-steps"]);
 
+export interface AcpSkillEntry {
+	name: string;
+	description: string;
+	filePath: string;
+}
+
+type AcpTitleHandler = (
+	sessionId: string,
+	workspaceId: string,
+	params: SetTitleParams,
+) => Promise<string>;
+type AcpSkillsResolver = (workspaceId: string, cwd: string) => Promise<readonly AcpSkillEntry[]>;
+
 let suggestionsRecorder: ((sessionId: string, suggestions: string[]) => void) | null = null;
+let titleHandler: AcpTitleHandler | null = null;
+let skillsResolver: AcpSkillsResolver | null = null;
 
 export function setAcpSuggestionsRecorder(
 	recorder: ((sessionId: string, suggestions: string[]) => void) | null,
 ): void {
 	suggestionsRecorder = recorder;
+}
+
+export function setAcpTitleHandler(handler: AcpTitleHandler | null): void {
+	titleHandler = handler;
+}
+
+export function setAcpSkillsResolver(resolver: AcpSkillsResolver | null): void {
+	skillsResolver = resolver;
+}
+
+export function buildAcpMcpServers(
+	thinkrailBridge: AcpMcpHttpServer,
+	hostServers: readonly { name: string; config: McpServerConfig }[],
+): AcpMcpServerConfig[] {
+	const result: AcpMcpServerConfig[] = [thinkrailBridge];
+	const seen = new Set<string>([thinkrailBridge.name]);
+	for (const { name, config } of hostServers) {
+		if (!name || seen.has(name)) continue;
+		if (config.enabled === false || config.exposure === "hidden") continue;
+		if ("command" in config && typeof config.command === "string" && config.command.trim()) {
+			const env = config.env
+				? Object.entries(config.env).map(([k, v]) => ({ name: k, value: v }))
+				: [];
+			result.push({
+				type: "stdio",
+				name,
+				command: config.command,
+				args: Array.isArray(config.args) ? [...config.args] : [],
+				env,
+			});
+			seen.add(name);
+			continue;
+		}
+		if ("url" in config && typeof config.url === "string" && config.url.trim()) {
+			const headers = config.headers
+				? Object.entries(config.headers).map(([k, v]) => ({ name: k, value: v }))
+				: [];
+			const isSse = "type" in config && (config as { type?: string }).type === "sse";
+			result.push({
+				type: isSse ? "sse" : "http",
+				name,
+				url: config.url,
+				headers,
+			});
+			seen.add(name);
+		}
+	}
+	return result;
+}
+
+function searchAcpSkills(
+	skills: readonly AcpSkillEntry[],
+	query: string,
+	limit = 8,
+): AcpSkillEntry[] {
+	const terms = query
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}_-]+/u)
+		.filter((term) => term.length >= 2);
+	const capped = Math.max(1, Math.min(20, Math.floor(limit || 8)));
+	if (terms.length === 0) return skills.slice(0, capped);
+	return skills
+		.map((skill) => {
+			const nameLower = skill.name.toLowerCase();
+			const descLower = skill.description.toLowerCase();
+			let score = 0;
+			for (const term of terms) {
+				if (nameLower === term) score += 10;
+				else if (nameLower.includes(term)) score += 5;
+				if (descLower.includes(term)) score += 2;
+			}
+			return { skill, score };
+		})
+		.filter((item) => item.score > 0)
+		.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name))
+		.slice(0, capped)
+		.map((item) => item.skill);
 }
 
 function extractBridgedSuggestions(args: unknown, result: unknown): string[] {
@@ -67,7 +163,6 @@ const EXCLUDED_TOOLS = new Set([
 	"grep",
 	"find",
 	"ls",
-	"set_title",
 	"continue_in_workspace",
 	"search_skills",
 ]);
@@ -268,6 +363,38 @@ export async function handleAcpMcpRequest(req: Request, pathname: string): Promi
 		}
 		const args = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
 		try {
+			if (name === "set_title" && titleHandler) {
+				const text = await titleHandler(
+					target.sessionId,
+					target.workspaceId,
+					args as SetTitleParams,
+				);
+				return jsonRpcResult(id, {
+					content: [{ type: "text", text }],
+					isError: false,
+				});
+			}
+			if (name === "skill_search" && skillsResolver) {
+				const input = args as { query?: unknown; limit?: unknown };
+				const query = typeof input.query === "string" ? input.query : "";
+				const limit = typeof input.limit === "number" ? input.limit : 8;
+				const allSkills = await skillsResolver(target.workspaceId, target.cwd);
+				const matches = searchAcpSkills(allSkills, query, limit);
+				const text =
+					matches.length === 0
+						? `No skill matches "${query}". Try other keywords, or continue without a skill.`
+						: [
+								`Skills matching "${query}", best first. Read a skill's file before following it.`,
+								"",
+								...matches.map(
+									(skill) => `- ${skill.name}: ${skill.description}\n  location: ${skill.filePath}`,
+								),
+							].join("\n");
+				return jsonRpcResult(id, {
+					content: [{ type: "text", text }],
+					isError: false,
+				});
+			}
 			const callId = `acp-${randomBytes(8).toString("hex")}`;
 			const result = await tool.execute(
 				callId,

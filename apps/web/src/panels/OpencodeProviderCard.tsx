@@ -12,6 +12,7 @@ import { Button, withIconClass } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useState } from "react";
 import {
+	SETTINGS_LIST_ROW,
 	SETTINGS_ROW_FOCUS,
 	SETTINGS_ROW_INSET,
 	SettingsGroup,
@@ -28,9 +29,11 @@ const SpinningRefresh = withIconClass(RefreshCw, "motion-safe:animate-spin");
 export function OpencodeProviderSettings({
 	status,
 	onChanged,
+	asRow = false,
 }: {
 	status: OpencodeProviderStatus;
 	onChanged: () => void | Promise<void>;
+	asRow?: boolean;
 }) {
 	const t = useT();
 	const cardRow = useSettingsRowStop(SETTING.opencodeProvider.id);
@@ -114,6 +117,99 @@ export function OpencodeProviderSettings({
 			? t("settings.opencode.enable")
 			: t("settings.opencode.reload");
 
+	const actionButtons = (
+		<div className="flex shrink-0 flex-wrap items-center gap-4">
+			{!status.cliInstalled ? (
+				<Button
+					variant="ghost"
+					size="m"
+					iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
+					tabIndex={0}
+					disabled={busy}
+					data-testid="opencode-recheck"
+					onClick={handleRefresh}
+				>
+					{t("settings.opencode.recheck")}
+				</Button>
+			) : !status.providerLoaded ? (
+				<Button
+					variant="primary"
+					size="m"
+					iconLeft={busyAction === "install" ? Loader2 : Download}
+					loading={busyAction === "install"}
+					tabIndex={0}
+					disabled={busy}
+					data-testid="opencode-install"
+					onClick={handleInstall}
+				>
+					{busyAction === "install" ? t("settings.opencode.installing") : installButtonLabel}
+				</Button>
+			) : (
+				<>
+					<Button
+						variant="ghost"
+						size="m"
+						iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
+						tabIndex={0}
+						disabled={busy}
+						data-testid="opencode-refresh"
+						onClick={handleRefresh}
+					>
+						{t("settings.opencode.refreshModels")}
+					</Button>
+					{status.packageInstalled ? (
+						<Button
+							variant="ghost"
+							size="m"
+							iconLeft={busyAction === "uninstall" ? Loader2 : Trash2}
+							loading={busyAction === "uninstall"}
+							tabIndex={0}
+							disabled={busy}
+							data-testid="opencode-uninstall"
+							onClick={handleUninstall}
+						>
+							{busyAction === "uninstall"
+								? t("settings.opencode.uninstalling")
+								: t("settings.opencode.uninstall")}
+						</Button>
+					) : null}
+				</>
+			)}
+		</div>
+	);
+
+	if (asRow) {
+		return (
+			<li
+				{...cardRow}
+				data-setting-id={SETTING.opencodeProvider.id}
+				data-testid="opencode-provider-card"
+				data-provider="opencode-cli"
+				data-configured={connected ? "true" : "false"}
+				data-cli-installed={status.cliInstalled}
+				data-package-installed={status.packageInstalled}
+				data-provider-loaded={status.providerLoaded}
+				className={cn(SETTINGS_LIST_ROW, "flex-wrap")}
+			>
+				<span className="flex min-w-160 flex-1 flex-col gap-2 px-4 py-8">
+					<span className="tr-text-ui text-text-default">{t("settings.opencode.cardHeading")}</span>
+					<OpencodeStatusLine status={status} connected={connected} />
+					{metaParts.length > 0 ? (
+						<span className="text-text-muted tr-text-metadata" data-testid="opencode-provider-meta">
+							{metaParts.join(" · ")}
+						</span>
+					) : null}
+					{errorNotice ? (
+						<span className="text-feedback-error tr-text-metadata" data-testid="opencode-error">
+							{errorNotice}
+						</span>
+					) : null}
+				</span>
+				{actionButtons}
+			</li>
+		);
+	}
+
 	return (
 		<SettingsGroup
 			title={t("settings.opencode.title")}
@@ -150,66 +246,7 @@ export function OpencodeProviderSettings({
 							) : null}
 						</div>
 
-						<div className="flex shrink-0 flex-wrap items-center gap-4">
-							{!status.cliInstalled ? (
-								<Button
-									variant="ghost"
-									size="m"
-									iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
-									tabIndex={0}
-									disabled={busy}
-									data-testid="opencode-recheck"
-									onClick={handleRefresh}
-								>
-									{t("settings.opencode.recheck")}
-								</Button>
-							) : !status.providerLoaded ? (
-								<Button
-									variant="primary"
-									size="m"
-									iconLeft={busyAction === "install" ? Loader2 : Download}
-									loading={busyAction === "install"}
-									tabIndex={0}
-									disabled={busy}
-									data-testid="opencode-install"
-									onClick={handleInstall}
-								>
-									{busyAction === "install"
-										? t("settings.opencode.installing")
-										: installButtonLabel}
-								</Button>
-							) : (
-								<>
-									<Button
-										variant="ghost"
-										size="m"
-										iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
-										tabIndex={0}
-										disabled={busy}
-										data-testid="opencode-refresh"
-										onClick={handleRefresh}
-									>
-										{t("settings.opencode.refreshModels")}
-									</Button>
-									{status.packageInstalled ? (
-										<Button
-											variant="ghost"
-											size="m"
-											iconLeft={busyAction === "uninstall" ? Loader2 : Trash2}
-											loading={busyAction === "uninstall"}
-											tabIndex={0}
-											disabled={busy}
-											data-testid="opencode-uninstall"
-											onClick={handleUninstall}
-										>
-											{busyAction === "uninstall"
-												? t("settings.opencode.uninstalling")
-												: t("settings.opencode.uninstall")}
-										</Button>
-									) : null}
-								</>
-							)}
-						</div>
+						{actionButtons}
 					</div>
 
 					{errorNotice ? (

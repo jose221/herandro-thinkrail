@@ -21,6 +21,7 @@ export function NewWorktreeDialog({
 	onOpenChange,
 	projectId,
 	branches,
+	initialBaseRef,
 	onRefreshBranches,
 	onCreated,
 }: {
@@ -28,6 +29,7 @@ export function NewWorktreeDialog({
 	onOpenChange: (open: boolean) => void;
 	projectId: string | null;
 	branches: GitControlBranches | null;
+	initialBaseRef?: string | undefined;
 	onRefreshBranches: () => void;
 	onCreated: (workspace: Workspace) => Promise<void> | void;
 }) {
@@ -47,10 +49,16 @@ export function NewWorktreeDialog({
 		if (initializedRef.current) return;
 		initializedRef.current = true;
 		setName("");
-		setBaseRef(branches?.current ?? branches?.local[0] ?? branches?.remote[0] ?? "");
+		setBaseRef(
+			initialBaseRef?.trim() ||
+				branches?.current ||
+				branches?.local[0] ||
+				branches?.remote[0] ||
+				"",
+		);
 		setSubmitting(false);
 		setError(null);
-	}, [branches?.current, branches?.local, branches?.remote, open]);
+	}, [branches?.current, branches?.local, branches?.remote, initialBaseRef, open]);
 
 	const branchList = useMemo<BranchList>(
 		() => ({

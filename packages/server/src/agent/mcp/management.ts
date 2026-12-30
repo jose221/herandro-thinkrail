@@ -31,6 +31,16 @@ export function effectiveMcpServerConfig(options: {
 	)?.config;
 }
 
+export function listEffectiveMcpServerConfigs(options: {
+	cwd: string;
+	projectTrusted: boolean;
+	policy: McpProjectPolicy;
+}): Array<{ name: string; config: McpServerConfig }> {
+	return loadHostMcpConfig({ ...options, agentDir: getAgentDir() }).servers.map(
+		({ name, config }) => ({ name, config }),
+	);
+}
+
 export type McpConfigFile = { scope: "user" } | { scope: "project"; worktree: string };
 
 const filePath = (file: McpConfigFile): string =>

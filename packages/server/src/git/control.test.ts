@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -350,4 +350,16 @@ posix("pull fast-forwards a branch without upstream tracking and sets its upstre
 	const status = await gitControlStatus("w1");
 	expect(status.upstream).toBe("origin/main");
 	expect((await gitControlLog("w1", 5))[0]?.subject).toBe("feat: upstream commit");
+});
+
+test("createBranch can start a new branch from an explicit baseRef without leaving the workspace", async () => {
+	await gitControlCreateBranch("w1", "side-work");
+	writeFileSync(join(repo, "side.txt"), "side\n");
+	await gitControlStage("w1", ["side.txt"]);
+	await gitControlCommit("w1", "feat: side work");
+
+	await gitControlCreateBranch("w1", "clean-from-main", "main");
+	const status = await gitControlStatus("w1");
+	expect(status.branch).toBe("clean-from-main");
+	expect(existsSync(join(repo, "side.txt"))).toBe(false);
 });

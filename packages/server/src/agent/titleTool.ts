@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { ANTIGRAVITY_PROVIDER_ID, OPENCODE_CLI_PROVIDER_ID } from "@thinkrail/contracts";
 import { type Static, Type } from "typebox";
 
 export const SET_TITLE_TOOL_NAME = "set_title";
@@ -51,6 +52,8 @@ export function setTitleToolHost(next: TitleToolHost | null): void {
 }
 
 const TITLE_SECTION = "pending-naming";
+const NAMING_REMINDER_CUSTOM_TYPE = "thinkrail/naming-reminder";
+const BRIDGED_PROVIDERS = new Set<string>([ANTIGRAVITY_PROVIDER_ID, OPENCODE_CLI_PROVIDER_ID]);
 
 export function pendingNamingRule(chatUnnamed: boolean, workspaceUnnamed: boolean): string | null {
 	const missing = [
@@ -90,7 +93,20 @@ export function setTitleExtension(pi: ExtensionAPI): void {
 			ctx.sessionManager.getSessionName() === undefined,
 			host.workspaceNeedsName(sessionId),
 		);
-		if (rule) event.systemPromptOptions.sections[TITLE_SECTION] = rule;
-		else delete event.systemPromptOptions.sections[TITLE_SECTION];
+		if (rule) {
+			event.systemPromptOptions.sections[TITLE_SECTION] = rule;
+			if (event.messageType === "user" && ctx.model && BRIDGED_PROVIDERS.has(ctx.model.provider)) {
+				return {
+					message: {
+						customType: NAMING_REMINDER_CUSTOM_TYPE,
+						content: rule,
+						display: false,
+					},
+				};
+			}
+		} else {
+			delete event.systemPromptOptions.sections[TITLE_SECTION];
+		}
+		return undefined;
 	});
 }

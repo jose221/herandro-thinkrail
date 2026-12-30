@@ -19,6 +19,7 @@ export { createMcpEngine, HOST_BUILTIN_EXTENSION_NAMES } from "./engine";
 export { readMcpServerLog } from "./log";
 export {
 	effectiveMcpServerConfig,
+	listEffectiveMcpServerConfigs,
 	type McpConfigFile,
 	mcpEntryFingerprint,
 	removeMcpServerEntry,

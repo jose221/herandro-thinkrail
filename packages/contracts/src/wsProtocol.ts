@@ -1649,7 +1649,13 @@ export interface WsMethodMap {
 	"chat.delete": { params: { workspaceId: string }; result: Ack };
 	"chat.inspect": { params: { workspaceId: string }; result: ChatInspection };
 	"chat.continue": {
-		params: { workspaceId: string; projectId: string };
+		params: {
+			workspaceId: string;
+			projectId: string;
+			baseRef?: string;
+			name?: string;
+			sessionId?: string;
+		};
 		result: { operationId: string };
 	};
 	"chat.continuationStatus": { params: { operationId: string }; result: ChatContinuation };
@@ -2917,7 +2923,7 @@ export interface WsMethodMap {
 		result: { output: string };
 	};
 	"git.control.createBranch": {
-		params: { workspaceId: string; name: string };
+		params: { workspaceId: string; name: string; baseRef?: string };
 		result: { output: string };
 	};
 	"git.control.switchBranch": {

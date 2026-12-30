@@ -120,6 +120,15 @@ export function ProvidersSettings() {
 		protocolVersion !== null &&
 		protocolVersion >= OPENCODE_PROVIDER_PROTOCOL_VERSION &&
 		report?.opencode != null;
+	const antigravityConnected = Boolean(
+		antigravityAvailable &&
+			report?.antigravity?.cliInstalled &&
+			report.antigravity.providerLoaded &&
+			report.antigravity.authenticated,
+	);
+	const opencodeConnected = Boolean(
+		opencodeAvailable && report?.opencode?.cliInstalled && report.opencode.providerLoaded,
+	);
 	const shownElsewhere = new Set(customEndpoints?.endpoints?.map((endpoint) => endpoint.id));
 	if (antigravityAvailable) shownElsewhere.add(ANTIGRAVITY_PROVIDER_ID);
 	if (opencodeAvailable) shownElsewhere.add(OPENCODE_CLI_PROVIDER_ID);
@@ -129,6 +138,11 @@ export function ProvidersSettings() {
 	const subscriptionRows = unconfigured.filter((p) => p.canOAuth);
 	const apiKeyRows = unconfigured.filter((p) => p.canApiKey && !p.canOAuth);
 	const noInApp = unconfigured.filter((p) => !p.canOAuth && !p.canApiKey);
+	const hasConnectedSection = configured.length > 0 || antigravityConnected || opencodeConnected;
+	const hasSubscriptionsSection =
+		subscriptionRows.length > 0 ||
+		(antigravityAvailable && !antigravityConnected) ||
+		(opencodeAvailable && !opencodeConnected);
 
 	const refresh = () => {
 		void load();
@@ -211,7 +225,7 @@ export function ProvidersSettings() {
 				/>
 			) : null}
 
-			{report && configured.length > 0 ? (
+			{report && hasConnectedSection ? (
 				<SettingsGroup title={t("settings.providers.connectedGroup")} testId="providers-signed-in">
 					<SettingsList
 						focusList="providers:signed-in"
@@ -231,8 +245,20 @@ export function ProvidersSettings() {
 								onOpenConfig={() => setConfigProvider(p)}
 							/>
 						))}
+						{antigravityConnected && report.antigravity ? (
+							<AntigravityProviderSettings
+								asRow
+								status={report.antigravity}
+								onChanged={load}
+								onOAuthSignIn={() => void startLogin(ANTIGRAVITY_PROVIDER_ID, "oauth")}
+								loginBusy={rowBusy(ANTIGRAVITY_PROVIDER_ID)}
+							/>
+						) : null}
+						{opencodeConnected && report.opencode ? (
+							<OpencodeProviderSettings asRow status={report.opencode} onChanged={load} />
+						) : null}
 					</SettingsList>
-					{configEditorAvailable ? (
+					{configEditorAvailable && configured.length > 0 ? (
 						<p className="px-12 py-8 text-text-muted tr-text-metadata">
 							{t("settings.providers.configHint")}
 						</p>
@@ -249,20 +275,7 @@ export function ProvidersSettings() {
 				/>
 			) : null}
 
-			{antigravityAvailable && report?.antigravity ? (
-				<AntigravityProviderSettings
-					status={report.antigravity}
-					onChanged={load}
-					onOAuthSignIn={() => void startLogin(ANTIGRAVITY_PROVIDER_ID, "oauth")}
-					loginBusy={rowBusy(ANTIGRAVITY_PROVIDER_ID)}
-				/>
-			) : null}
-
-			{opencodeAvailable && report?.opencode ? (
-				<OpencodeProviderSettings status={report.opencode} onChanged={load} />
-			) : null}
-
-			{report && subscriptionRows.length > 0 ? (
+			{report && hasSubscriptionsSection ? (
 				<SettingsGroup
 					title={t("settings.providers.subscriptionsGroup")}
 					description={t("settings.providers.subscriptionsDescription")}
@@ -283,6 +296,18 @@ export function ProvidersSettings() {
 								onApiKey={() => void startLogin(p.id, "api_key")}
 							/>
 						))}
+						{antigravityAvailable && !antigravityConnected && report.antigravity ? (
+							<AntigravityProviderSettings
+								asRow
+								status={report.antigravity}
+								onChanged={load}
+								onOAuthSignIn={() => void startLogin(ANTIGRAVITY_PROVIDER_ID, "oauth")}
+								loginBusy={rowBusy(ANTIGRAVITY_PROVIDER_ID)}
+							/>
+						) : null}
+						{opencodeAvailable && !opencodeConnected && report.opencode ? (
+							<OpencodeProviderSettings asRow status={report.opencode} onChanged={load} />
+						) : null}
 					</SettingsList>
 				</SettingsGroup>
 			) : null}

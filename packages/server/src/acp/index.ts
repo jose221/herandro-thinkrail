@@ -1,4 +1,10 @@
-export type { AcpMcpHttpServer, AcpSessionManagerOptions } from "./runtime";
+export type {
+	AcpMcpHttpServer,
+	AcpMcpServerConfig,
+	AcpMcpSseServer,
+	AcpMcpStdioServer,
+	AcpSessionManagerOptions,
+} from "./runtime";
 export {
 	AcpSessionManager,
 	extractAccountMetadata,

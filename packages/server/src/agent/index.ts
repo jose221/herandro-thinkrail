@@ -54,6 +54,7 @@ export {
 export {
 	effectiveMcpServerConfig,
 	HOST_BUILTIN_EXTENSION_NAMES,
+	listEffectiveMcpServerConfigs,
 	type McpConfigFile,
 	mcpEntryFingerprint,
 	mcpPolicyOf,

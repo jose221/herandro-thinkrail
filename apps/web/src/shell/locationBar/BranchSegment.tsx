@@ -1,4 +1,5 @@
 import {
+	RiAddLine as Add,
 	RiArrowDownLine as ArrowDown,
 	RiArrowUpLine as ArrowUp,
 	RiCheckLine as Check,
@@ -8,10 +9,17 @@ import {
 	RiExternalLinkLine as ExternalLink,
 	RiGitBranchLine as GitBranch,
 	RiLoader4Line as Loader,
+	RiFolderAddLine as NewFolder,
 	RiPencilLine as Pencil,
 	RiGitPullRequestLine as PullRequest,
+	RiShareForwardLine as ShareForward,
 } from "@remixicon/react";
-import type { OpenBranchReview, ReviewChecks, Workspace } from "@thinkrail/contracts";
+import type {
+	GitControlBranches,
+	OpenBranchReview,
+	ReviewChecks,
+	Workspace,
+} from "@thinkrail/contracts";
 import { T, type Translator, useT } from "@thinkrail/locales/react";
 import { Button, buttonVariants, IconButton } from "@thinkrail/ui/button";
 import {
@@ -26,9 +34,14 @@ import { Input } from "@thinkrail/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { requestContinuation } from "../../chat/continuations";
 import { copyText } from "../../lib";
 import { BranchPicker } from "../../panels/BranchPicker";
+import {
+	type BranchConflictTarget,
+	BranchSwitchConflictDialog,
+} from "../../panels/BranchSwitchConflictDialog";
 import {
 	isProtectedBranch,
 	normalizeBranchName,
@@ -36,8 +49,15 @@ import {
 	useBranchList,
 } from "../../panels/branches";
 import type { BranchFacts } from "../../panels/branchStatusState";
+import { NewWorktreeDialog } from "../../panels/NewWorktreeDialog";
 import { isOpenBranchReview, openReviewLabel } from "../../panels/useBranchStatus";
-import { isUserOwnedWorkspace, selectDiffBaseRef, toast, useAppStore } from "../../store";
+import {
+	isUserOwnedWorkspace,
+	selectDiffBaseRef,
+	selectWorkspaceById,
+	toast,
+	useAppStore,
+} from "../../store";
 import { errorText, getTransport } from "../../transport";
 import {
 	checksSummary,
@@ -109,15 +129,43 @@ export function BranchSegment({
 }) {
 	const t = useT();
 	const baseId = useId();
+	const createInputId = useId();
 	const [open, setOpen] = useState(false);
 	const [switchingBranch, setSwitchingBranch] = useState(false);
 	const [renameOpen, setRenameOpen] = useState(false);
 	const [renameValue, setRenameValue] = useState("");
 	const [renaming, setRenaming] = useState(false);
+	const [createOpen, setCreateOpen] = useState(false);
+	const [createName, setCreateName] = useState("");
+	const [createBaseRef, setCreateBaseRef] = useState("");
+	const [creatingBranch, setCreatingBranch] = useState(false);
+	const [continueOpen, setContinueOpen] = useState(false);
+	const [continueBaseRef, setContinueBaseRef] = useState("");
+	const [continuingChat, setContinuingChat] = useState(false);
+	const [newWorktreeOpen, setNewWorktreeOpen] = useState(false);
+	const [newWorktreeBaseRef, setNewWorktreeBaseRef] = useState<string | undefined>(undefined);
+	const [conflict, setConflict] = useState<BranchConflictTarget | null>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const diffBase = useAppStore((s) => selectDiffBaseRef(s, workspace.id));
+	const activeSessionId = useAppStore((s) => {
+		const tabs = s.tabsByWorkspace[workspace.id] ?? [];
+		const chatTab = tabs.find((tab) => tab.kind === "chat");
+		return chatTab?.kind === "chat" ? chatTab.sessionId : undefined;
+	});
 	const { branches, failed, refreshing, refresh } = useBranchList(
-		open ? workspace.projectId : null,
+		open || createOpen || continueOpen || newWorktreeOpen ? workspace.projectId : null,
+	);
+	const worktreeBranches = useMemo<GitControlBranches | null>(
+		() =>
+			branches
+				? {
+						current: workspace.branch,
+						local: branches.local,
+						remote: branches.remote,
+						worktrees: [],
+					}
+				: null,
+		[branches, workspace.branch],
 	);
 	const userOwned = isUserOwnedWorkspace(workspace);
 	const remoteStatus = status ? null : remoteCounts(review, reviewDetailsKnown);
@@ -175,6 +223,20 @@ export function BranchSegment({
 		if (!name || name === workspace.branch || switchingBranch) return;
 		setSwitchingBranch(true);
 		try {
+			const controlBranches = await getTransport()
+				.request("git.control.branches", { workspaceId: workspace.id })
+				.catch(() => null);
+			const holder = controlBranches?.worktrees?.find((wt) => !wt.isCurrent && wt.branch === name);
+			if (holder) {
+				setOpen(false);
+				setConflict({
+					branch: name,
+					otherWorkspaceId: holder.workspaceId,
+					otherWorkspaceName: holder.workspaceName,
+					otherPath: holder.path,
+				});
+				return;
+			}
 			const res = await getTransport().request("git.control.switchBranch", {
 				workspaceId: workspace.id,
 				name,
@@ -187,6 +249,72 @@ export function BranchSegment({
 		} finally {
 			setSwitchingBranch(false);
 		}
+	};
+
+	const openCreateBranchDialog = () => {
+		setCreateName("");
+		setCreateBaseRef(workspace.branch || branches?.defaultBranch || "");
+		setOpen(false);
+		setCreateOpen(true);
+	};
+
+	const submitCreateBranch = async () => {
+		const next = normalizeBranchName(createName);
+		if (!next || creatingBranch) return;
+		setCreatingBranch(true);
+		try {
+			const base = createBaseRef.trim();
+			await getTransport().request("git.control.createBranch", {
+				workspaceId: workspace.id,
+				name: next,
+				...(base && base !== workspace.branch ? { baseRef: base } : {}),
+			});
+			setCreateOpen(false);
+			setCreateName("");
+			await refresh();
+			toast.success(t("git.branchCreated", { branch: next }));
+		} catch (error) {
+			toast.error(errorText(error));
+		} finally {
+			setCreatingBranch(false);
+		}
+	};
+
+	const openNewWorkspaceFrom = (baseRef?: string) => {
+		setNewWorktreeBaseRef(baseRef ?? (workspace.branch || undefined));
+		setOpen(false);
+		setNewWorktreeOpen(true);
+	};
+
+	const openContinueDialog = () => {
+		setContinueBaseRef(workspace.branch || branches?.defaultBranch || "");
+		setOpen(false);
+		setContinueOpen(true);
+	};
+
+	const submitContinueInWorkspace = async () => {
+		if (!activeSessionId || continuingChat) return;
+		setContinuingChat(true);
+		try {
+			const base = continueBaseRef.trim() || workspace.branch;
+			await requestContinuation(workspace.id, workspace.projectId, {
+				...(base ? { baseRef: base } : {}),
+				sessionId: activeSessionId,
+			});
+			setContinueOpen(false);
+			toast.info(t("git.branchConflictContinueStarted", { branch: base }));
+		} catch (error) {
+			toast.error(errorText(error));
+		} finally {
+			setContinuingChat(false);
+		}
+	};
+
+	const switchToExistingWorkspace = (targetWorkspaceId: string, branch: string) => {
+		const ws = selectWorkspaceById(useAppStore.getState(), targetWorkspaceId);
+		if (!ws) return;
+		useAppStore.getState().activateWorkspace(ws);
+		toast.info(t("git.switchedWorktreeWorkspace", { branch, workspace: ws.name || branch }));
 	};
 
 	return (
@@ -407,6 +535,43 @@ export function BranchSegment({
 						</span>
 					</Row>
 				) : null}
+				<div className="mt-4 flex flex-col gap-2 border-border-muted border-t px-8 pt-6">
+					<Button
+						type="button"
+						variant="ghost"
+						size="s"
+						iconLeft={Add}
+						className="w-full justify-start"
+						data-testid="scope-branch-create-here"
+						onClick={openCreateBranchDialog}
+					>
+						{t("shell.location.branch.createHere")}
+					</Button>
+					<Button
+						type="button"
+						variant="ghost"
+						size="s"
+						iconLeft={NewFolder}
+						className="w-full justify-start"
+						data-testid="scope-branch-new-workspace"
+						onClick={() => openNewWorkspaceFrom(workspace.branch)}
+					>
+						{t("shell.location.branch.newWorkspaceFrom")}
+					</Button>
+					{activeSessionId ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="s"
+							iconLeft={ShareForward}
+							className="w-full justify-start"
+							data-testid="scope-branch-continue-workspace"
+							onClick={openContinueDialog}
+						>
+							{t("shell.location.branch.continueInWorkspace")}
+						</Button>
+					) : null}
+				</div>
 			</PopoverContent>
 			<Dialog open={renameOpen} onOpenChange={setRenameOpen}>
 				<DialogContent className="max-w-[28rem]" data-testid="scope-branch-rename-modal">
@@ -462,6 +627,148 @@ export function BranchSegment({
 					</form>
 				</DialogContent>
 			</Dialog>
+			<Dialog open={createOpen} onOpenChange={setCreateOpen}>
+				<DialogContent className="max-w-[28rem]" data-testid="scope-branch-create-modal">
+					<DialogHeader>
+						<DialogTitle>{t("shell.location.branch.createHereTitle")}</DialogTitle>
+						<DialogDescription>
+							{t("shell.location.branch.createHereDescription")}
+						</DialogDescription>
+					</DialogHeader>
+					<form
+						className="flex flex-col gap-12"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void submitCreateBranch();
+						}}
+					>
+						<div className="flex flex-col gap-4">
+							<label htmlFor={createInputId} className="tr-text-metadata text-text-muted">
+								{t("git.branchConflictNewBranchLabel")}
+							</label>
+							<Input
+								id={createInputId}
+								type="text"
+								value={createName}
+								autoFocus
+								placeholder={t("git.branchCreatePlaceholder")}
+								aria-label={t("git.branchCreatePlaceholder")}
+								data-testid="scope-branch-create-input"
+								className="bg-control-bg"
+								onChange={(event) =>
+									setCreateName(normalizeBranchNameDraft(event.currentTarget.value))
+								}
+							/>
+						</div>
+						<div className="flex flex-col gap-4">
+							<span className="tr-text-metadata text-text-muted">{t("git.branchBaseLabel")}</span>
+							<BranchPicker
+								branches={branches}
+								failed={failed}
+								selected={createBaseRef}
+								refreshing={refreshing}
+								label=""
+								testid="scope-branch-create-base"
+								onSelect={setCreateBaseRef}
+								onRefresh={refresh}
+							/>
+						</div>
+						<DialogFooter>
+							<Button
+								type="button"
+								variant="ghost"
+								size="m"
+								disabled={creatingBranch}
+								onClick={() => setCreateOpen(false)}
+							>
+								{t("common.cancel")}
+							</Button>
+							<Button
+								type="submit"
+								variant="primary"
+								size="m"
+								loading={creatingBranch}
+								data-testid="scope-branch-create-submit"
+								disabled={creatingBranch || normalizeBranchName(createName).length === 0}
+							>
+								{t("git.createBranch")}
+							</Button>
+						</DialogFooter>
+					</form>
+				</DialogContent>
+			</Dialog>
+			<Dialog open={continueOpen} onOpenChange={setContinueOpen}>
+				<DialogContent className="max-w-[28rem]" data-testid="scope-branch-continue-modal">
+					<DialogHeader>
+						<DialogTitle>{t("shell.location.branch.continueInWorkspaceTitle")}</DialogTitle>
+						<DialogDescription>
+							{t("shell.location.branch.continueInWorkspaceDescription")}
+						</DialogDescription>
+					</DialogHeader>
+					<div className="flex flex-col gap-4">
+						<span className="tr-text-metadata text-text-muted">{t("git.branchBaseLabel")}</span>
+						<BranchPicker
+							branches={branches}
+							failed={failed}
+							selected={continueBaseRef}
+							refreshing={refreshing}
+							label=""
+							testid="scope-branch-continue-base"
+							onSelect={setContinueBaseRef}
+							onRefresh={refresh}
+						/>
+					</div>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="ghost"
+							size="m"
+							disabled={continuingChat}
+							onClick={() => setContinueOpen(false)}
+						>
+							{t("common.cancel")}
+						</Button>
+						<Button
+							type="button"
+							variant="primary"
+							size="m"
+							iconLeft={ShareForward}
+							loading={continuingChat}
+							data-testid="scope-branch-continue-submit"
+							disabled={continuingChat || !activeSessionId}
+							onClick={() => void submitContinueInWorkspace()}
+						>
+							{t("shell.location.branch.continueInWorkspaceSubmit")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+			<NewWorktreeDialog
+				open={newWorktreeOpen}
+				onOpenChange={setNewWorktreeOpen}
+				projectId={workspace.projectId}
+				branches={worktreeBranches}
+				initialBaseRef={newWorktreeBaseRef}
+				onRefreshBranches={() => void refresh()}
+				onCreated={(created) => {
+					useAppStore.getState().activateWorkspace(created);
+					toast.success(t("git.worktreeCreated", { branch: created.branch }));
+				}}
+			/>
+			<BranchSwitchConflictDialog
+				conflict={conflict}
+				workspaceId={workspace.id}
+				projectId={workspace.projectId}
+				activeSessionId={activeSessionId}
+				onOpenChange={(next) => {
+					if (!next) setConflict(null);
+				}}
+				onBranchCreated={async () => {
+					await refresh();
+				}}
+				onSwitchWorkspace={switchToExistingWorkspace}
+				onCreateWorkspace={(baseRef) => openNewWorkspaceFrom(baseRef)}
+			/>
 		</Popover>
 	);
 }

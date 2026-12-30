@@ -62,4 +62,22 @@ describe("OpencodeProviderSettings", () => {
 		expect(markup).toContain('data-testid="opencode-uninstall"');
 		expect(markup).toContain("1.6.0");
 	});
+
+	test("renders as a native provider list row when asRow is enabled", () => {
+		const markup = renderToStaticMarkup(
+			<OpencodeProviderSettings
+				asRow
+				status={status({
+					packageInstalled: true,
+					packageEnabled: true,
+					providerLoaded: true,
+					modelCount: 10,
+				})}
+				onChanged={noop}
+			/>,
+		);
+		expect(markup.startsWith("<li")).toBe(true);
+		expect(markup).toContain('data-provider="opencode-cli"');
+		expect(markup).toContain('data-configured="true"');
+	});
 });
