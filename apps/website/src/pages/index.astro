@@ -14,17 +14,17 @@ const appVersion = getAppVersion();
 <html lang="en" data-theme="dark">
 	<head>
 		<BaseHead />
-		<title>Herandro ThinkRail — the agentic IDE that gets better every time you use it</title>
+		<title>Herandro ThinkRail — the agentic IDE built to go further</title>
 		<meta
 			name="description"
-			content="Herandro ThinkRail — an independent Apache-2.0 fork of ThinkRail with Run/Debug, an optional security sandbox, Android emulator sync, and embedded browser sync."
+			content="Herandro ThinkRail — an independent Apache-2.0 fork of ThinkRail with Database Explorer, AI Runs & PDF/Mermaid reports, Media Annotator, unified Pi + ACP + Antigravity + OpenCode providers, hardened Docker sandbox with VPN CIDRs & service links, 4-layer SSH broker, Android emulator, and multi-framework debug."
 		/>
 		<link rel="canonical" href="https://thinrail.herandro.com.mx/" />
 		<meta property="og:type" content="website" />
-		<meta property="og:title" content="Herandro ThinkRail — the agentic IDE that gets better every time you use it" />
+		<meta property="og:title" content="Herandro ThinkRail — the agentic IDE built to go further" />
 		<meta
 			property="og:description"
-			content="Git-worktree workspaces, a real editor, terminals, concurrent agent chats, Run/Debug, an optional security sandbox, Android emulator, and embedded browser. Open source, Apache-2.0."
+			content="Git-worktree workspaces, Database Explorer, AI Runs & Reports, Media Annotator, Pi + ACP + Antigravity + OpenCode, hardened Docker sandbox, SSH broker, Run/Debug, Android emulator, and Retina embedded browser."
 		/>
 		<meta property="og:url" content="https://thinrail.herandro.com.mx/" />
 		<meta property="og:image" content="https://thinkrail.ai/og.png" />
@@ -37,19 +37,24 @@ const appVersion = getAppVersion();
 
 			<main class="editor" id="editor-scroll" aria-label="Page content">
 				<!-- ── README.md ─ hero ── -->
-				<section class="file-section hero" id="readme" data-file="README.md">
+				<section class="file-section hero hero-upgraded" id="readme" data-file="README.md">
+					<div class="hero-ambient" aria-hidden="true"></div>
+					<div class="hero-inner">
 					<p class="file-comment">&lt;!-- README.md --&gt;</p>
 					<p class="hero-kicker">
-						<span class="pill pill-accent">Herandro Fork</span>
+						<span class="pill pill-accent">Herandro Edition · v{appVersion}</span>
+						<span class="pill pill-live"><span class="live-dot" aria-hidden="true"></span>Pi + ACP + Antigravity + OpenCode</span>
 						<span class="pill">Apache-2.0</span>
-						<span class="pill">open source</span>
 					</p>
-					<h1 class="hero-title">Herandro ThinkRail</h1>
-					<p class="hero-tagline">The agentic IDE that gets better every time you use it.</p>
+					<h1 class="hero-title hero-title-gradient">Herandro ThinkRail</h1>
+					<p class="hero-tagline">The agentic IDE that ships with the whole workstation built in.</p>
 					<p class="hero-lede">
-						Open a repo as a project. Cut isolated <strong>git-worktree workspaces</strong>. Pair
-						with a real agent across Monaco tabs, terminals, and diffs — while your project's
-						intent lives in a <strong>spec graph the agent actually reads</strong>.
+						Beyond git-worktree workspaces and Monaco tabs, Herandro adds a global
+						<strong>Database Explorer</strong>, <strong>AI Runs &amp; PDF Reports</strong>,
+						<strong>Media Annotator</strong>, a <strong>4-layer SSH Broker</strong>,
+						<strong>hardened Docker sandboxes with VPN CIDRs &amp; service links</strong>,
+						<strong>Android Emulator</strong>, and <strong>multi-framework debugging</strong> —
+						all wired directly to your agents.
 					</p>
 					<div class="send-link" data-send-link hidden>
 						<button type="button" class="btn btn-primary send-link-btn" data-share-install-link="readme">
@@ -70,7 +75,7 @@ const appVersion = getAppVersion();
 								<span data-hero-download-label>{heroDownload.label}</span>
 							</a>
 							<a class="hero-download-other" href="#install">
-								v{appVersion} · Other platforms & CLI
+								v{appVersion} · Other platforms &amp; CLI
 								<svg class="i" aria-hidden="true"><use href="#i-chevron-down" /></svg>
 							</a>
 						</div>
@@ -88,13 +93,335 @@ const appVersion = getAppVersion();
 							Read Docs
 						</a>
 					</div>
+
+					<div class="hero-metrics" data-reveal>
+						<div class="metric-card">
+							<span class="metric-value">10+</span>
+							<span class="metric-label">Integrated IDE panels synced with AI tools</span>
+						</div>
+						<div class="metric-card">
+							<span class="metric-value">4-Layer</span>
+							<span class="metric-label">Credential-free SSH Broker &amp; Keychain tunnels</span>
+						</div>
+						<div class="metric-card">
+							<span class="metric-value">proxy:3</span>
+							<span class="metric-label">Docker Sandbox with VPN CIDRs &amp; service links</span>
+						</div>
+						<div class="metric-card">
+							<span class="metric-value">SQLite</span>
+							<span class="metric-label">Compact code index + live multi-language LSP</span>
+						</div>
+					</div>
+
+					<div class="workbench-stage" data-reveal>
+						<div class="workbench-frame">
+							<div class="workbench-chrome" aria-hidden="true">
+								<span class="wc-dots"><i class="wc-dot"></i><i class="wc-dot"></i><i class="wc-dot"></i></span>
+								<span class="wc-title">Herandro ThinkRail — workbench · v{appVersion}</span>
+								<span class="wc-status"><span class="live-dot"></span>Sandbox Ready</span>
+							</div>
+							<div class="workbench-media">
+								<img
+									src="/assets/workbench-dark.png"
+									alt="Herandro ThinkRail workbench in dark theme showing parallel workspaces, editor, diffs, and agent chat"
+									class="shot-img shot-dark"
+									loading="eager"
+									decoding="async"
+								/>
+								<img
+									src="/assets/workbench-light.png"
+									alt="Herandro ThinkRail workbench in light theme showing parallel workspaces, editor, diffs, and agent chat"
+									class="shot-img shot-light"
+									loading="lazy"
+									decoding="async"
+								/>
+							</div>
+						</div>
+						<div class="float-badge float-badge--tl" aria-hidden="true">
+							<span class="float-dot float-dot--green"></span>
+							Database Explorer · AI SQL
+						</div>
+						<div class="float-badge float-badge--tr" aria-hidden="true">
+							<span class="float-dot float-dot--accent"></span>
+							Runs &amp; Editorial PDF Reports
+						</div>
+						<div class="float-badge float-badge--bl" aria-hidden="true">
+							<span class="float-dot float-dot--gold"></span>
+							Media Annotator → Chat
+						</div>
+						<div class="float-badge float-badge--br" aria-hidden="true">
+							<span class="float-dot float-dot--green"></span>
+							ACP + Antigravity OAuth
+						</div>
+					</div>
+					</div>
+				</section>
+
+				<!-- ── features/whats-new.md ─ interactive spotlight ── -->
+				<section class="file-section" id="whats-new" data-file="features/whats-new.md">
+					<p class="file-comment">&lt;!-- HIGHLIGHTS · NOVEMBER &amp; DECEMBER 2026 --&gt;</p>
+					<div class="section-head-inline">
+						<h2>Built faster, smarter, and far beyond upstream</h2>
+						<span class="spec-badge badge-accent">v0.5.86 → v{appVersion}</span>
+					</div>
+					<p class="section-lead">
+						Over the past two months we shipped a full developer workbench inside ThinkRail:
+						query databases, generate AI execution reports, annotate screenshots straight into
+						chat, and switch between Pi, ACP, Antigravity, and OpenCode without leaving your branch.
+					</p>
+
+					<div class="showcase" data-showcase data-reveal>
+						<div class="showcase-tabs" role="tablist" aria-label="Feature spotlight">
+							<button type="button" class="showcase-tab is-active" role="tab" aria-selected="true" data-showcase-tab="db">
+								<span class="tab-dot"></span>Database Explorer
+							</button>
+							<button type="button" class="showcase-tab" role="tab" aria-selected="false" data-showcase-tab="runs">
+								<span class="tab-dot"></span>Runs &amp; AI Reports
+							</button>
+							<button type="button" class="showcase-tab" role="tab" aria-selected="false" data-showcase-tab="annotator">
+								<span class="tab-dot"></span>Media Annotator
+							</button>
+							<button type="button" class="showcase-tab" role="tab" aria-selected="false" data-showcase-tab="acp">
+								<span class="tab-dot"></span>Pi + ACP + OAuth
+							</button>
+						</div>
+
+						<div class="showcase-panels">
+							<div class="showcase-panel is-active" role="tabpanel" data-showcase-panel="db">
+								<div class="spotlight-grid">
+									<div class="spotlight-copy">
+										<p class="spotlight-kicker">Global mini-DataGrip · v0.6.5 – v0.6.7</p>
+										<h3>Inspect schemas, edit tables, and ask AI for SQL</h3>
+										<p class="spotlight-desc">
+											Connect directly or reuse existing <strong>SSH Broker tunnels</strong> with
+											zero leaked passwords. Includes a crisp theme-aware connection dialog with live
+											DSN preview, AI query bar, shared console output, ER layouts, inline table
+											editing, and dedicated database tools for the agent.
+										</p>
+										<ul class="spotlight-list">
+											<li>Auto-reuses <code>127.0.0.1</code> SSH Broker loopback tunnels.</li>
+											<li>Inline AI SQL bar backed by the bundled <code>database</code> skill.</li>
+											<li>Visual ER diagram layouts + safe row/cell editing.</li>
+										</ul>
+									</div>
+									<div class="mock-ui">
+										<div class="mock-head">
+											<span>prod-replica (via ssh://vps)</span>
+											<span class="mock-pill mock-pill--green">Tunnel Active</span>
+										</div>
+										<div class="mock-ai-bar">
+											<span class="mock-ai-tag">AI SQL</span>
+											<span>Show top 5 sandboxes with failed mounts today</span>
+										</div>
+										<pre class="mock-code"><code><span class="sx-prop">SELECT</span> env_id, project_slug, state, last_error
+<span class="sx-prop">FROM</span> sandbox_events
+<span class="sx-prop">WHERE</span> state = <span class="sx-str">'error'</span> <span class="sx-prop">AND</span> created_at &gt;= <span class="sx-prop">CURRENT_DATE</span>
+<span class="sx-prop">ORDER BY</span> created_at <span class="sx-prop">DESC LIMIT</span> 5;</code></pre>
+										<div class="mock-table">
+											<div class="mock-row mock-row--hdr"><span>env_id</span><span>project</span><span>status</span></div>
+											<div class="mock-row"><span>b0282506</span><span>pt-qa-automation</span><span class="mock-ok">auto-recovered</span></div>
+											<div class="mock-row"><span>9f12c401</span><span>herandro-api</span><span class="mock-ok">running</span></div>
+										</div>
+									</div>
+								</div>
+							</div>
+
+							<div class="showcase-panel" role="tabpanel" data-showcase-panel="runs" hidden>
+								<div class="spotlight-grid">
+									<div class="spotlight-copy">
+										<p class="spotlight-kicker">Ejecuciones &amp; Studio · v0.5.95 – v0.6.15</p>
+										<h3>Reusable AI Runs with editorial PDF &amp; Mermaid reports</h3>
+										<p class="spotlight-desc">
+											Build parameterized execution workflows with conditional fields, autocomplete,
+											multiselect, and key-value pairs. Run them with any <strong>provider or ACP
+											model</strong>, watch live tool steps, attach workspace screenshots, and export
+											executive Markdown, Mermaid diagrams, Presentations, or light-editorial PDFs.
+										</p>
+										<ul class="spotlight-list">
+											<li>Choose model &amp; thinking effort per run report.</li>
+											<li>Renders clickable workspace links and live screenshots inline.</li>
+											<li>Adaptive report viewer + one-click presentation &amp; PDF export.</li>
+										</ul>
+									</div>
+									<div class="mock-ui">
+										<div class="mock-head">
+											<span>QA Smoke Report · v0.6.17</span>
+											<span class="mock-pill mock-pill--accent">PDF + Mermaid</span>
+										</div>
+										<div class="mock-steps">
+											<div class="mock-step"><span class="live-dot"></span>Ran <code>sandbox.test.ts</code> — 37/37 passed</div>
+											<div class="mock-step"><span class="live-dot"></span>Captured 3 workspace screenshots</div>
+											<div class="mock-step"><span class="live-dot"></span>Generated light editorial PDF + Mermaid diagram</div>
+										</div>
+										<div class="mock-report-card">
+											<div class="mock-report-title">Executive Summary</div>
+											<div class="mock-progress"><span class="mock-progress-fill" style="width: 96%"></span></div>
+											<div class="mock-report-meta"><span>Pass rate 96%</span><span>Export: .pdf · .md · slides</span></div>
+										</div>
+									</div>
+								</div>
+							</div>
+
+							<div class="showcase-panel" role="tabpanel" data-showcase-panel="annotator" hidden>
+								<div class="spotlight-grid">
+									<div class="spotlight-copy">
+										<p class="spotlight-kicker">Chat &amp; Media Annotator · v0.6.15 – v0.6.16</p>
+										<h3>Draw on any screenshot and send it straight to the agent</h3>
+										<p class="spotlight-desc">
+											Stop describing UI bugs in paragraphs. Capture a screenshot from the embedded
+											browser, Android emulator, or drag in any image — mark it up with arrows,
+											highlights, boxes, and numbered pins inside ThinkRail, then drop it directly
+											into your Pi or ACP chat turn.
+										</p>
+										<ul class="spotlight-list">
+											<li>Works seamlessly with Browser &amp; Android Emulator captures.</li>
+											<li>Clean non-destructive overlay tools right inside the chat modal.</li>
+											<li>Pairs with adaptive Retina captures for sharp pixel inspection.</li>
+										</ul>
+									</div>
+									<div class="mock-ui">
+										<div class="mock-head">
+											<span>annotate-ui.png</span>
+											<span class="mock-pill mock-pill--gold">3 pins attached</span>
+										</div>
+										<div class="mock-canvas">
+											<div class="mock-canvas-box mock-canvas-box--1"></div>
+											<div class="mock-canvas-box mock-canvas-box--2"></div>
+											<span class="mock-pin" style="top: 22%; left: 26%">1</span>
+											<span class="mock-pin" style="top: 52%; left: 60%">2</span>
+											<span class="mock-pin" style="top: 72%; left: 38%">3</span>
+										</div>
+										<div class="mock-ai-bar">
+											<span class="mock-ai-tag">Send</span>
+											<span>Fix spacing on pin 1 and widen badge on pin 2</span>
+										</div>
+									</div>
+								</div>
+							</div>
+
+							<div class="showcase-panel" role="tabpanel" data-showcase-panel="acp" hidden>
+								<div class="spotlight-grid">
+									<div class="spotlight-copy">
+										<p class="spotlight-kicker">Unified Agent Ecosystem · v0.6.8 – v0.6.14</p>
+										<h3>Pi, ACP, Antigravity (OAuth) &amp; OpenCode — one workspace</h3>
+										<p class="spotlight-desc">
+											Configure <strong>Antigravity OAuth</strong> and <strong>OpenCode</strong>
+											in one click with hot runtime reload. Pi system prompts and skills forward
+											cleanly, model catalogs restore across reloads, and header counters track
+											approximate token usage across <strong>1h and 7d windows</strong> — with
+											dynamic <code>suggest_next_steps</code> chips right above the composer.
+										</p>
+										<ul class="spotlight-list">
+											<li>Streaming queue modes (steer / follow-up) across Pi and ACP.</li>
+											<li>Native OS alerts with customizable sound &amp; test controls.</li>
+											<li>Header quotas + automatic recovery across model generations.</li>
+										</ul>
+									</div>
+									<div class="mock-ui">
+										<div class="mock-head">
+											<span>Active Providers</span>
+											<span class="mock-pill mock-pill--green">Hot Reload</span>
+										</div>
+										<div class="mock-providers">
+											<div class="mock-provider"><span>Pi (in-process)</span><span class="mock-ok">Connected</span></div>
+											<div class="mock-provider"><span>Antigravity OAuth</span><span class="mock-ok">Synced</span></div>
+											<div class="mock-provider"><span>OpenCode</span><span class="mock-ok">Ready</span></div>
+											<div class="mock-provider"><span>ACP Custom Agent</span><span class="mock-ok">Streaming</span></div>
+										</div>
+										<div class="mock-quota">
+											<div class="mock-quota-row"><span>1h usage</span><div class="mock-progress"><span class="mock-progress-fill" style="width: 34%"></span></div></div>
+											<div class="mock-quota-row"><span>7d usage</span><div class="mock-progress"><span class="mock-progress-fill" style="width: 62%"></span></div></div>
+										</div>
+										<div class="mock-chips">
+											<span class="mock-chip">Run tests</span>
+											<span class="mock-chip">Open diff</span>
+											<span class="mock-chip">Generate report</span>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<!-- ── compare.md ─ Herandro vs Original ThinkRail ── -->
+				<section class="file-section" id="compare" data-file="compare.md">
+					<p class="file-comment">&lt;!-- WHY HERANDRO THINKRAIL --&gt;</p>
+					<h2>Herandro ThinkRail vs. original ThinkRail</h2>
+					<p class="section-lead">
+						Everything upstream gives you — worktrees, specs, and in-process <code>pi</code> — plus
+						the full-stack daily driver features developers actually need.
+					</p>
+					<div class="compare-wrap" data-reveal>
+						<table class="compare-table">
+							<thead>
+								<tr>
+									<th class="compare-cell">Capability</th>
+									<th class="compare-cell">Original ThinkRail</th>
+									<th class="compare-cell compare-col-hl">Herandro ThinkRail</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<td class="compare-cell">Git worktrees &amp; spec graph</td>
+									<td class="compare-cell"><span class="cmp-yes">Included</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Included + persistent changelists, branch switcher &amp; rename protection</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">AI Engine &amp; Providers</td>
+									<td class="compare-cell"><code>pi</code> in-process</td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Pi + ACP + one-click Antigravity (OAuth) &amp; OpenCode + hot reload + next-step chips</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">Database Explorer</td>
+									<td class="compare-cell"><span class="cmp-no">—</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Global mini-DataGrip, SSH reuse, AI SQL bar, ER layouts &amp; table editor</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">Runs, Reports &amp; Presentations</td>
+									<td class="compare-cell"><span class="cmp-no">—</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Conditional forms, AI tool runs, Mermaid, screenshots &amp; editorial PDF/slides</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">Media / Image Annotator</td>
+									<td class="compare-cell"><span class="cmp-no">—</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Pin, box &amp; annotate captures directly into chat</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">Security Sandbox</td>
+									<td class="compare-cell"><span class="cmp-no">—</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Docker proxy:3, VPN CIDRs, service links, cache prune &amp; auto-recovery</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">SSH Broker &amp; Tunnels</td>
+									<td class="compare-cell"><span class="cmp-no">—</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">4-layer OS Keychain broker, redacted stdout, audit &amp; loopback bridges</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">Debug, Android &amp; Browser</td>
+									<td class="compare-cell">Basic terminals</td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">8-stack Run/Debug, GPU Android Emulator, Retina Browser &amp; pop-out modals</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">HTTP Requests Client</td>
+									<td class="compare-cell"><span class="cmp-no">—</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Colored JSON/tree/table viewer, ANSI highlights &amp; send-to-chat</span></td>
+								</tr>
+								<tr>
+									<td class="compare-cell">Editor &amp; UI Polish</td>
+									<td class="compare-cell">Monaco + standard LSP</td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">SQLite code index, C# LSP, ghost text, Islands UI, Rider Dark &amp; bundled fonts</span></td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
 				</section>
 
 				<!-- ── why.md ── -->
 				<section class="file-section" id="why" data-file="why.md">
-					<p class="file-comment">&lt;!-- WHY ThinkRail --&gt;</p>
+					<p class="file-comment">&lt;!-- CORE PRINCIPLES --&gt;</p>
 					<h2>Why ThinkRail</h2>
-					<div class="beats">
+					<div class="beats" data-reveal>
 						<div class="beat">
 							<h3>Agents deserve worktrees, not your working tree.</h3>
 							<p>
@@ -131,16 +458,16 @@ const appVersion = getAppVersion();
 						A project is any local git repo. A workspace is a <code>git worktree</code> cut from
 						it — created in one click, listed in the rail, disposable without ceremony.
 					</p>
-					<pre class="code-block"><code><span class="sx-cm"># one repo, three parallel lines of thought</span>
+					<pre class="code-block" data-reveal><code><span class="sx-cm"># one repo, three parallel lines of thought</span>
 ~/code/my-repo                        <span class="sx-cm">← project</span>
 └─ ~/.thinkrail/worktrees/
    ├─ workspace-1   <span class="sx-str">⎇ feature/auth</span>      <span class="sx-cm">agent A building</span>
    ├─ workspace-2   <span class="sx-str">⎇ fix/flaky-test</span>    <span class="sx-cm">agent B fixing</span>
    └─ workspace-3   <span class="sx-str">⎇ spike/ideas</span>       <span class="sx-cm">you, exploring</span></code></pre>
 					<ul>
-						<li>Own branch + cwd per workspace — files, diffs, terminals, and chats all scope to it.</li>
-						<li>Switch workspaces instantly; nothing reloads, nothing leaks across.</li>
-						<li>Merge the good one, delete the rest. Your repo never noticed the chaos.</li>
+						<li>Discreet topbar branch switcher with <code>carryChanges</code>, kebab-case normalization, and protected primary branches.</li>
+						<li>Persistent on-disk changelists with multi-select batch actions and resizable AI commit composer.</li>
+						<li>Switch workspaces instantly; auto-copies local <code>.env</code> files so nothing breaks across worktrees.</li>
 					</ul>
 				</section>
 
@@ -149,26 +476,22 @@ const appVersion = getAppVersion();
 					<p class="file-comment">&lt;!-- FEATURES / editor --&gt;</p>
 					<h2>A real IDE around the agent</h2>
 					<p>Watch the agent work — or work beside it — without leaving the page.</p>
-					<div class="feature-grid">
+					<div class="feature-grid" data-reveal>
 						<div class="feature-card">
-							<h3><svg class="i" aria-hidden="true"><use href="#i-panels-top-left" /></svg> An editor that navigates like an IDE</h3>
-							<p><code>⌘</code>-click or <code>F12</code> jumps to the definition across files, imports and installed packages; <code>⇧F12</code> lists every usage, <code>⌥F12</code> peeks it, hovering shows the signature and docs, and a <b>Show usages</b> lens sits above each declaration. TypeScript, Rust, Go, Python, Java, Kotlin, C#, C/C++, Swift, Ruby, PHP, HTML, CSS and SCSS. Language servers run only while you navigate; an in-memory index answers otherwise, so an idle editor costs no process, RAM or disk.</p>
+							<h3><svg class="i" aria-hidden="true"><use href="#i-panels-top-left" /></svg> SQLite Index &amp; Multi-Language LSP</h3>
+							<p><code>⌘</code>-click / <code>F12</code> jumps to definitions, <code>⇧F12</code> lists usages, and hovering reveals rich docs and attributes. Full support for TypeScript, <strong>C# (TFM resolution)</strong>, Rust, Go, Python, Java, Kotlin, C/C++, Swift, Ruby, PHP, HTML, CSS and SCSS — backed by a compact <strong>SQLite code &amp; library index</strong>, live autocomplete, ghost text, and the <strong>Problems</strong> panel.</p>
 						</div>
 						<div class="feature-card">
-							<h3><svg class="i" aria-hidden="true"><use href="#i-folder-tree" /></svg> Files tree</h3>
-							<p>The active worktree at a glance — like the rail on the right of this very page.</p>
+							<h3><svg class="i" aria-hidden="true"><use href="#i-git-branch-plus" /></svg> Git, Changelists &amp; AI Diffs</h3>
+							<p>Side-by-side Diff tabs, GitHub check runs per commit, persistent changelists with exclusion counts, branch rename UI, resizable commit box, and an AI Commit Generator with customizable model, effort, and prompt.</p>
 						</div>
 						<div class="feature-card">
-							<h3><svg class="i" aria-hidden="true"><use href="#i-git-branch-plus" /></svg> Git, Commit &amp; AI Diffs</h3>
-							<p>Browse commits and open full side-by-side Diff tabs with one click, jump straight to the editable file, read GitHub's check runs for the selected commit, and draft messages with an AI Commit Generator (custom model, thinking level, prompt &amp; extra params).</p>
+							<h3><svg class="i" aria-hidden="true"><use href="#i-square-terminal" /></svg> HTTP Requests &amp; Terminals</h3>
+							<p>Real PTYs scoped to each worktree plus a built-in HTTP client with colored <strong>JSON, Tree, and Table</strong> response viewers, ANSI highlights, opt-in skip TLS verification, and one-click send-to-chat.</p>
 						</div>
 						<div class="feature-card">
-							<h3><svg class="i" aria-hidden="true"><use href="#i-square-terminal" /></svg> Terminals</h3>
-							<p>Real PTYs scoped to the worktree — run the tests yourself while the agent keeps typing.</p>
-						</div>
-						<div class="feature-card">
-							<h3><svg class="i" aria-hidden="true"><use href="#i-file-text" /></svg> Minimalist Themes &amp; IDE Fonts</h3>
-							<p>Crafted dark &amp; light palettes — <strong>Obsidian Minimal</strong>, <strong>Tokyo Minimal</strong>, <strong>Nord Minimal</strong>, and <strong>Paper Minimal</strong> — paired with bundled <code>Fira Code</code>, <code>Geist Mono</code>, <code>Source Code Pro</code>, <code>JetBrains Mono</code>, and <code>Inter</code>.</p>
+							<h3><svg class="i" aria-hidden="true"><use href="#i-file-text" /></svg> Islands UI, Themes &amp; Motion</h3>
+							<p>Rounded <strong>Islands card layout</strong> with unified theme surfaces, configurable enter/exit transitions and click ripple, and crafted palettes — <strong>Rider Dark</strong>, <strong>Obsidian Minimal</strong>, <strong>Tokyo Minimal</strong>, <strong>Nord Minimal</strong>, and <strong>Paper Minimal</strong> — paired with bundled <code>Fira Code</code>, <code>Geist Mono</code>, <code>Source Code Pro</code>, <code>JetBrains Mono</code>, and <code>Inter</code>.</p>
 						</div>
 					</div>
 				</section>
@@ -182,22 +505,22 @@ const appVersion = getAppVersion();
 						installs, builds, tests, Run targets, LSP, stdio MCP and installed extension workers
 						run inside a hardened container — and the model keys never leave the host.
 					</p>
-					<div class="feature-grid">
+					<div class="feature-grid" data-reveal>
 						<div class="feature-card">
-							<h3>One container, every worktree</h3>
-							<p>By default a project shares one lazily started environment across its worktrees, with CPU, RAM, PID and disk limits. Stop it from the topbar; a stopped environment uses no CPU or RAM.</p>
+							<h3>One container, every worktree + auto-recovery</h3>
+							<p>Shares one lazily started environment per project with configurable <code>maxEnvironments</code>, CPU/RAM/PID/disk limits, and deep cache prune. Automatically recovers from missing Docker networks, changed worktree mounts, or stale git broker credentials (<code>v0.6.17</code>).</p>
 						</div>
 						<div class="feature-card">
-							<h3>Network without a back door</h3>
-							<p>Egress goes through an allowlist proxy that refuses private and link-local addresses. Unlisted domains trigger an interactive in-chat approval (temporary until stop, per project, or global) with live proxy reload, and dev servers open through an ingress proxy.</p>
+							<h3>Egress allowlist + private/VPN CIDRs</h3>
+							<p>Traffic routes through <code>thinkrail-sandbox-proxy:3</code>. Approve blocked domains interactively (temporary, project, or global) and grant explicit RFC1918/Tailscale/VPN destinations via the approval-gated <code>sandbox_request_private_cidr</code> tool.</p>
 						</div>
 						<div class="feature-card">
-							<h3>Debug, navigate, extend — inside</h3>
-							<p>Run &amp; Debug, stdio DAP adapters, the V8 Inspector, LSP navigation and installed extensions' server halves all execute in the environment. The Inspector reaches the host through the same ingress, not a published port.</p>
+							<h3>Sandbox-to-sandbox service links</h3>
+							<p>Connect frontend, API, and worker environments with unidirectional <code>*.sandbox.internal</code> service links — complete with alias validation, self-link protection, AI tools, and automatic cleanup on removal.</p>
 						</div>
 						<div class="feature-card">
-							<h3>Provisioned on first use</h3>
-							<p>The app builds its sandbox, egress and ingress images automatically and persists user-space toolchains (Go, Rust, Python, Node) in <code>/home/sandbox</code>. All you need is Docker running. The Memory monitor shows cgroup usage and processes.</p>
+							<h3>Debug, navigate &amp; persist toolchains inside</h3>
+							<p>Run &amp; Debug, stdio/TCP DAP, V8 Inspector, LSP, and extension workers run in-container while Go, Rust, Python, and Node toolchains persist in <code>/home/sandbox</code>. Monitor live cgroup usage and container processes from the Memory panel.</p>
 						</div>
 					</div>
 					<p class="section-lead">
@@ -215,21 +538,21 @@ const appVersion = getAppVersion();
 						VPS without ever mounting <code>~/.ssh</code> or exposing passwords inside the sandbox.
 					</p>
 
-					<div class="ssh-arch">
+					<div class="ssh-arch" data-reveal>
 						<div class="ssh-arch-flow">
 							<div class="ssh-arch-layer">
 								<span class="ssh-arch-tier">01</span>
 								<div class="ssh-arch-layer-body">
 									<h3 class="ssh-arch-layer-title">Web Panel (<code>apps/web · SshPane</code>)</h3>
-									<p class="ssh-arch-layer-desc">Manage hosts, write-only secrets, loopback bridges, console &amp; audit over WebSocket <code>v155</code> (<code>ssh.*</code>), plus interactive <code>ctx.ui.confirm</code> approval prompts.</p>
+									<p class="ssh-arch-layer-desc">Manage hosts, write-only secrets, loopback bridges, console &amp; audit over WebSocket (<code>ssh.*</code>), plus interactive <code>ctx.ui.confirm</code> approval prompts.</p>
 								</div>
 								<span class="ssh-arch-tech">SshPane + Confirm</span>
 							</div>
-							<div class="ssh-arch-connector">WS v155 · alias + redacted output only</div>
+							<div class="ssh-arch-connector">WS · alias + redacted output only</div>
 							<div class="ssh-arch-layer">
 								<span class="ssh-arch-tier">02</span>
 								<div class="ssh-arch-layer-body">
-									<h3 class="ssh-arch-layer-title">Pi Agent (<code>packages/server/src/agent</code>)</h3>
+									<h3 class="ssh-arch-layer-title">Pi &amp; ACP Agent (<code>packages/server/src/agent</code>)</h3>
 									<p class="ssh-arch-layer-desc">Calls <code>ssh_list_hosts</code>, <code>ssh_exec</code>, and <code>ssh_tunnel_*</code> guided by the bundled <code>ssh</code> skill. Sees only host aliases — never IPs, passwords, or private keys.</p>
 								</div>
 								<span class="ssh-arch-tech">ssh_* tools + SKILL.md</span>
@@ -285,34 +608,34 @@ const appVersion = getAppVersion();
 				<!-- ── features/debug-android.md ── -->
 				<section class="file-section" id="debug-android" data-file="features/debug-android.md">
 					<p class="file-comment">&lt;!-- FEATURES / debug-android-browser --&gt;</p>
-					<h2>Multi-Framework Debug, Android Emulator &amp; Browser</h2>
+					<h2>Multi-Framework Debug, Android Emulator &amp; Retina Browser</h2>
 					<p class="section-lead">
-						Run and debug your entire stack in one click, test Android apps with GPU acceleration and live Logcat, and inspect web apps in the integrated browser — with real agent tools synced to the UI.
+						Run and debug your entire stack in one click, test Android apps with GPU acceleration and live Logcat, and inspect web apps in a Retina embedded browser with adaptive GPU throttling.
 					</p>
-					<div class="feature-grid">
+					<div class="feature-grid" data-reveal>
 						<div class="feature-card">
 							<h3>Zero-Config Multi-Framework Debug</h3>
-							<p>Auto-detects Go, React, Vite, Python, .NET, PHP Xdebug, Rust, and Gradle. Launch compound <code>All: ...</code> sessions with resizable Breakpoints, Call Stack, Variables &amp; Watch panes — and the agent debugs in the same session: it sets breakpoints, steps, inspects variables and reads the console with <code>debug_*</code> tools while the panel shows you every move.</p>
+							<p>Auto-detects Go, React, Vite, Python, .NET, PHP Xdebug, Rust, and Gradle. Compound <code>All: ...</code> sessions, ANSI color parsing with customizable console highlights, and <code>debug_*</code> tools so the agent steps and inspects variables live beside you.</p>
 						</div>
 						<div class="feature-card">
-							<h3>An agent that shows you where it is</h3>
-							<p>Ask it to run the project and it launches through ThinkRail's runner, not a shell command. Ask where something lives and <code>thinkrail_open_file</code> opens the tab at that line; <code>thinkrail_open_tool</code> reveals Git, Debug, Browser, Emulator, Requests, Memory or Context, and <code>thinkrail_usage</code> reports the tokens and cost of the chat. Bundled skills teach it the whole app.</p>
+							<h3>An agent that drives the UI</h3>
+							<p><code>thinkrail_open_file</code> jumps straight to the line; <code>thinkrail_open_tool</code> reveals Git, Debug, Database, Runs, Browser, Emulator, Requests, Memory, or Context; and <code>thinkrail_usage</code> reports live tokens and cost.</p>
 						</div>
 						<div class="feature-card">
 							<h3>Android Emulator (GPU + Logcat)</h3>
-							<p>Switch between Low resources, Efficient, and Performance (<code>-gpu host</code> or native macOS GPU window), type and paste directly on screen with your physical keyboard, configure idle TTL (30 min default) in a floating settings modal, and inspect live Logcat or <code>uiautomator</code> trees.</p>
+							<p>Switch between Low, Efficient, and Performance (<code>-gpu host</code> or native macOS GPU window), type/paste with your physical keyboard, configure idle TTL in a floating modal, and inspect highlighted Logcat or <code>uiautomator</code> trees.</p>
 						</div>
 						<div class="feature-card">
-							<h3>Integrated Browser</h3>
-							<p>Preview local or remote web apps right beside your editor, debugger, and emulator, with live DOM/console inspection and <code>browser_*</code> tools for the agent.</p>
+							<h3>True Retina Browser &amp; Adaptive GPU</h3>
+							<p>Crisp Retina rendering, performance modes, hardware profiling with adaptive throttling, opt-in Linux DMA-BUF, live DOM/console inspection, and shared <code>browser_*</code> automation tools for both Pi and ACP agents.</p>
 						</div>
 						<div class="feature-card">
 							<h3>Pop-out &amp; Fullscreen Tool Panels</h3>
-							<p>Expand Browser, Android Emulator, Metrics, HTTP Requests, Artifacts, or Git into a fullscreen modal or pop them out into a dedicated window synced in real time.</p>
+							<p>Expand Browser, Android Emulator, Database, Metrics, HTTP Requests, Artifacts, or Git into a fullscreen modal or pop them out into dedicated windows synced in real time.</p>
 						</div>
 						<div class="feature-card">
-							<h3>Credential-Free SSH &amp; Local Tunnels</h3>
-							<p>Let the AI inspect and operate remote servers via host aliases without ever seeing passwords or private keys. Secrets stay in your OS Keychain, every command is gated by per-host policies (Read-only allow-list, Ask-each-time, or Auto), audited, and redacted — plus auto-reconnecting local port-forwarding bridges and SOCKS5 proxies bound to <code>127.0.0.1</code>.</p>
+							<h3>Runs &amp; Studio Built Right In</h3>
+							<p>Keep repeatable QA checks, builds, and AI analysis scripts in Ejecuciones with full-tool agents, live step streaming, and adaptive Markdown, Mermaid, PDF, and presentation viewers.</p>
 						</div>
 					</div>
 				</section>
@@ -371,10 +694,10 @@ const appVersion = getAppVersion();
 						</div>
 					</div>
 					<ul>
-						<li>Several sessions per workspace, streaming concurrently.</li>
-						<li>Pick the model per session; tokens and cost tick live in the header.</li>
+						<li>Several sessions per workspace, streaming concurrently across Pi and ACP.</li>
+						<li>Pick the model per session; tokens, cost, and 1h/7d quotas tick live in the header.</li>
 						<li>Steer a running turn or queue a follow-up — no waiting for the agent to finish.</li>
-						<li>Interactive tools: the agent can ask structured questions back, right in the chat.</li>
+						<li>Attach annotated screenshots or reply to interactive structured questions inline.</li>
 					</ul>
 				</section>
 
@@ -388,7 +711,30 @@ const appVersion = getAppVersion();
 						gives the agent <code>spec_*</code> tools to search, navigate, and maintain it, and
 						the Specs tab renders the live graph of your worktree:
 					</p>
-					<div class="spec-tree">
+					<div class="workbench-frame workbench-frame--compact" data-reveal>
+						<div class="workbench-chrome" aria-hidden="true">
+							<span class="wc-dots"><i class="wc-dot"></i><i class="wc-dot"></i><i class="wc-dot"></i></span>
+							<span class="wc-title">Specs Graph · live worktree view</span>
+							<span class="wc-status"><span class="live-dot"></span>Synced</span>
+						</div>
+						<div class="workbench-media">
+							<img
+								src="/assets/specs-dark.png"
+								alt="Herandro ThinkRail specs graph view in dark theme"
+								class="shot-img shot-dark"
+								loading="lazy"
+								decoding="async"
+							/>
+							<img
+								src="/assets/specs-light.png"
+								alt="Herandro ThinkRail specs graph view in light theme"
+								class="shot-img shot-light"
+								loading="lazy"
+								decoding="async"
+							/>
+						</div>
+					</div>
+					<div class="spec-tree" data-reveal>
 						<div class="spec-row depth-0">
 							<svg class="i" aria-hidden="true"><use href="#i-book" /></svg>
 							<span>ThinkRail — product goal and scope</span>
@@ -480,6 +826,8 @@ const appVersion = getAppVersion();
 
 			<Fragment slot="filetree">
 				<a class="ft-row file" href="#readme"><svg class="i" aria-hidden="true"><use href="#i-file" /></svg>README.md</a>
+				<a class="ft-row file depth-1" href="#whats-new"><svg class="i" aria-hidden="true"><use href="#i-blocks" /></svg>whats-new</a>
+				<a class="ft-row file depth-1" href="#compare"><svg class="i" aria-hidden="true"><use href="#i-scale" /></svg>compare.md</a>
 				<a class="ft-row file depth-1" href="#why"><svg class="i" aria-hidden="true"><use href="#i-circle-help" /></svg>WHY ThinkRail</a>
 				<a class="ft-row file depth-1" href="#worktrees"><svg class="i" aria-hidden="true"><use href="#i-blocks" /></svg>FEATURES</a>
 				<a class="ft-row file depth-2" href="#worktrees"><svg class="i" aria-hidden="true"><use href="#i-git-branch" /></svg>worktrees</a>
@@ -493,5 +841,41 @@ const appVersion = getAppVersion();
 				<a class="ft-row file depth-1" href="#contributing"><svg class="i" aria-hidden="true"><use href="#i-git-pull-request" /></svg>CONTRIBUTING</a>
 			</Fragment>
 		</IdeShell>
+
+		<script>
+			const tabs = [...document.querySelectorAll<HTMLButtonElement>("[data-showcase-tab]")];
+			const panels = [...document.querySelectorAll<HTMLElement>("[data-showcase-panel]")];
+			for (const tab of tabs) {
+				tab.addEventListener("click", () => {
+					const target = tab.dataset.showcaseTab;
+					for (const t of tabs) {
+						const active = t === tab;
+						t.classList.toggle("is-active", active);
+						t.setAttribute("aria-selected", String(active));
+					}
+					for (const panel of panels) {
+						const active = panel.dataset.showcasePanel === target;
+						panel.hidden = !active;
+						panel.classList.toggle("is-active", active);
+					}
+				});
+			}
+
+			const reveals = [...document.querySelectorAll<HTMLElement>("[data-reveal]")];
+			if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+				for (const el of reveals) el.classList.add("reveal-ready");
+				const io = new IntersectionObserver(
+					(entries) => {
+						for (const entry of entries) {
+							if (!entry.isIntersecting) continue;
+							entry.target.classList.add("is-visible");
+							io.unobserve(entry.target);
+						}
+					},
+					{ threshold: 0.08, rootMargin: "0px 0px -30px 0px" },
+				);
+				for (const el of reveals) io.observe(el);
+			}
+		</script>
 	</body>
 </html>
