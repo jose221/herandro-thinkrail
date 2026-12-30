@@ -180,7 +180,10 @@ import {
 import {
 	buildCommitMessageRequest,
 	buildPrDescriptionPrompt,
+	buildVoiceCleanupRequest,
 	cleanCommitMessage,
+	cleanVoiceTranscript,
+	cleanVoiceTranscriptOutput,
 	PR_DESCRIPTION_SYSTEM,
 	suggestCommitMessage,
 	suggestPrDescription,
@@ -2083,6 +2086,31 @@ const handlers: WsHandlers = {
 	"speech.remove": async () => {
 		await removeSpeech();
 		return { ok: true };
+	},
+	"speech.cleanTranscript": async (params, ctx) => {
+		const fallback = params.text.trim();
+		if (!fallback) return { text: "" };
+		if (params.acp && ctx.acp && params.workspaceId) {
+			const built = buildVoiceCleanupRequest({ text: fallback });
+			if (!built) return { text: fallback };
+			try {
+				const raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+					clientId: params.acp.clientId,
+					model: params.acp.model,
+					effort: params.acp.effort,
+					prompt: `${built.system}\n\n${built.prompt}`,
+				});
+				return { text: (raw ? cleanVoiceTranscriptOutput(raw) : null) ?? fallback };
+			} catch {
+				return { text: fallback };
+			}
+		}
+		const cleaned = await cleanVoiceTranscript({
+			text: fallback,
+			model: params.model,
+			thinking: params.thinking,
+		});
+		return { text: cleaned ?? fallback };
 	},
 	"project.acknowledgeSkills": (p) => {
 		repositoryProject(p.id);

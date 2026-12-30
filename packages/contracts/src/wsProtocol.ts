@@ -815,6 +815,7 @@ export const WS_METHODS = {
 	speechInstall: "speech.install",
 	speechCancelInstall: "speech.cancelInstall",
 	speechRemove: "speech.remove",
+	speechCleanTranscript: "speech.cleanTranscript",
 	sessionCreate: "session.create",
 	sessionPrompt: "session.prompt",
 	sessionSteer: "session.steer",
@@ -2134,6 +2135,16 @@ export interface WsMethodMap {
 	"speech.install": { params: { model: SpeechModel }; result: Ack };
 	"speech.cancelInstall": { params: Record<string, never>; result: Ack };
 	"speech.remove": { params: Record<string, never>; result: Ack };
+	"speech.cleanTranscript": {
+		params: {
+			text: string;
+			workspaceId?: string | undefined;
+			model?: string | undefined;
+			thinking?: ThinkingLevel | undefined;
+			acp?: AcpModelSelection | undefined;
+		};
+		result: { text: string };
+	};
 	"session.create": {
 		params: {
 			workspaceId: string;

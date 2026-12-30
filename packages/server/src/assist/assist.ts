@@ -284,3 +284,63 @@ export async function suggestCommitMessage(input: CommitMessageInput): Promise<s
 		return null;
 	}
 }
+
+const VOICE_CLEANUP_SYSTEM =
+	"Clean up the dictated voice transcript below. Apply any inline self-corrections spoken by the user " +
+	"(for example removing retracted phrases like 'borra la parte de ...', keeping what follows " +
+	"'mejor dicho', 'en vez de', 'corrige', 'perdón', 'actually', 'instead of', etc.), fix punctuation " +
+	"and capitalization naturally, and keep the user's original language and intent. " +
+	"Output ONLY the cleaned final text — no quotes, explanations, or markdown fences.";
+
+const VOICE_CLEANUP_TIMEOUT_MS = 15_000;
+const VOICE_CLEANUP_MAX_TOKENS = 400;
+const VOICE_CLEANUP_MAX_LENGTH = 4000;
+
+export interface VoiceCleanupInput {
+	text: string;
+	model?: string | undefined;
+	thinking?: string | undefined;
+}
+
+export function buildVoiceCleanupRequest(
+	input: VoiceCleanupInput,
+): { system: string; prompt: string } | null {
+	const trimmed = input.text.trim();
+	if (!trimmed) return null;
+	return {
+		system: VOICE_CLEANUP_SYSTEM,
+		prompt: clip(trimmed, VOICE_CLEANUP_MAX_LENGTH),
+	};
+}
+
+export function cleanVoiceTranscriptOutput(raw: string): string | null {
+	const clean = raw
+		.trim()
+		.replace(/^```[a-z]*\n?/i, "")
+		.replace(/\n?```$/, "")
+		.trim()
+		.replace(/^["“”'«»]+|["“”'«»]+$/g, "")
+		.trim()
+		.slice(0, VOICE_CLEANUP_MAX_LENGTH)
+		.trim();
+	return clean.length > 0 ? clean : null;
+}
+
+export async function cleanVoiceTranscript(input: VoiceCleanupInput): Promise<string | null> {
+	const built = buildVoiceCleanupRequest(input);
+	if (!built) return null;
+	try {
+		const { text } = await runOneShot({
+			system: built.system,
+			prompt: built.prompt,
+			tier: "cheap",
+			...(input.model ? { model: input.model } : {}),
+			...(input.thinking ? { thinking: input.thinking } : {}),
+			maxTokens: VOICE_CLEANUP_MAX_TOKENS,
+			signal: AbortSignal.timeout(VOICE_CLEANUP_TIMEOUT_MS),
+		});
+		return cleanVoiceTranscriptOutput(text);
+	} catch {
+		return null;
+	}
+}

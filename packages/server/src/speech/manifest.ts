@@ -18,12 +18,23 @@ export interface RuntimePin extends SpeechArtifact {
 export interface ModelPin extends SpeechArtifact {
 	fileName: string;
 	language: string;
+	engine?: "nemo" | "tinyasr";
+}
+
+export interface TinyasrRuntimePins {
+	wasm: SpeechArtifact & { fileName: string };
+	vad: SpeechArtifact & { fileName: string };
 }
 
 export interface SpeechManifest {
 	runtimeVersion: string;
 	runtimes: Partial<Record<SpeechTarget, RuntimePin>>;
 	models: Record<SpeechModel, ModelPin>;
+	tinyasr: TinyasrRuntimePins;
+}
+
+export function isTinyasrModel(model: SpeechModel): boolean {
+	return model === "tinyasr-es" || model === "tinyasr-en";
 }
 
 /** Test seam: a JSON file replacing the pinned manifest (e2e serves tiny fixtures from it). */
@@ -83,6 +94,7 @@ const PINNED: SpeechManifest = {
 			bytes: 742_090_464,
 			fileName: "nemotron-3.5-asr-streaming-0.6b.q8_0.gguf",
 			language: "auto",
+			engine: "nemo",
 		},
 		english: {
 			url: "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/ebe59e5a817142986528bbbee5dba8db7b38ed50/nemotron-speech-streaming-en-0.6b.q8_0.gguf",
@@ -90,6 +102,37 @@ const PINNED: SpeechManifest = {
 			bytes: 699_872_960,
 			fileName: "nemotron-speech-streaming-en-0.6b.q8_0.gguf",
 			language: "en-US",
+			engine: "nemo",
+		},
+		"tinyasr-es": {
+			url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-es-it-pt.tzf.gz",
+			sha256: "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+			bytes: 32_201_841,
+			fileName: "en-es-it-pt.tzf.gz",
+			language: "es",
+			engine: "tinyasr",
+		},
+		"tinyasr-en": {
+			url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-es-it-pt.tzf.gz",
+			sha256: "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+			bytes: 32_201_841,
+			fileName: "en-es-it-pt.tzf.gz",
+			language: "en",
+			engine: "tinyasr",
+		},
+	},
+	tinyasr: {
+		wasm: {
+			url: "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/web/tinyasr.wasm",
+			sha256: "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7",
+			bytes: 885_977,
+			fileName: "tinyasr.wasm",
+		},
+		vad: {
+			url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz",
+			sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+			bytes: 1_936_861,
+			fileName: "silero_vad.onnx.gz",
 		},
 	},
 };
@@ -181,13 +224,18 @@ export function parseManifest(value: unknown): SpeechManifest {
 	for (const key of Object.keys(models)) {
 		if (!isSpeechModel(key)) throw new Error(`speech manifest: unknown model ${key}`);
 	}
+	const tinyasrEsRaw = Reflect.get(models, "tinyasr-es");
+	const tinyasrEnRaw = Reflect.get(models, "tinyasr-en");
 	return {
 		runtimeVersion,
 		runtimes: parsedRuntimes,
 		models: {
 			multilingual: modelPin(models, "multilingual"),
 			english: modelPin(models, "english"),
+			"tinyasr-es": isModelPin(tinyasrEsRaw) ? tinyasrEsRaw : PINNED.models["tinyasr-es"],
+			"tinyasr-en": isModelPin(tinyasrEnRaw) ? tinyasrEnRaw : PINNED.models["tinyasr-en"],
 		},
+		tinyasr: PINNED.tinyasr,
 	};
 }
 

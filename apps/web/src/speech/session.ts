@@ -25,6 +25,11 @@ export interface DictationTarget {
 	ownerId: string;
 	/** Receives everything recognized so far; the target places it relative to where it started. */
 	replace: (spoken: string) => void;
+	/** Optional hook to intercept a finalized chunk for voice commands before rendering. */
+	onFinal?: (
+		chunk: string,
+		finals: string[],
+	) => { finals?: string[]; action?: "send" | "stop" } | undefined;
 }
 
 export interface SpeechSocketLike {
@@ -140,9 +145,17 @@ export function createDictationController(deps: DictationDeps) {
 				partial = message.text;
 				render();
 			} else if (message.type === "final") {
-				finals.push(message.text);
+				const intercepted = target.onFinal?.(message.text, finals);
+				if (intercepted?.finals) {
+					finals.splice(0, finals.length, ...intercepted.finals);
+				} else if (!intercepted) {
+					finals.push(message.text);
+				}
 				partial = "";
 				render();
+				if (intercepted?.action === "send" || intercepted?.action === "stop") {
+					stop();
+				}
 			} else if (message.type === "error") {
 				end(message.code);
 			} else {

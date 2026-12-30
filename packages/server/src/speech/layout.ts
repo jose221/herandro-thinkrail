@@ -18,6 +18,10 @@ export function modelsDir(): string {
 	return join(speechDir(), "models");
 }
 
+export function tinyasrDir(): string {
+	return join(speechDir(), "tinyasr");
+}
+
 export function stagingDir(): string {
 	return join(speechDir(), ".staging");
 }

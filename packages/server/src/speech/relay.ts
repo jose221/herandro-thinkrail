@@ -9,6 +9,7 @@ import { CodedError, errorCodeOf } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 import { type EngineEndpoint, ensureEngine, holdEngine, isLiveEngine } from "./engine";
 import { engineInputs } from "./install";
+import { createTinyasrSession, type TinyasrSession } from "./tinyasrEngine";
 
 const log = logger("speech");
 
@@ -37,6 +38,7 @@ function clean(text: string): string {
 
 class Dictation {
 	private upstream: WebSocket | null = null;
+	private tinyasr: TinyasrSession | null = null;
 	private pending: Uint8Array<ArrayBuffer>[] = [];
 	private pendingBytes = 0;
 	private partial = "";
@@ -63,6 +65,30 @@ class Dictation {
 		const inputs = engineInputs();
 		if (!inputs) {
 			this.fail("SPEECH_NOT_INSTALLED");
+			return;
+		}
+		if (inputs.engine === "tinyasr") {
+			try {
+				const session = createTinyasrSession(
+					inputs.wasmPath,
+					inputs.vadPath,
+					inputs.modelPath,
+					inputs.language,
+				);
+				if (this.finished) {
+					session.close();
+					return;
+				}
+				this.tinyasr = session;
+				this.send({ type: "ready" });
+				for (const frame of this.pending) this.emitTinyasr(session.pushPcm16(frame));
+				this.pending = [];
+				this.pendingBytes = 0;
+				if (this.stopping) this.commitTinyasr();
+			} catch (err) {
+				log.warn("TinyASR dictation failed to start", err);
+				this.fail("SPEECH_ENGINE_FAILED");
+			}
 			return;
 		}
 		let endpoint: EngineEndpoint;
@@ -101,6 +127,15 @@ class Dictation {
 	audio(raw: Uint8Array): void {
 		if (this.finished || this.stopping || raw.byteLength > MAX_FRAME_BYTES) return;
 		const frame = new Uint8Array(raw);
+		if (this.tinyasr) {
+			try {
+				this.emitTinyasr(this.tinyasr.pushPcm16(frame));
+			} catch (err) {
+				log.warn("TinyASR audio push failed", err);
+				this.fail("SPEECH_ENGINE_FAILED");
+			}
+			return;
+		}
 		const upstream = this.upstream;
 		if (upstream?.readyState === WebSocket.OPEN) {
 			if (upstream.bufferedAmount < MAX_UPSTREAM_BUFFER_BYTES) upstream.send(frame);
@@ -114,7 +149,37 @@ class Dictation {
 	stop(): void {
 		if (this.finished || this.stopping) return;
 		this.stopping = true;
+		if (this.tinyasr) {
+			this.commitTinyasr();
+			return;
+		}
 		if (this.upstream?.readyState === WebSocket.OPEN) this.commit();
+	}
+
+	private emitTinyasr(batch: { partials: string[]; finals: string[] }): void {
+		for (const text of batch.finals) {
+			this.partial = "";
+			this.send({ type: "final", text });
+		}
+		const lastPartial = batch.partials.at(-1);
+		if (lastPartial !== undefined) {
+			this.partial = lastPartial;
+			this.send({ type: "partial", text: lastPartial });
+		}
+	}
+
+	private commitTinyasr(): void {
+		const session = this.tinyasr;
+		this.tinyasr = null;
+		if (session) {
+			try {
+				this.emitTinyasr(session.finish());
+			} catch (err) {
+				log.warn("TinyASR finish failed", err);
+			}
+		}
+		this.partial = "";
+		this.finish();
 	}
 
 	private commit(): void {
@@ -183,6 +248,10 @@ class Dictation {
 		this.partial = "";
 		this.send({ type: "ended" });
 		this.pending = [];
+		try {
+			this.tinyasr?.close();
+		} catch {}
+		this.tinyasr = null;
 		try {
 			this.upstream?.close();
 		} catch {}

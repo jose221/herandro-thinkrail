@@ -15,10 +15,25 @@ import { logger } from "../log";
 import { runBounded } from "../subprocess";
 import { downloadVerified } from "./download";
 import { reapOrphanEngine, stopEngine } from "./engine";
-import { markerPath, modelsDir, runtimeBinary, runtimeDir, speechDir, stagingDir } from "./layout";
-import { hostTarget, loadManifest, type RuntimePin, type SpeechManifest } from "./manifest";
+import {
+	markerPath,
+	modelsDir,
+	runtimeBinary,
+	runtimeDir,
+	speechDir,
+	stagingDir,
+	tinyasrDir,
+} from "./layout";
+import {
+	hostTarget,
+	isTinyasrModel,
+	loadManifest,
+	type RuntimePin,
+	type SpeechManifest,
+} from "./manifest";
 import { type PathRuntime, probePathRuntime } from "./pathRuntime";
 import { speechStatus, updateSpeechStatus } from "./status";
+import { stopTinyasrEngine } from "./tinyasrEngine";
 
 const log = logger("speech");
 
@@ -27,12 +42,22 @@ const UNPACK_TIMEOUT_MS = 120_000;
 const UNPACKED_RUNTIME_FACTOR = 4;
 const DISK_HEADROOM_BYTES = 64 * 1024 * 1024;
 
-export interface EngineInputs {
-	bin: string;
-	modelPath: string;
-	language: string;
-	model: SpeechModel;
-}
+export type EngineInputs =
+	| {
+			engine?: "nemo";
+			bin: string;
+			modelPath: string;
+			language: string;
+			model: SpeechModel;
+	  }
+	| {
+			engine: "tinyasr";
+			wasmPath: string;
+			vadPath: string;
+			modelPath: string;
+			language: string;
+			model: SpeechModel;
+	  };
 
 interface Marker {
 	model: SpeechModel;
@@ -66,15 +91,34 @@ function managedBinary(): string | null {
 }
 
 function modelPath(model: SpeechModel): string {
-	return join(modelsDir(), pins().models[model].fileName);
+	return join(isTinyasrModel(model) ? tinyasrDir() : modelsDir(), pins().models[model].fileName);
 }
 
-function modelPresent(model: SpeechModel): boolean {
+function tinyasrWasmPath(): string {
+	return join(tinyasrDir(), pins().tinyasr.wasm.fileName);
+}
+
+function tinyasrVadPath(): string {
+	return join(tinyasrDir(), pins().tinyasr.vad.fileName);
+}
+
+function fileMatches(path: string, bytes: number): boolean {
 	try {
-		return Bun.file(modelPath(model)).size === pins().models[model].bytes;
+		return Bun.file(path).size === bytes;
 	} catch {
 		return false;
 	}
+}
+
+function tinyasrRuntimePresent(): boolean {
+	return (
+		fileMatches(tinyasrWasmPath(), pins().tinyasr.wasm.bytes) &&
+		fileMatches(tinyasrVadPath(), pins().tinyasr.vad.bytes)
+	);
+}
+
+function modelPresent(model: SpeechModel): boolean {
+	return fileMatches(modelPath(model), pins().models[model].bytes);
 }
 
 function readMarker(): Marker | null {
@@ -87,6 +131,10 @@ function readMarker(): Marker | null {
 }
 
 function runtimeInfo(): SpeechRuntimeInfo | null {
+	const marker = readMarker();
+	if (marker && isTinyasrModel(marker.model) && tinyasrRuntimePresent()) {
+		return { source: "managed", version: "tinyasr-beta", backend: "wasm" };
+	}
 	if (pathRuntime) {
 		return { source: "path", version: pathRuntime.version, backend: pathRuntime.backend };
 	}
@@ -99,7 +147,14 @@ function runtimeInfo(): SpeechRuntimeInfo | null {
 
 function installedState(): SpeechInstallState {
 	const marker = readMarker();
-	if (marker && modelPresent(marker.model) && runtimeInfo()) {
+	if (!marker) return { status: "not-installed" };
+	if (isTinyasrModel(marker.model)) {
+		if (modelPresent(marker.model) && tinyasrRuntimePresent()) {
+			return { status: "ready", model: marker.model };
+		}
+		return { status: "not-installed" };
+	}
+	if (modelPresent(marker.model) && runtimeInfo()) {
 		return { status: "ready", model: marker.model };
 	}
 	return { status: "not-installed" };
@@ -124,9 +179,18 @@ async function diskUsage(dir: string): Promise<number> {
 
 function downloadBytes(): Record<SpeechModel, number> {
 	const runtimeBytes = pathRuntime || managedBinary() ? 0 : (runtimePin()?.bytes ?? 0);
-	const result = { multilingual: 0, english: 0 };
+	const tinyasrBytes =
+		(fileMatches(tinyasrWasmPath(), pins().tinyasr.wasm.bytes) ? 0 : pins().tinyasr.wasm.bytes) +
+		(fileMatches(tinyasrVadPath(), pins().tinyasr.vad.bytes) ? 0 : pins().tinyasr.vad.bytes);
+	const result: Record<SpeechModel, number> = {
+		multilingual: 0,
+		english: 0,
+		"tinyasr-es": 0,
+		"tinyasr-en": 0,
+	};
 	for (const model of SPEECH_MODELS) {
-		result[model] = runtimeBytes + (modelPresent(model) ? 0 : pins().models[model].bytes);
+		const modelBytes = modelPresent(model) ? 0 : pins().models[model].bytes;
+		result[model] = (isTinyasrModel(model) ? tinyasrBytes : runtimeBytes) + modelBytes;
 	}
 	return result;
 }
@@ -162,9 +226,20 @@ export async function initSpeech(): Promise<void> {
 export function engineInputs(): EngineInputs | null {
 	const installed = installedState();
 	if (installed.status !== "ready") return null;
+	if (isTinyasrModel(installed.model)) {
+		return {
+			engine: "tinyasr",
+			wasmPath: tinyasrWasmPath(),
+			vadPath: tinyasrVadPath(),
+			modelPath: modelPath(installed.model),
+			language: pins().models[installed.model].language,
+			model: installed.model,
+		};
+	}
 	const bin = pathRuntime?.bin ?? managedBinary();
 	if (!bin) return null;
 	return {
+		engine: "nemo",
 		bin,
 		modelPath: modelPath(installed.model),
 		language: pins().models[installed.model].language,
@@ -232,19 +307,8 @@ async function installRuntime(
 }
 
 async function runInstall(model: SpeechModel, signal: AbortSignal): Promise<void> {
-	const pin = runtimePin();
-	if (!pin) throw new CodedError("SPEECH_UNSUPPORTED_PLATFORM", "no runtime for this platform");
-	await mkdir(stagingDir(), { recursive: true });
-	await mkdir(modelsDir(), { recursive: true });
-	pathRuntime ??= await probePathRuntime(pins().runtimeVersion);
 	const modelPin = pins().models[model];
-	const needRuntime = !pathRuntime && !managedBinary();
-	const needModel = !modelPresent(model);
 	const modelFile = modelPath(model);
-	await ensureFreeSpace(
-		(needRuntime ? pin.bytes * UNPACKED_RUNTIME_FACTOR : 0) +
-			(needModel ? modelPin.bytes - partialBytes(modelFile) : 0),
-	);
 	let lastPublish = 0;
 	const reporter = (phase: "runtime" | "model", totalBytes: number) => (receivedBytes: number) => {
 		const now = Date.now();
@@ -254,6 +318,57 @@ async function runInstall(model: SpeechModel, signal: AbortSignal): Promise<void
 			install: { status: "installing", model, phase, receivedBytes, totalBytes },
 		});
 	};
+	if (isTinyasrModel(model)) {
+		await mkdir(tinyasrDir(), { recursive: true });
+		const wasmPin = pins().tinyasr.wasm;
+		const vadPin = pins().tinyasr.vad;
+		const needWasm = !fileMatches(tinyasrWasmPath(), wasmPin.bytes);
+		const needVad = !fileMatches(tinyasrVadPath(), vadPin.bytes);
+		const needModel = !modelPresent(model);
+		await ensureFreeSpace(
+			(needWasm ? wasmPin.bytes : 0) +
+				(needVad ? vadPin.bytes : 0) +
+				(needModel ? modelPin.bytes - partialBytes(modelFile) : 0),
+		);
+		if (needWasm) {
+			await downloadVerified(wasmPin, tinyasrWasmPath(), {
+				signal,
+				onProgress: reporter("runtime", wasmPin.bytes),
+			});
+		}
+		if (needVad) {
+			await downloadVerified(vadPin, tinyasrVadPath(), {
+				signal,
+				onProgress: reporter("runtime", vadPin.bytes),
+			});
+		}
+		if (needModel) {
+			await downloadVerified(modelPin, modelFile, {
+				signal,
+				onProgress: reporter("model", modelPin.bytes),
+			});
+		}
+		await writeFile(markerPath(), JSON.stringify({ model } satisfies Marker));
+		await stopEngine();
+		stopTinyasrEngine();
+		for (const other of SPEECH_MODELS) {
+			if (other === model || modelPath(other) === modelFile) continue;
+			await rm(modelPath(other), { force: true });
+			await rm(`${modelPath(other)}.partial`, { force: true });
+		}
+		return;
+	}
+	const pin = runtimePin();
+	if (!pin) throw new CodedError("SPEECH_UNSUPPORTED_PLATFORM", "no runtime for this platform");
+	await mkdir(stagingDir(), { recursive: true });
+	await mkdir(modelsDir(), { recursive: true });
+	pathRuntime ??= await probePathRuntime(pins().runtimeVersion);
+	const needRuntime = !pathRuntime && !managedBinary();
+	const needModel = !modelPresent(model);
+	await ensureFreeSpace(
+		(needRuntime ? pin.bytes * UNPACKED_RUNTIME_FACTOR : 0) +
+			(needModel ? modelPin.bytes - partialBytes(modelFile) : 0),
+	);
 	if (needRuntime) await installRuntime(pin, signal, reporter("runtime", pin.bytes));
 	if (needModel) {
 		await downloadVerified(modelPin, modelFile, {
@@ -263,8 +378,9 @@ async function runInstall(model: SpeechModel, signal: AbortSignal): Promise<void
 	}
 	await writeFile(markerPath(), JSON.stringify({ model } satisfies Marker));
 	await stopEngine();
+	stopTinyasrEngine();
 	for (const other of SPEECH_MODELS) {
-		if (other === model) continue;
+		if (other === model || modelPath(other) === modelFile) continue;
 		await rm(modelPath(other), { force: true });
 		await rm(`${modelPath(other)}.partial`, { force: true });
 	}
@@ -331,6 +447,7 @@ export async function removeSpeech(): Promise<void> {
 	cancelSpeechInstall();
 	await speechInstallSettled();
 	await stopEngine();
+	stopTinyasrEngine();
 	await rm(speechDir(), { recursive: true, force: true });
 	await refresh();
 }

@@ -156,6 +156,8 @@ export function prepareWindowsModelPath(
 	return { path: modelPath, cleanup: NOOP };
 }
 
+type NemoEngineInputs = Extract<EngineInputs, { engine?: "nemo" }>;
+
 class EngineRun {
 	readonly controller = new AbortController();
 	child: Supervised | null = null;
@@ -164,12 +166,15 @@ class EngineRun {
 	readonly ready: Promise<EngineEndpoint>;
 	readonly key: string;
 
-	constructor(key: string, inputs: EngineInputs, previous: EngineRun | null) {
+	constructor(key: string, inputs: NemoEngineInputs, previous: EngineRun | null) {
 		this.key = key;
 		this.ready = this.start(inputs, previous);
 	}
 
-	private async start(inputs: EngineInputs, previous: EngineRun | null): Promise<EngineEndpoint> {
+	private async start(
+		inputs: NemoEngineInputs,
+		previous: EngineRun | null,
+	): Promise<EngineEndpoint> {
 		if (previous) await previous.shutdown();
 		const signal = this.controller.signal;
 		if (signal.aborted) throw engineFailed("the speech engine start was cancelled");
@@ -360,6 +365,9 @@ function armIdle(): void {
 }
 
 export async function ensureEngine(inputs: EngineInputs): Promise<EngineEndpoint> {
+	if (inputs.engine === "tinyasr") {
+		throw engineFailed("tinyasr runs in-process via WebAssembly, not nemo-speech");
+	}
 	const key = `${inputs.bin}\0${inputs.modelPath}`;
 	if (current?.key !== key) {
 		clearIdle();

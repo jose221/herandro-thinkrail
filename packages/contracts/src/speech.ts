@@ -1,4 +1,4 @@
-export const SPEECH_MODELS = ["multilingual", "english"] as const;
+export const SPEECH_MODELS = ["multilingual", "english", "tinyasr-es", "tinyasr-en"] as const;
 export type SpeechModel = (typeof SPEECH_MODELS)[number];
 
 export function isSpeechModel(value: unknown): value is SpeechModel {

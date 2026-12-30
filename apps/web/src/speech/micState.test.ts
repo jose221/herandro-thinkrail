@@ -8,7 +8,12 @@ const base: SpeechStatus = {
 	runtime: null,
 	engine: "stopped",
 	diskBytes: 0,
-	downloadBytes: { multilingual: 750_000_000, english: 708_000_000 },
+	downloadBytes: {
+		multilingual: 750_000_000,
+		english: 708_000_000,
+		"tinyasr-es": 35_024_679,
+		"tinyasr-en": 35_024_679,
+	},
 };
 
 test("an older host shows no mic at all", () => {

@@ -12,6 +12,8 @@ test("the speech socket streams 16 kHz PCM16 on /speech", () => {
 	expect(SPEECH_SAMPLE_RATE).toBe(16_000);
 	expect(isSpeechModel("multilingual")).toBe(true);
 	expect(isSpeechModel("english")).toBe(true);
+	expect(isSpeechModel("tinyasr-es")).toBe(true);
+	expect(isSpeechModel("tinyasr-en")).toBe(true);
 	expect(isSpeechModel("klingon")).toBe(false);
 });
 

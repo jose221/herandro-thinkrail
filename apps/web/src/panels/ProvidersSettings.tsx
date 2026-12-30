@@ -24,7 +24,6 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { AUTH_KIND_LABEL } from "@/chat/modelPicker";
 import {
-	SETTINGS_LIST_ROW,
 	SETTINGS_ROW_FOCUS,
 	SETTINGS_ROW_INSET,
 	SettingsGroup,
@@ -258,11 +257,6 @@ export function ProvidersSettings() {
 							<OpencodeProviderSettings asRow status={report.opencode} onChanged={load} />
 						) : null}
 					</SettingsList>
-					{configEditorAvailable && configured.length > 0 ? (
-						<p className="px-12 py-8 text-text-muted tr-text-metadata">
-							{t("settings.providers.configHint")}
-						</p>
-					) : null}
 				</SettingsGroup>
 			) : null}
 
@@ -447,65 +441,69 @@ function SignedInRow({
 			data-provider={provider.id}
 			data-configured="true"
 			data-kind={provider.kind}
-			className={SETTINGS_LIST_ROW}
+			className={cn(SETTINGS_ROW_INSET, SETTINGS_ROW_FOCUS, "py-6")}
 		>
-			<span className="flex min-w-0 flex-1 flex-col gap-2 px-4 py-8">
-				<span className="tr-text-ui text-text-default">{provider.name}</span>
-				<span className="text-text-muted tr-text-metadata">
-					{provider.detail
-						? t("settings.providers.kindDetail", { kind, detail: provider.detail })
-						: kind}
-				</span>
-				{provider.canLogout ? null : (
-					<span
-						data-testid="provider-managed"
-						className="flex items-start gap-4 text-text-muted tr-text-metadata"
-					>
-						<Lock aria-hidden className="mt-2 size-12 shrink-0" />
-						{provider.kind === "central"
-							? t("settings.providers.managedCentral")
-							: t("settings.providers.managedOutside")}
+			<div className="flex w-full flex-wrap items-center justify-between gap-12 rounded-sm border border-border-muted bg-control-bg px-12 py-8">
+				<span className="flex min-w-0 flex-1 flex-col gap-2">
+					<span className="tr-text-emphasis text-text-default">{provider.name}</span>
+					<span className="text-text-muted tr-text-metadata">
+						{provider.detail
+							? t("settings.providers.kindDetail", { kind, detail: provider.detail })
+							: kind}
 					</span>
-				)}
-			</span>
-			{provider.canLogout ? (
-				<Button
-					variant="soft-primary"
-					size="m"
-					iconLeft={LogOut}
-					{...primaryProps}
-					data-testid="provider-signout"
-					data-provider={provider.id}
-					disabled={busy}
-					onClick={onSignOut}
-				>
-					{t("settings.providers.signOut")}
-				</Button>
-			) : null}
-			{canOpenConfig ? (
-				<Button
-					variant="ghost"
-					size="m"
-					iconLeft={ConfigFile}
-					data-testid="provider-edit-config"
-					data-provider={provider.id}
-					onClick={onOpenConfig}
-				>
-					{t("settings.providers.editConfig")}
-				</Button>
-			) : null}
-			{canEditModels ? (
-				<Button
-					variant="outline"
-					size="m"
-					iconLeft={ModelSettings}
-					data-testid="provider-edit-models"
-					data-provider={provider.id}
-					onClick={onEditModels}
-				>
-					{t("settings.providers.editModels")}
-				</Button>
-			) : null}
+					{provider.canLogout ? null : (
+						<span
+							data-testid="provider-managed"
+							className="flex items-start gap-4 text-text-muted tr-text-metadata"
+						>
+							<Lock aria-hidden className="mt-2 size-12 shrink-0" />
+							{provider.kind === "central"
+								? t("settings.providers.managedCentral")
+								: t("settings.providers.managedOutside")}
+						</span>
+					)}
+				</span>
+				<div className="flex shrink-0 flex-wrap items-center gap-6">
+					{canOpenConfig ? (
+						<Button
+							variant="outline"
+							size="m"
+							iconLeft={ConfigFile}
+							data-testid="provider-edit-config"
+							data-provider={provider.id}
+							onClick={onOpenConfig}
+						>
+							{t("settings.providers.editConfig")}
+						</Button>
+					) : null}
+					{canEditModels ? (
+						<Button
+							variant="outline"
+							size="m"
+							iconLeft={ModelSettings}
+							data-testid="provider-edit-models"
+							data-provider={provider.id}
+							onClick={onEditModels}
+						>
+							{t("settings.providers.editModels")}
+						</Button>
+					) : null}
+					{provider.canLogout ? (
+						<Button
+							variant="outline"
+							size="m"
+							iconLeft={LogOut}
+							{...primaryProps}
+							data-testid="provider-signout"
+							data-provider={provider.id}
+							disabled={busy}
+							onClick={onSignOut}
+						>
+							{t("settings.providers.signOut")}
+						</Button>
+					) : null}
+				</div>
+			</div>
 		</li>
 	);
 }

@@ -8,7 +8,7 @@ const INITIAL: SpeechStatus = {
 	runtime: null,
 	engine: "stopped",
 	diskBytes: 0,
-	downloadBytes: { multilingual: 0, english: 0 },
+	downloadBytes: { multilingual: 0, english: 0, "tinyasr-es": 0, "tinyasr-en": 0 },
 };
 
 let current: SpeechStatus = INITIAL;

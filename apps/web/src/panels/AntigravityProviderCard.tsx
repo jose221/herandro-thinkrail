@@ -17,7 +17,6 @@ import { Button, withIconClass } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useState } from "react";
 import {
-	SETTINGS_LIST_ROW,
 	SETTINGS_ROW_FOCUS,
 	SETTINGS_ROW_INSET,
 	SettingsGroup,
@@ -158,126 +157,129 @@ export function AntigravityProviderSettings({
 			: t("settings.antigravity.reload");
 
 	const actionButtons = (
-		<div className="flex shrink-0 flex-wrap items-center gap-4">
-			{!status.cliInstalled ? (
-				<Button
-					variant="ghost"
-					size="m"
-					iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
-					tabIndex={0}
-					disabled={busy}
-					data-testid="antigravity-recheck"
-					onClick={handleRefresh}
-				>
-					{t("settings.antigravity.recheck")}
-				</Button>
-			) : !status.providerLoaded ? (
-				<>
+		<div className="flex flex-wrap items-center justify-between gap-8 border-border-muted border-t pt-8">
+			<div className="flex flex-wrap items-center gap-6">
+				{!status.cliInstalled ? (
+					<Button
+						variant="outline"
+						size="m"
+						iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
+						tabIndex={0}
+						disabled={busy}
+						data-testid="antigravity-recheck"
+						onClick={handleRefresh}
+					>
+						{t("settings.antigravity.recheck")}
+					</Button>
+				) : !status.providerLoaded ? (
+					<>
+						<Button
+							variant="primary"
+							size="m"
+							iconLeft={busyAction === "install" ? Loader2 : Download}
+							loading={busyAction === "install"}
+							tabIndex={0}
+							disabled={busy}
+							data-testid="antigravity-install"
+							onClick={handleInstall}
+						>
+							{busyAction === "install" ? t("settings.antigravity.installing") : installButtonLabel}
+						</Button>
+						{!status.authenticated ? (
+							<Button
+								variant="outline"
+								size="m"
+								iconLeft={busyAction === "login" ? Loader2 : LogIn}
+								loading={busyAction === "login"}
+								tabIndex={0}
+								disabled={busy}
+								data-testid="antigravity-signin"
+								onClick={handleSignIn}
+							>
+								{busyAction === "login"
+									? t("settings.antigravity.signingIn")
+									: t("settings.antigravity.signIn")}
+							</Button>
+						) : null}
+					</>
+				) : !status.authenticated ? (
 					<Button
 						variant="primary"
 						size="m"
-						iconLeft={busyAction === "install" ? Loader2 : Download}
-						loading={busyAction === "install"}
+						iconLeft={busyAction === "login" || loginBusy ? Loader2 : LogIn}
+						loading={busyAction === "login" || loginBusy}
 						tabIndex={0}
 						disabled={busy}
-						data-testid="antigravity-install"
-						onClick={handleInstall}
+						data-testid="antigravity-signin"
+						onClick={handleSignIn}
 					>
-						{busyAction === "install" ? t("settings.antigravity.installing") : installButtonLabel}
+						{busyAction === "login" || loginBusy
+							? t("settings.antigravity.signingIn")
+							: t("settings.antigravity.signIn")}
 					</Button>
-					{!status.authenticated ? (
+				) : (
+					<>
 						<Button
 							variant="outline"
 							size="m"
-							iconLeft={busyAction === "login" ? Loader2 : LogIn}
-							loading={busyAction === "login"}
+							iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
 							tabIndex={0}
 							disabled={busy}
-							data-testid="antigravity-signin"
-							onClick={handleSignIn}
+							data-testid="antigravity-refresh"
+							onClick={handleRefresh}
 						>
-							{busyAction === "login"
-								? t("settings.antigravity.signingIn")
-								: t("settings.antigravity.signIn")}
+							{t("settings.antigravity.refreshModels")}
 						</Button>
-					) : null}
-				</>
-			) : (
-				<>
-					{!status.authenticated ? (
 						<Button
-							variant="primary"
+							variant="outline"
 							size="m"
 							iconLeft={busyAction === "login" || loginBusy ? Loader2 : LogIn}
 							loading={busyAction === "login" || loginBusy}
 							tabIndex={0}
 							disabled={busy}
-							data-testid="antigravity-signin"
+							data-testid="antigravity-reauth"
 							onClick={handleSignIn}
 						>
-							{busyAction === "login" || loginBusy
-								? t("settings.antigravity.signingIn")
-								: t("settings.antigravity.signIn")}
+							{t("settings.antigravity.switchAccount")}
 						</Button>
-					) : (
-						<>
-							<Button
-								variant="ghost"
-								size="m"
-								iconLeft={busyAction === "refresh" ? SpinningRefresh : RefreshCw}
-								tabIndex={0}
-								disabled={busy}
-								data-testid="antigravity-refresh"
-								onClick={handleRefresh}
-							>
-								{t("settings.antigravity.refreshModels")}
-							</Button>
-							<Button
-								variant="outline"
-								size="m"
-								iconLeft={busyAction === "login" || loginBusy ? Loader2 : LogIn}
-								loading={busyAction === "login" || loginBusy}
-								tabIndex={0}
-								disabled={busy}
-								data-testid="antigravity-reauth"
-								onClick={handleSignIn}
-							>
-								{t("settings.antigravity.switchAccount")}
-							</Button>
-							<Button
-								variant="soft-primary"
-								size="m"
-								iconLeft={busyAction === "logout" ? Loader2 : LogOut}
-								loading={busyAction === "logout"}
-								tabIndex={0}
-								disabled={busy}
-								data-testid="antigravity-signout"
-								onClick={handleLogout}
-							>
-								{busyAction === "logout"
-									? t("settings.antigravity.signingOut")
-									: t("settings.antigravity.signOut")}
-							</Button>
-						</>
-					)}
-					{status.packageInstalled ? (
-						<Button
-							variant="ghost"
-							size="m"
-							iconLeft={busyAction === "uninstall" ? Loader2 : Trash2}
-							loading={busyAction === "uninstall"}
-							tabIndex={0}
-							disabled={busy}
-							data-testid="antigravity-uninstall"
-							onClick={handleUninstall}
-						>
-							{busyAction === "uninstall"
-								? t("settings.antigravity.uninstalling")
-								: t("settings.antigravity.uninstall")}
-						</Button>
-					) : null}
-				</>
-			)}
+					</>
+				)}
+			</div>
+			<div className="flex flex-wrap items-center gap-6">
+				{status.providerLoaded && status.authenticated ? (
+					<Button
+						variant="outline"
+						size="m"
+						iconLeft={busyAction === "logout" ? Loader2 : LogOut}
+						loading={busyAction === "logout"}
+						tabIndex={0}
+						disabled={busy}
+						data-testid="antigravity-signout"
+						onClick={handleLogout}
+					>
+						{busyAction === "logout"
+							? t("settings.antigravity.signingOut")
+							: t("settings.antigravity.signOut")}
+					</Button>
+				) : null}
+				{status.packageInstalled ? (
+					<Button
+						variant="ghost"
+						size="m"
+						tone="danger"
+						iconLeft={busyAction === "uninstall" ? Loader2 : Trash2}
+						loading={busyAction === "uninstall"}
+						tabIndex={0}
+						disabled={busy}
+						data-testid="antigravity-uninstall"
+						onClick={handleUninstall}
+					>
+						{busyAction === "uninstall"
+							? t("settings.antigravity.uninstalling")
+							: t("settings.antigravity.uninstall")}
+					</Button>
+				) : null}
+			</div>
 		</div>
 	);
 
@@ -293,28 +295,33 @@ export function AntigravityProviderSettings({
 				data-package-installed={status.packageInstalled}
 				data-provider-loaded={status.providerLoaded}
 				data-authenticated={status.authenticated}
-				className={cn(SETTINGS_LIST_ROW, "flex-wrap")}
+				className={cn(SETTINGS_ROW_INSET, SETTINGS_ROW_FOCUS, "py-6")}
 			>
-				<span className="flex min-w-160 flex-1 flex-col gap-2 px-4 py-8">
-					<span className="tr-text-ui text-text-default">
-						{t("settings.antigravity.cardHeading")}
-					</span>
-					<AntigravityStatusLine status={status} connected={connected} />
-					{metaParts.length > 0 ? (
-						<span
-							className="text-text-muted tr-text-metadata"
-							data-testid="antigravity-provider-meta"
-						>
-							{metaParts.join(" · ")}
+				<div className="flex w-full flex-col gap-8 rounded-sm border border-border-muted bg-control-bg px-12 py-8">
+					<div className="flex min-w-0 flex-col gap-2">
+						<span className="tr-text-emphasis text-text-default">
+							{t("settings.antigravity.cardHeading")}
 						</span>
-					) : null}
-					{errorNotice ? (
-						<span className="text-feedback-error tr-text-metadata" data-testid="antigravity-error">
-							{errorNotice}
-						</span>
-					) : null}
-				</span>
-				{actionButtons}
+						<AntigravityStatusLine status={status} connected={connected} />
+						{metaParts.length > 0 ? (
+							<span
+								className="text-text-muted tr-text-metadata"
+								data-testid="antigravity-provider-meta"
+							>
+								{metaParts.join(" · ")}
+							</span>
+						) : null}
+						{errorNotice ? (
+							<span
+								className="text-feedback-error tr-text-metadata"
+								data-testid="antigravity-error"
+							>
+								{errorNotice}
+							</span>
+						) : null}
+					</div>
+					{actionButtons}
+				</div>
 			</li>
 		);
 	}

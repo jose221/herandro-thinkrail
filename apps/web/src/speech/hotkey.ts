@@ -104,6 +104,139 @@ export function installDictationEscape(
 	return () => document.removeEventListener("keydown", onKeyDown);
 }
 
+export interface DictationSendShortcut {
+	key: string;
+	code: string;
+	altKey: boolean;
+	ctrlKey: boolean;
+	metaKey: boolean;
+	shiftKey: boolean;
+}
+
+export const DEFAULT_DICTATION_SEND_SHORTCUT: DictationSendShortcut = {
+	key: "Enter",
+	code: "Enter",
+	altKey: false,
+	ctrlKey: false,
+	metaKey: false,
+	shiftKey: false,
+};
+
+const SEND_SHORTCUT_STORAGE_KEY = "thinkrail.voice.sendShortcut";
+
+export function readDictationSendShortcut(): DictationSendShortcut {
+	try {
+		const raw = globalThis.localStorage?.getItem(SEND_SHORTCUT_STORAGE_KEY);
+		if (!raw) return DEFAULT_DICTATION_SEND_SHORTCUT;
+		const parsed = JSON.parse(raw) as Partial<DictationSendShortcut>;
+		if (typeof parsed.key !== "string" || typeof parsed.code !== "string") {
+			return DEFAULT_DICTATION_SEND_SHORTCUT;
+		}
+		return {
+			key: parsed.key,
+			code: parsed.code,
+			altKey: Boolean(parsed.altKey),
+			ctrlKey: Boolean(parsed.ctrlKey),
+			metaKey: Boolean(parsed.metaKey),
+			shiftKey: Boolean(parsed.shiftKey),
+		};
+	} catch {
+		return DEFAULT_DICTATION_SEND_SHORTCUT;
+	}
+}
+
+export function writeDictationSendShortcut(shortcut: DictationSendShortcut): void {
+	try {
+		globalThis.localStorage?.setItem(SEND_SHORTCUT_STORAGE_KEY, JSON.stringify(shortcut));
+	} catch {}
+}
+
+export function resetDictationSendShortcut(): void {
+	try {
+		globalThis.localStorage?.removeItem(SEND_SHORTCUT_STORAGE_KEY);
+	} catch {}
+}
+
+export function isDefaultDictationSendShortcut(shortcut: DictationSendShortcut): boolean {
+	return (
+		shortcut.code === DEFAULT_DICTATION_SEND_SHORTCUT.code &&
+		shortcut.altKey === DEFAULT_DICTATION_SEND_SHORTCUT.altKey &&
+		shortcut.ctrlKey === DEFAULT_DICTATION_SEND_SHORTCUT.ctrlKey &&
+		shortcut.metaKey === DEFAULT_DICTATION_SEND_SHORTCUT.metaKey &&
+		shortcut.shiftKey === DEFAULT_DICTATION_SEND_SHORTCUT.shiftKey
+	);
+}
+
+export function formatDictationSendShortcut(
+	shortcut: DictationSendShortcut,
+	platform?: string,
+): string {
+	const apple = platformFamily(platform) === "apple";
+	const parts: string[] = [];
+	if (shortcut.ctrlKey) parts.push(apple ? "⌃" : "Ctrl");
+	if (shortcut.altKey) parts.push(apple ? "⌥" : "Alt");
+	if (shortcut.shiftKey) parts.push(apple ? "⇧" : "Shift");
+	if (shortcut.metaKey) parts.push(apple ? "⌘" : "Meta");
+	const keyLabel =
+		shortcut.key === " "
+			? "Space"
+			: shortcut.key.length === 1
+				? shortcut.key.toUpperCase()
+				: shortcut.key;
+	parts.push(keyLabel);
+	return apple ? parts.join("") : parts.join("+");
+}
+
+export function submitsDictation(
+	event: Pick<
+		KeyboardEvent,
+		| "key"
+		| "code"
+		| "altKey"
+		| "ctrlKey"
+		| "metaKey"
+		| "shiftKey"
+		| "isComposing"
+		| "keyCode"
+		| "defaultPrevented"
+	>,
+	dictating: { contains(node: Node | null): boolean } | null,
+	target: Node | null,
+	phase: DictationPhase,
+	shortcut: DictationSendShortcut = DEFAULT_DICTATION_SEND_SHORTCUT,
+): boolean {
+	const keyMatches =
+		shortcut.code && event.code ? event.code === shortcut.code : event.key === shortcut.key;
+	return (
+		keyMatches &&
+		event.altKey === shortcut.altKey &&
+		event.ctrlKey === shortcut.ctrlKey &&
+		event.metaKey === shortcut.metaKey &&
+		event.shiftKey === shortcut.shiftKey &&
+		!event.defaultPrevented &&
+		!isImeComposing(event) &&
+		(phase === "connecting" || phase === "listening") &&
+		dictating?.contains(target) === true
+	);
+}
+
+export function installDictationEnter(
+	dictating: () => HTMLElement | null,
+	phase: () => DictationPhase,
+	submit: () => void,
+): () => void {
+	const onKeyDown = (event: KeyboardEvent) => {
+		const target = event.composedPath()[0];
+		const node = target instanceof Node ? target : null;
+		if (!submitsDictation(event, dictating(), node, phase(), readDictationSendShortcut())) return;
+		event.preventDefault();
+		event.stopPropagation();
+		submit();
+	};
+	document.addEventListener("keydown", onKeyDown, true);
+	return () => document.removeEventListener("keydown", onKeyDown, true);
+}
+
 /** ⌘⇧Space / Ctrl+Shift+Space: a tap toggles, holding past `HOLD_MS` is push-to-talk. */
 export function installDictationChord(handlers: ChordHandlers): () => void {
 	let held: number | null = null;

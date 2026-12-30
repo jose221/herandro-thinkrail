@@ -142,10 +142,10 @@ test.skipIf(!target)("a fresh host reports voice as supported and not installed"
 	expect(status.supported).toBe(true);
 	expect(status.install).toEqual({ status: "not-installed" });
 	expect(status.runtime).toBeNull();
-	expect(status.downloadBytes).toEqual({
-		multilingual: runtimeArchive.length + multilingual.length,
-		english: runtimeArchive.length + english.length,
-	});
+	expect(status.downloadBytes.multilingual).toBe(runtimeArchive.length + multilingual.length);
+	expect(status.downloadBytes.english).toBe(runtimeArchive.length + english.length);
+	expect(status.downloadBytes["tinyasr-es"]).toBeGreaterThan(0);
+	expect(status.downloadBytes["tinyasr-en"]).toBe(status.downloadBytes["tinyasr-es"]);
 	expect(engineInputs()).toBeNull();
 });
 
@@ -156,13 +156,14 @@ test.skipIf(!target)("installing downloads the runtime and model, then reports r
 	const status = speechStatus();
 	expect(status.install).toEqual({ status: "ready", model: "multilingual" });
 	expect(status.runtime).toEqual({ source: "managed", version: "0.3.0", backend: "cpu" });
-	expect(status.downloadBytes).toEqual({ multilingual: 0, english: english.length });
+	expect(status.downloadBytes.multilingual).toBe(0);
+	expect(status.downloadBytes.english).toBe(english.length);
 	expect(status.diskBytes).toBeGreaterThan(multilingual.length);
 	expect(pushes.some((push) => push.install.status === "installing")).toBe(true);
 	expect(JSON.parse(readFileSync(markerPath(), "utf8"))).toEqual({ model: "multilingual" });
 	const inputs = engineInputs();
 	expect(inputs?.language).toBe("auto");
-	expect(inputs && existsSync(inputs.bin)).toBe(true);
+	expect(inputs && inputs.engine !== "tinyasr" && existsSync(inputs.bin)).toBe(true);
 	expect(inputs?.modelPath).toBe(join(modelsDir(), "multi.gguf"));
 	expect(existsSync(join(speechDir(), ".staging", "runtime.tar.gz"))).toBe(false);
 });
@@ -278,7 +279,10 @@ test.skipIf(!target || !posix)(
 		installSpeech("multilingual");
 		await speechInstallSettled();
 		expect(server.requests.map((request) => request.path)).toEqual(["/multi.gguf"]);
-		expect(engineInputs()?.bin).toBe(join(pathDir, "nemo-speech"));
+		const inputs = engineInputs();
+		expect(inputs && inputs.engine !== "tinyasr" ? inputs.bin : null).toBe(
+			join(pathDir, "nemo-speech"),
+		);
 	},
 );
 
