@@ -3,6 +3,7 @@ dist/
 apps/web/dist-profile/
 .turbo/
 *.tsbuildinfo
+AGENTS.local.md
 .DS_Store
 .wrangler/
 .idea/

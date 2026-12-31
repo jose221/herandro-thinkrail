@@ -9,6 +9,7 @@ import {
 	RiImageAddLine,
 	RiLayoutColumnLine,
 	RiSaveLine,
+	RiSlideshowLine,
 } from "@remixicon/react";
 import type { ReportDocument, StudioMediaAsset } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
@@ -22,6 +23,7 @@ import { ReadAloudButton } from "@/tts";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { stripUnsafeHtml, triggerFileDownload } from "../markdownReportExport";
 import { MediaPickerModal } from "./MediaPickerModal";
+import { convertReportMarkdownToSlides } from "./reportToSlides";
 import {
 	downloadBase64File,
 	formatStudioDate,
@@ -51,6 +53,7 @@ export function ReportTabPane({
 	const [dirty, setDirty] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [exportingPdf, setExportingPdf] = useState(false);
+	const [convertingDeck, setConvertingDeck] = useState(false);
 	const [viewMode, setViewMode] = useState<ViewMode>("preview");
 	const [mediaOpen, setMediaOpen] = useState(false);
 	const [confirmDelete, setConfirmDelete] = useState(false);
@@ -133,6 +136,26 @@ export function ReportTabPane({
 		void run()
 			.catch((err) => toast.error(errorText(err)))
 			.finally(() => setExportingPdf(false));
+	};
+
+	const handleConvertToPresentation = () => {
+		if (!report) return;
+		setConvertingDeck(true);
+		const slides = convertReportMarkdownToSlides(title.trim() || report.title, content);
+		const run = async () => {
+			await getTransport().request("studio.presentation.create", {
+				projectId,
+				workspaceId,
+				title: title.trim() || report.title,
+				scope: report.scope,
+				tags: parseTagsInput(tagsInput),
+				slides,
+			});
+			toast.success(t("studio.reports.converted"));
+		};
+		void run()
+			.catch((err) => toast.error(errorText(err)))
+			.finally(() => setConvertingDeck(false));
 	};
 
 	const handleDownloadMarkdown = () => {
@@ -246,6 +269,16 @@ export function ReportTabPane({
 						onClick={handleDownloadMarkdown}
 					>
 						.md
+					</Button>
+
+					<Button
+						variant="outline"
+						size="s"
+						iconLeft={RiSlideshowLine}
+						loading={convertingDeck}
+						onClick={handleConvertToPresentation}
+					>
+						{t("studio.reports.toPresentation")}
 					</Button>
 
 					<Button

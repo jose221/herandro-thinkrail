@@ -24,6 +24,7 @@ import {
 	RiSkipForwardLine,
 	RiTableLine,
 	RiText,
+	RiVideoLine,
 	RiVolumeUpLine,
 	RiZoomInLine,
 	RiZoomOutLine,
@@ -43,6 +44,7 @@ import {
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -58,6 +60,7 @@ import {
 	useTtsPlayerState,
 } from "@/tts";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { exportPresentationToVideo } from "./exportPresentationVideo";
 import { MediaPickerModal } from "./MediaPickerModal";
 import { SlideRenderer } from "./SlideRenderer";
 import {
@@ -160,6 +163,10 @@ export function PresentationTabPane({
 	const [dirty, setDirty] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [exporting, setExporting] = useState<"pptx" | "pdf" | null>(null);
+	const [videoModalOpen, setVideoModalOpen] = useState(false);
+	const [videoIncludeAudio, setVideoIncludeAudio] = useState(true);
+	const [videoIncludeNotes, setVideoIncludeNotes] = useState(true);
+	const [videoProgress, setVideoProgress] = useState<string | null>(null);
 	const [mediaOpen, setMediaOpen] = useState(false);
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const stageWrapRef = useRef<HTMLDivElement>(null);
@@ -790,6 +797,15 @@ export function PresentationTabPane({
 					<Button
 						variant="outline"
 						size="s"
+						iconLeft={RiVideoLine}
+						onClick={() => setVideoModalOpen(true)}
+					>
+						{t("studio.presentations.exportVideo")}
+					</Button>
+
+					<Button
+						variant="outline"
+						size="s"
 						iconLeft={RiSaveLine}
 						loading={saving}
 						disabled={!dirty}
@@ -1356,6 +1372,80 @@ export function PresentationTabPane({
 				destructive
 				onConfirm={handleDeleteDeck}
 			/>
+
+			<Dialog
+				open={videoModalOpen}
+				onOpenChange={(open) => {
+					if (!videoProgress) setVideoModalOpen(open);
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>{t("studio.presentations.videoTitle")}</DialogTitle>
+					</DialogHeader>
+					<div className="flex flex-col gap-12 pt-8">
+						<label className="flex items-center gap-8 tr-text-ui text-text-default">
+							<input
+								type="checkbox"
+								checked={videoIncludeAudio}
+								onChange={(e) => setVideoIncludeAudio(e.currentTarget.checked)}
+							/>
+							<span>{t("studio.presentations.videoIncludeAudio")}</span>
+						</label>
+						<label className="flex items-center gap-8 tr-text-ui text-text-default">
+							<input
+								type="checkbox"
+								checked={videoIncludeNotes}
+								onChange={(e) => setVideoIncludeNotes(e.currentTarget.checked)}
+							/>
+							<span>{t("studio.presentations.videoIncludeNotes")}</span>
+						</label>
+						{videoProgress ? (
+							<div className="tr-text-metadata text-text-muted">{videoProgress}</div>
+						) : null}
+						<div className="flex justify-end gap-8">
+							<Button
+								variant="ghost"
+								size="s"
+								disabled={Boolean(videoProgress)}
+								onClick={() => setVideoModalOpen(false)}
+							>
+								{t("common.cancel")}
+							</Button>
+							<Button
+								variant="primary"
+								size="s"
+								loading={Boolean(videoProgress)}
+								onClick={() => {
+									setVideoProgress(
+										t("studio.presentations.videoExporting", {
+											current: 1,
+											total: deck.slides.length,
+										}),
+									);
+									void exportPresentationToVideo(deck, {
+										includeAudio: videoIncludeAudio,
+										includeNotes: videoIncludeNotes,
+										onProgress: (current, total) => {
+											setVideoProgress(
+												t("studio.presentations.videoExporting", { current, total }),
+											);
+										},
+									})
+										.then(() => {
+											toast.success(t("studio.presentations.videoDone"));
+											setVideoModalOpen(false);
+										})
+										.catch((err) => toast.error(errorText(err)))
+										.finally(() => setVideoProgress(null));
+								}}
+							>
+								{t("studio.presentations.videoExportStart")}
+							</Button>
+						</div>
+					</div>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }
