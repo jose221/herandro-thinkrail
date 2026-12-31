@@ -4061,7 +4061,8 @@ export const HTTP_REQUEST_LIMITS = {
 	timeoutMs: 120_000,
 } as const;
 
-export type MonitoredProcessKind = "host" | "terminal" | "dev-server" | "android" | "other";
+export type MonitoredProcessKind =
+	"host" | "terminal" | "dev-server" | "android" | "voice" | "other";
 
 export interface MonitoredProcess {
 	pid: number;

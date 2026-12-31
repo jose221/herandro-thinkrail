@@ -153,6 +153,21 @@ Green gates are necessary but not sufficient:
   `packages/shared/src/version.ts` and be tagged with `v<version>` (either locally or via
   `.github/workflows/release-desktop.yml`) so desktop auto-updates and GitHub Releases stay aligned.
 
+## Public repository security rules
+
+This is a **public** GitHub repository. Before every commit or push:
+
+- **Never** commit secrets, API keys, tokens (`sk-*`, `hf_*`, `ghp_*`, `gho_*`, `AKIA*`, `AIza*`),
+  private keys (`*.pem`, `*.key`, `*.p12`), `.env` files, or host state (`hf-token.json`,
+  `speech-cache.json`, `secrets.json`, `~/.thinkrail/`).
+- **Never** hardcode personal data: emails, OS usernames, absolute local home paths (`/Users/<name>/...`),
+  private project/database names, or passwords in source code, comments, tests, screenshots, or docs.
+- **Always** keep credentials host-only (file mode `0600` under `dataDir()` or env vars) and never echo
+  raw tokens back over the WebSocket protocol or into browser storage.
+- Run a quick scan before pushing when adding auth, voice, database, or deployment code:
+  `git grep -nI -E "sk-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}"`
+  and verify `git status` contains no personal or generated runtime files.
+
 ## Stack
 
 Bun + Turbo monorepo · TypeScript strict · React 19 + Zustand + Tailwind v4 · in-process `pi`

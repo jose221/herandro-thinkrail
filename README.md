@@ -18,12 +18,43 @@ Herandro ThinkRail is an independent open-source fork of ThinkRail — an agenti
 
 ## Installation
 
-Herandro ThinkRail ships in two forms: a native desktop installer and the self-contained `thinkrail` CLI. You can install them from our [Landing page](https://thinrail.herandro.com.mx/#install).
+Herandro ThinkRail ships in two forms: a native desktop installer and the self-contained `thinkrail` CLI. Download the latest binaries from the [Landing page](https://thinrail.herandro.com.mx/#install) or [GitHub Releases](https://github.com/jose221/herandro-thinkrail/releases).
 
-For the latest version, see the [Releases page](https://github.com/jose221/herandro-thinkrail/releases).
+### macOS (Apple Silicon)
+1. Download `macos-arm64-ThinkRail.dmg` from [GitHub Releases](https://github.com/jose221/herandro-thinkrail/releases).
+2. Drag **ThinkRail.app** into `/Applications`.
+3. If macOS Gatekeeper warns on an ad-hoc build, run:
+   ```bash
+   xattr -cr /Applications/ThinkRail.app
+   ```
 
+### Linux & Windows
+- **Linux (x64)**: download the Linux desktop bundle from [GitHub Releases](https://github.com/jose221/herandro-thinkrail/releases).
+- **Windows (x64)**: download the Windows desktop installer from [GitHub Releases](https://github.com/jose221/herandro-thinkrail/releases).
+
+### Configuration & Data Directory
+- All local state lives under `~/.thinkrail` (override with `THINKRAIL_DATA_DIR`).
+- **AI Providers**: configure API keys, custom OpenAI-compatible servers (Ollama, LM Studio, vLLM, LiteLLM), or ACP agents in **Settings → Providers** / **Settings → ACP**.
+- **Voice Output (TTS)**: go to **Settings → Voice output**, choose **Internal models** (`Phonon 40M`, `Supertonic 3`, `Pocket TTS`, `OmniVoice`) or an **External OpenAI-compatible API**, download a model, and optionally add a **read-only Hugging Face token** (stored host-side at `~/.thinkrail/tts/hf-token.json`, mode `0600`).
+- **Voice Input (STT)**: go to **Settings → Voice input**, choose **Nemotron 0.6B** or **Telegram TinyASR (Beta, ~35 MB WASM)**, configure your send shortcut (`Enter` by default), and optionally enable smart voice commands.
+- **Database Explorer**: connect PostgreSQL, MySQL, SQLite, Redis, or DynamoDB directly inside the workbench with visual Query Builder, autocomplete, 6 SVG chart types, and an AI SQL copilot.
+- **Studio (Reports & Presentations)**: generate Markdown reports indexed by project/workspace (exportable to PDF) and 1280×720 narrated slide decks with per-slide speaker notes.
+
+### Development from Source
+```bash
+bun install
+bun run dev
+# Build desktop bundle:
+bun run desktop:package:stable
+```
 
 ## What you get
+
+- **Voice input & Voice output (Read aloud).** Dictate prompts locally with **Nemotron 0.6B** or **Telegram TinyASR (Beta, ~35 MB WASM)**, customizable send-while-recording shortcut, deterministic smart voice commands, and optional semantic cleanup. Listen to AI responses, **Markdown reports**, and **slide-by-slide narrated presentations** directly inside ThinkRail using internal local models (**Phonon 40M ES / Multilingual** with verified ES-MX, ES-ES & EN-US voices, **Supertonic 3** ONNX) or any OpenAI-compatible `/v1/audio/speech` API — with gapless Web Audio playback, 3-chunk background lookahead, natural punctuation chunking (≤110 words intact; >110 cuts at the last sentence/comma boundary before 90), zero temp files, automatic 5-minute idle unload, and **permanent pronunciation dictionaries** (`esToEn`, `enToEs`, `fixes`) stored in `~/.thinkrail/tts/speech-cache.json`.
+
+- **Database Explorer & AI SQL Copilot.** Inspect PostgreSQL, MySQL, SQLite, Redis, and DynamoDB with collapsible tables, right-click context menus (`SELECT`, alter table, new script), SQL/Redis syntax highlighting & autocomplete, a visual Query Builder, 6 SVG chart types (bar, line, area, pie, donut, scatter), JSON view, and an AI query copilot with clipboard image paste.
+
+- **Studio Reports & Narrated Presentations.** Create Markdown reports indexed by project/workspace (`report_create`, exportable to PDF) and 1280×720 PowerPoint-Lite slide decks (`presentation_create`) with curated themes, charts, tables, transitions, and per-slide speaker narration notes.
 
 - **Isolated workspaces.** Open any git repo as a project and create `git worktree` workspaces from it, each with its own branch and working directory. Agents can then work in parallel without touching your original codebase; when they finish, merge the results you want to keep and delete the rest. Ask a chat to do something "in a side workspace" and the agent starts that workspace and its chat itself, then checks how its chats and pull requests are doing. That works for a repository you don't have yet, too: after you approve, the agent clones it into your projects folder (`~/thinkrail` by default) and opens it as a project, for example to fix a good first issue it found for you. You can also attach existing git worktrees or explicitly work in the project folder.
 

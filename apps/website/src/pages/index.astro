@@ -17,7 +17,7 @@ const appVersion = getAppVersion();
 		<title>Herandro ThinkRail — the agentic IDE built to go further</title>
 		<meta
 			name="description"
-			content="Herandro ThinkRail — an independent Apache-2.0 fork of ThinkRail with Database Explorer, AI Runs & PDF/Mermaid reports, Media Annotator, unified Pi + ACP + Antigravity + OpenCode providers, hardened Docker sandbox with VPN CIDRs & service links, 4-layer SSH broker, Android emulator, and multi-framework debug."
+			content="Herandro ThinkRail — an independent Apache-2.0 fork of ThinkRail with local Voice Input & Output (Phonon 40M, Supertonic 3, TinyASR Beta), permanent pronunciation dictionaries, Database Explorer, AI Runs & narrated Reports/Presentations, unified Pi + ACP + Antigravity + OpenCode providers, Docker sandbox, SSH broker, Android emulator, and multi-framework debug."
 		/>
 		<link rel="canonical" href="https://thinrail.herandro.com.mx/" />
 		<meta property="og:type" content="website" />
@@ -378,9 +378,14 @@ const appVersion = getAppVersion();
 									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Global mini-DataGrip, SSH reuse, AI SQL bar, ER layouts &amp; table editor</span></td>
 								</tr>
 								<tr>
+									<td class="compare-cell">Voice Input &amp; Output (TTS)</td>
+									<td class="compare-cell">Nemotron only</td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">TinyASR Beta (~35 MB WASM), Phonon 40M &amp; Supertonic 3 internal TTS, smart voice commands &amp; permanent phonetic dictionaries</span></td>
+								</tr>
+								<tr>
 									<td class="compare-cell">Runs, Reports &amp; Presentations</td>
 									<td class="compare-cell"><span class="cmp-no">—</span></td>
-									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Conditional forms, AI tool runs, Mermaid, screenshots &amp; editorial PDF/slides</span></td>
+									<td class="compare-cell compare-col-hl"><span class="cmp-hl">Conditional forms, AI tool runs, Mermaid, screenshots, editorial PDF &amp; slide-by-slide voice narration</span></td>
 								</tr>
 								<tr>
 									<td class="compare-cell">Media / Image Annotator</td>
@@ -492,6 +497,14 @@ const appVersion = getAppVersion();
 						<div class="feature-card">
 							<h3><svg class="i" aria-hidden="true"><use href="#i-file-text" /></svg> Islands UI, Themes &amp; Motion</h3>
 							<p>Rounded <strong>Islands card layout</strong> with unified theme surfaces, configurable enter/exit transitions and click ripple, and crafted palettes — <strong>Rider Dark</strong>, <strong>Obsidian Minimal</strong>, <strong>Tokyo Minimal</strong>, <strong>Nord Minimal</strong>, and <strong>Paper Minimal</strong> — paired with bundled <code>Fira Code</code>, <code>Geist Mono</code>, <code>Source Code Pro</code>, <code>JetBrains Mono</code>, and <code>Inter</code>.</p>
+						</div>
+						<div class="feature-card">
+							<h3><svg class="i" aria-hidden="true"><use href="#i-chat" /></svg> Local Voice Input &amp; Read-Aloud TTS</h3>
+							<p>Dictate with <strong>Nemotron 0.6B</strong> or <strong>Telegram TinyASR (Beta, ~35 MB WASM)</strong>, custom send shortcuts, and smart voice commands. Listen to AI replies, <strong>Markdown reports</strong>, and <strong>narrated slide decks</strong> via internal <strong>Phonon 40M</strong> (verified ES-MX, ES-ES &amp; EN-US voices) and <strong>Supertonic 3</strong> ONNX — with gapless Web Audio, 3-chunk prefetch, 5-min idle unload, and permanent pronunciation dictionaries.</p>
+						</div>
+						<div class="feature-card">
+							<h3><svg class="i" aria-hidden="true"><use href="#i-box" /></svg> Live Voice &amp; Workspace Memory</h3>
+							<p>Track ThinkRail host RSS, sandbox containers, Android emulator, dev servers, and active <strong>Voice / TTS</strong> worker memory in real time, with checkpoints and leak analysis per workspace or across the entire system.</p>
 						</div>
 					</div>
 				</section>

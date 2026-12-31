@@ -30,6 +30,7 @@ const KIND_KEYS: Record<MonitoredProcessKind, MessageKey> = {
 	terminal: "memory.kind.terminal",
 	"dev-server": "memory.kind.devServer",
 	android: "memory.kind.android",
+	voice: "memory.kind.voice",
 	other: "memory.kind.other",
 };
 

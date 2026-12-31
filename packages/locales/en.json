@@ -2009,6 +2009,7 @@
 	"memory.kind.host": "Host",
 	"memory.kind.other": "Other",
 	"memory.kind.terminal": "Terminal",
+	"memory.kind.voice": "Voice / TTS",
 	"memory.kindLabel": "Kind",
 	"memory.loadFailed": "Couldn't read system resources.",
 	"memory.loading": "Loading resources…",

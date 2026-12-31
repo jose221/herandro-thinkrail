@@ -33,6 +33,12 @@ const DEV_SERVER = [
 ];
 
 const ANDROID = [/\bqemu-system\b/i, /\bemulator\b/i, /\badb\b/i];
+const VOICE = [
+	/\.thinkrail\/tts\/runtime\//i,
+	/\.thinkrail\/speech\//i,
+	/\/tts\/runtime\/worker\.py\b/i,
+	/\b(?:tinyasr|parakeet|supertonic|ptts)\b/i,
+];
 
 interface WorkspaceRoot {
 	id: string;
@@ -77,6 +83,7 @@ function processName(comm: string, args: string): string {
 function kindFor(pid: number, name: string, command: string): MonitoredProcessKind {
 	if (pid === process.pid) return "host";
 	if (ANDROID.some((pattern) => pattern.test(command) || pattern.test(name))) return "android";
+	if (VOICE.some((pattern) => pattern.test(command) || pattern.test(name))) return "voice";
 	if (DEV_SERVER.some((pattern) => pattern.test(command))) return "dev-server";
 	if (pid !== process.pid && command.length === 0) return "other";
 	return "other";
@@ -159,11 +166,13 @@ async function collect(): Promise<CachedSample> {
 				? "host"
 				: entry.kind === "android"
 					? "android"
-					: entry.kind === "dev-server"
-						? "dev-server"
-						: entry.ppid === process.pid
-							? "terminal"
-							: "other";
+					: entry.kind === "voice"
+						? "voice"
+						: entry.kind === "dev-server"
+							? "dev-server"
+							: entry.ppid === process.pid
+								? "terminal"
+								: "other";
 		return {
 			...entry,
 			kind,
@@ -243,7 +252,8 @@ export async function systemResourceSnapshot(
 				workspaceId === undefined ||
 				entry.workspaceId === workspaceId ||
 				entry.kind === "host" ||
-				entry.kind === "android",
+				entry.kind === "android" ||
+				entry.kind === "voice",
 		)
 		.sort((a, b) => {
 			const rank = (entry: MonitoredProcess) =>
