@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { MemoryBreakdownChart } from "./MemoryBreakdownChart";
 
 const KIND_KEYS: Record<MonitoredProcessKind, MessageKey> = {
 	host: "memory.kind.host",
@@ -445,6 +446,12 @@ export function MemoryPane({ workspaceId }: { workspaceId: string }) {
 								<p className="text-text-subtle tr-text-metadata">{t("memory.sandboxHint")}</p>
 							</section>
 						) : null}
+
+						<MemoryBreakdownChart
+							processes={snapshot.processes}
+							sandboxes={sandboxes}
+							scopeLabel={scope === "workspace" ? t("memory.scopeWorkspace") : t("memory.scopeAll")}
+						/>
 
 						<section className="flex min-w-0 flex-col gap-4">
 							<div className="flex items-center gap-8">
