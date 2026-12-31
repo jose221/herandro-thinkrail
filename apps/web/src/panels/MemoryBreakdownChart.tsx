@@ -171,15 +171,15 @@ export function MemoryBreakdownChart({
 				<div className="flex flex-col gap-2">
 					<h3 className="tr-text-eyebrow text-text-muted">{t("memory.ecosystem.title")}</h3>
 					<div className="flex flex-wrap items-baseline gap-6">
-						<span className="tr-title-compact tabular-nums text-text-default">
+						<span
+							className={cn(
+								"tr-title-compact tabular-nums",
+								overTarget ? "text-feedback-warning" : "text-text-default",
+							)}
+						>
 							{formatRam(totalBytes)}
 						</span>
-						<span className="tr-text-metadata text-text-subtle">
-							{scopeLabel} ·{" "}
-							<span className={cn(overTarget ? "text-feedback-warning" : "text-primary")}>
-								{t("memory.ecosystem.ofTarget", { pct: Math.round((totalBytes / THREE_GB) * 100) })}
-							</span>
-						</span>
+						<span className="tr-text-metadata text-text-subtle">{scopeLabel}</span>
 					</div>
 				</div>
 				<div className="flex items-center gap-4">
@@ -243,32 +243,27 @@ export function MemoryBreakdownChart({
 				</div>
 			) : (
 				<div className="flex flex-wrap items-center gap-16">
-					<svg
-						viewBox="0 0 100 100"
-						className="size-120 shrink-0"
-						role="img"
-						aria-label={t("memory.ecosystem.title")}
-					>
-						{arcs.map(({ slice, start, end }) => (
-							<path
-								key={slice.id}
-								d={arcPath(50, 50, 44, start, end, mode === "donut" ? 24 : 0)}
-								className={slice.fillClass}
-							>
-								<title>{`${slice.label}: ${formatRam(slice.bytes)} (${Math.round((slice.bytes / totalBytes) * 100)}%)`}</title>
-							</path>
-						))}
-						{mode === "donut" ? (
-							<text
-								x="50"
-								y="53"
-								textAnchor="middle"
-								className="fill-text-default tr-text-metadata tabular-nums"
-							>
-								{formatRam(totalBytes)}
-							</text>
-						) : null}
-					</svg>
+					<div className="flex shrink-0 flex-col items-center gap-4">
+						<svg
+							viewBox="0 0 100 100"
+							className="size-120 shrink-0"
+							role="img"
+							aria-label={t("memory.ecosystem.title")}
+						>
+							{arcs.map(({ slice, start, end }) => (
+								<path
+									key={slice.id}
+									d={arcPath(50, 50, 44, start, end, mode === "donut" ? 24 : 0)}
+									className={slice.fillClass}
+								>
+									<title>{`${slice.label}: ${formatRam(slice.bytes)} (${Math.round((slice.bytes / totalBytes) * 100)}%)`}</title>
+								</path>
+							))}
+						</svg>
+						<span className="tabular-nums tr-text-metadata text-text-muted">
+							{formatRam(totalBytes)}
+						</span>
+					</div>
 					<ul className="flex min-w-0 flex-1 flex-col gap-6 tr-text-metadata">
 						{slices.map((slice) => (
 							<li key={slice.id} className="flex items-center justify-between gap-8">
