@@ -12,14 +12,19 @@ import {
 	RiFilePdf2Line,
 	RiFilePpt2Line,
 	RiFullscreenExitLine,
+	RiFullscreenLine,
 	RiGlobalLine,
 	RiImageAddLine,
 	RiPaintBrushLine,
+	RiPauseLine,
 	RiPlayLine,
+	RiRestartLine,
 	RiSaveLine,
 	RiShapeLine,
+	RiSkipForwardLine,
 	RiTableLine,
 	RiText,
+	RiVolumeUpLine,
 	RiZoomInLine,
 	RiZoomOutLine,
 } from "@remixicon/react";
@@ -40,10 +45,18 @@ import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { randomId } from "@/lib";
 import { toast } from "@/store";
 import { errorText, getTransport } from "@/transport";
-import { ReadAloudButton } from "@/tts";
+import {
+	ReadAloudButton,
+	setTtsPlaybackRate,
+	speakMessage,
+	stopSpeaking,
+	togglePauseSpeaking,
+	useTtsPlayerState,
+} from "@/tts";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { MediaPickerModal } from "./MediaPickerModal";
 import { SlideRenderer } from "./SlideRenderer";
@@ -138,7 +151,11 @@ export function PresentationTabPane({
 	const [activeSlideIdx, setActiveSlideIdx] = useState(0);
 	const [selectedElId, setSelectedElId] = useState<string | null>(null);
 	const [zoom, setZoom] = useState(0.68);
-	const [presenting, setPresenting] = useState(initialPresenting);
+	const [presentMode, setPresentMode] = useState<"off" | "expanded" | "fullscreen">(
+		initialPresenting ? "expanded" : "off",
+	);
+	const presenting = presentMode !== "off";
+	const [autoAdvance, setAutoAdvance] = useState(false);
 	const [showNotes, setShowNotes] = useState(false);
 	const [dirty, setDirty] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -146,6 +163,9 @@ export function PresentationTabPane({
 	const [mediaOpen, setMediaOpen] = useState(false);
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const stageWrapRef = useRef<HTMLDivElement>(null);
+	const ttsPlayer = useTtsPlayerState();
+	const autoAdvanceRef = useRef(autoAdvance);
+	autoAdvanceRef.current = autoAdvance;
 
 	const load = useCallback(() => {
 		const run = async () => {
@@ -215,13 +235,37 @@ export function PresentationTabPane({
 			.finally(() => setSaving(false));
 	}, [deck, projectId, workspaceId, t]);
 
+	const enterPresentMode = useCallback((mode: "expanded" | "fullscreen") => {
+		setPresentMode(mode);
+		if (mode === "fullscreen" && typeof document !== "undefined") {
+			void document.documentElement.requestFullscreen?.().catch(() => {});
+		}
+	}, []);
+
+	const exitPresentMode = useCallback(() => {
+		setPresentMode("off");
+		if (typeof document !== "undefined" && document.fullscreenElement) {
+			void document.exitFullscreen?.().catch(() => {});
+		}
+	}, []);
+
+	useEffect(() => {
+		const onFsChange = () => {
+			if (!document.fullscreenElement && presentMode === "fullscreen") {
+				setPresentMode("off");
+			}
+		};
+		document.addEventListener("fullscreenchange", onFsChange);
+		return () => document.removeEventListener("fullscreenchange", onFsChange);
+	}, [presentMode]);
+
 	// Keyboard shortcuts for presentation mode and editor
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (!deck) return;
 			if (presenting) {
 				if (e.key === "Escape") {
-					setPresenting(false);
+					exitPresentMode();
 				} else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
 					e.preventDefault();
 					setActiveSlideIdx((i) => Math.min(deck.slides.length - 1, i + 1));
@@ -238,7 +282,7 @@ export function PresentationTabPane({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [deck, presenting, handleSave]);
+	}, [deck, presenting, handleSave, exitPresentMode]);
 
 	const updateActiveSlide = useCallback(
 		(patch: Partial<SlideData>) => {
@@ -451,6 +495,27 @@ export function PresentationTabPane({
 		void run().catch((err) => toast.error(errorText(err)));
 	};
 
+	const speakSlideAt = useCallback(
+		(idx: number, restart = false) => {
+			if (!deck) return;
+			const target = deck.slides[idx];
+			if (!target) return;
+			const text = buildSlideSpeechText(target);
+			if (!text.trim()) return;
+			void speakMessage(`slide-${deck.id}-${target.id}`, text, undefined, {
+				restart,
+				onComplete: () => {
+					if (autoAdvanceRef.current && idx < deck.slides.length - 1) {
+						const nextIdx = idx + 1;
+						setActiveSlideIdx(nextIdx);
+						window.setTimeout(() => speakSlideAt(nextIdx, true), 250);
+					}
+				},
+			});
+		},
+		[deck],
+	);
+
 	if (!deck || !activeSlide) {
 		return (
 			<div className="flex flex-1 items-center justify-center bg-container-workspace-bg p-24 tr-text-ui text-text-muted">
@@ -461,18 +526,27 @@ export function PresentationTabPane({
 
 	const activeTransition = activeSlide.transition ?? deck.defaultTransition;
 
-	// ── Fullscreen Presenter Mode ──────────────────────────────────────────
+	// ── Expanded / True Fullscreen Presenter Mode ──────────────────────────
 	if (presenting) {
+		const slideMessageId = `slide-${deck.id}-${activeSlide.id}`;
+		const isSlideAudioActive = ttsPlayer.activeId === slideMessageId;
+		const isSlidePaused = isSlideAudioActive && ttsPlayer.phase === "paused";
+		const isSlidePlaying = isSlideAudioActive && ttsPlayer.phase === "playing";
 		const presentScale =
 			typeof window !== "undefined"
 				? Math.min(
 						(window.innerWidth - 48) / SLIDE_CANVAS_WIDTH,
-						(window.innerHeight - (showNotes ? 180 : 96)) / SLIDE_CANVAS_HEIGHT,
+						(window.innerHeight - (showNotes ? 190 : 96)) / SLIDE_CANVAS_HEIGHT,
 					)
 				: 0.9;
 
-		return (
-			<div className="fixed inset-0 z-50 flex flex-col bg-container-content-bg">
+		const overlayNode = (
+			<div
+				className={cn(
+					"flex flex-col bg-container-content-bg",
+					presentMode === "fullscreen" ? "fixed inset-0 z-[100]" : "fixed inset-0 z-50",
+				)}
+			>
 				<div className="flex min-h-0 flex-1 items-center justify-center p-16">
 					<div key={activeSlide.id} className={TRANSITION_CLASSES[activeTransition]}>
 						<SlideRenderer
@@ -485,51 +559,106 @@ export function PresentationTabPane({
 				</div>
 
 				{showNotes && activeSlide.notes ? (
-					<div className="mx-auto mb-8 max-w-4xl rounded-md border border-border-default bg-container-elevated-bg px-16 py-12 tr-text-ui text-text-default">
+					<div className="mx-auto mb-12 max-w-4xl rounded-md border border-border-default bg-container-header-bg px-16 py-12 tr-text-ui text-text-default shadow-floating">
 						{activeSlide.notes}
 					</div>
 				) : null}
 
-				<div className="flex shrink-0 items-center justify-between border-border-default border-t bg-container-header-bg px-16 py-8">
-					<div className="flex items-center gap-8">
-						<Button
+				<div className="pointer-events-none flex shrink-0 items-center justify-center px-16 pb-16">
+					<div className="pointer-events-auto flex flex-wrap items-center justify-center gap-8 rounded-full border border-border-default bg-container-header-bg px-12 py-6 shadow-floating">
+						<IconButton
+							icon={RiArrowLeftLine}
+							label={t("studio.presentations.prevSlide")}
 							variant="outline"
 							size="s"
-							iconLeft={RiArrowLeftLine}
 							disabled={activeSlideIdx <= 0}
-							onClick={() => setActiveSlideIdx((i) => Math.max(0, i - 1))}
-						>
-							{t("studio.presentations.prevSlide")}
-						</Button>
-						<span className="tr-text-ui text-text-default">
+							onClick={() => {
+								stopSpeaking();
+								setActiveSlideIdx((i) => Math.max(0, i - 1));
+							}}
+						/>
+						<span className="min-w-48 text-center tabular-nums tr-text-ui text-text-default">
 							{activeSlideIdx + 1} / {deck.slides.length}
 						</span>
-						<Button
+						<IconButton
+							icon={RiArrowRightLine}
+							label={t("studio.presentations.nextSlide")}
 							variant="outline"
 							size="s"
-							iconLeft={RiArrowRightLine}
 							disabled={activeSlideIdx >= deck.slides.length - 1}
-							onClick={() => setActiveSlideIdx((i) => Math.min(deck.slides.length - 1, i + 1))}
-						>
-							{t("studio.presentations.nextSlide")}
-						</Button>
-					</div>
+							onClick={() => {
+								stopSpeaking();
+								setActiveSlideIdx((i) => Math.min(deck.slides.length - 1, i + 1));
+							}}
+						/>
 
-					<div className="flex items-center gap-8">
-						{activeSlide ? (
-							<ReadAloudButton
-								messageId={`slide-${deck.id}-${activeSlide.id}`}
-								text={buildSlideSpeechText(activeSlide)}
-							/>
-						) : null}
+						<div className="mx-4 h-16 w-px bg-border-default" />
+
+						<IconButton
+							icon={isSlidePlaying ? RiPauseLine : RiPlayLine}
+							label={
+								isSlidePlaying
+									? t("studio.presentations.pauseAudio")
+									: isSlidePaused
+										? t("studio.presentations.resumeAudio")
+										: t("studio.presentations.playAudio")
+							}
+							variant={isSlideAudioActive ? "primary" : "outline"}
+							size="s"
+							onClick={() => {
+								if (isSlideAudioActive) {
+									void togglePauseSpeaking();
+								} else {
+									speakSlideAt(activeSlideIdx, true);
+								}
+							}}
+						/>
+						<IconButton
+							icon={RiRestartLine}
+							label={t("studio.presentations.restartAudio")}
+							variant="ghost"
+							size="s"
+							onClick={() => speakSlideAt(activeSlideIdx, true)}
+						/>
+						<select
+							aria-label={t("studio.presentations.speed")}
+							value={ttsPlayer.playbackRate}
+							onChange={(e) => setTtsPlaybackRate(Number(e.currentTarget.value))}
+							className={cn(STUDIO_SELECT_CLASS, "h-28 rounded-full px-8 py-0 tabular-nums")}
+						>
+							<option value={0.75}>0.75×</option>
+							<option value={1}>1×</option>
+							<option value={1.25}>1.25×</option>
+							<option value={1.5}>1.5×</option>
+							<option value={2}>2×</option>
+						</select>
+						<Button
+							variant={autoAdvance ? "primary" : "outline"}
+							size="s"
+							iconLeft={RiSkipForwardLine}
+							onClick={() => setAutoAdvance((v) => !v)}
+						>
+							{t("studio.presentations.autoAdvance")}
+						</Button>
+
+						<div className="mx-4 h-16 w-px bg-border-default" />
+
 						<Button variant="ghost" size="s" onClick={() => setShowNotes((v) => !v)}>
 							{t("studio.presentations.notes")}
 						</Button>
+						<IconButton
+							icon={RiVolumeUpLine}
+							label={t("tts.stop")}
+							variant="ghost"
+							size="s"
+							disabled={!isSlideAudioActive}
+							onClick={() => stopSpeaking()}
+						/>
 						<Button
-							variant="primary"
+							variant="outline"
 							size="s"
 							iconLeft={RiFullscreenExitLine}
-							onClick={() => setPresenting(false)}
+							onClick={exitPresentMode}
 						>
 							{t("studio.presentations.exitPresent")}
 						</Button>
@@ -537,6 +666,10 @@ export function PresentationTabPane({
 				</div>
 			</div>
 		);
+
+		return presentMode === "fullscreen" && typeof document !== "undefined"
+			? createPortal(overlayNode, document.body)
+			: overlayNode;
 	}
 
 	// ── PowerPoint Lite Editor ─────────────────────────────────────────────
@@ -617,10 +750,19 @@ export function PresentationTabPane({
 					) : null}
 
 					<Button
+						variant="outline"
+						size="s"
+						iconLeft={RiFullscreenLine}
+						onClick={() => enterPresentMode("expanded")}
+					>
+						{t("studio.presentations.expand")}
+					</Button>
+
+					<Button
 						variant="primary"
 						size="s"
 						iconLeft={RiPlayLine}
-						onClick={() => setPresenting(true)}
+						onClick={() => enterPresentMode("fullscreen")}
 					>
 						{t("studio.presentations.present")}
 					</Button>

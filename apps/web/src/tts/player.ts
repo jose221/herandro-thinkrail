@@ -6,10 +6,11 @@ import { detectDominantLanguage, hasTablesOrCharts, splitIntoParagraphs } from "
 
 export interface TtsPlayerState {
 	activeId: string | null;
-	phase: "idle" | "preparing" | "playing";
+	phase: "idle" | "preparing" | "playing" | "paused";
+	playbackRate: number;
 }
 
-let state: TtsPlayerState = { activeId: null, phase: "idle" };
+let state: TtsPlayerState = { activeId: null, phase: "idle", playbackRate: 1 };
 let activeAudio: HTMLAudioElement | null = null;
 let activeCtx: AudioContext | null = null;
 let activeSource: AudioBufferSourceNode | null = null;
@@ -74,7 +75,35 @@ export function stopSpeaking(): void {
 			.request("tts.cancelSynthesis", {})
 			.catch(() => {});
 	}
-	emit({ activeId: null, phase: "idle" });
+	emit({ activeId: null, phase: "idle", playbackRate: state.playbackRate });
+}
+
+export function setTtsPlaybackRate(rate: number): void {
+	const clamped = Math.max(0.5, Math.min(2.5, rate));
+	if (activeSource) {
+		activeSource.playbackRate.value = clamped;
+	}
+	if (activeAudio) {
+		activeAudio.playbackRate = clamped;
+	}
+	emit({ ...state, playbackRate: clamped });
+}
+
+export async function togglePauseSpeaking(): Promise<void> {
+	if (state.activeId === null) return;
+	if (state.phase === "playing") {
+		if (activeCtx && activeCtx.state === "running") {
+			await activeCtx.suspend().catch(() => {});
+		}
+		if (activeAudio) activeAudio.pause();
+		emit({ ...state, phase: "paused" });
+	} else if (state.phase === "paused") {
+		if (activeCtx && activeCtx.state === "suspended") {
+			await activeCtx.resume().catch(() => {});
+		}
+		if (activeAudio) void activeAudio.play().catch(() => {});
+		emit({ ...state, phase: "playing" });
+	}
 }
 
 export interface SpeakMessageOverride {
@@ -144,6 +173,7 @@ function playDataUrl(dataUrl: string, token: number): Promise<void> {
 			return;
 		}
 		const audio = new Audio(dataUrl);
+		audio.playbackRate = state.playbackRate;
 		activeAudio = audio;
 		audio.onended = () => resolve();
 		audio.onerror = () => resolve();
@@ -159,6 +189,7 @@ function playDecodedBuffer(ctx: AudioContext, buffer: AudioBuffer, token: number
 		}
 		const source = ctx.createBufferSource();
 		source.buffer = buffer;
+		source.playbackRate.value = state.playbackRate;
 		source.connect(ctx.destination);
 		activeSource = source;
 		source.onended = () => {
@@ -169,17 +200,28 @@ function playDecodedBuffer(ctx: AudioContext, buffer: AudioBuffer, token: number
 	});
 }
 
+export interface SpeakMessageOptions {
+	playbackRate?: number;
+	restart?: boolean;
+	onComplete?: () => void;
+}
+
 export async function speakMessage(
 	messageId: string,
 	markdown: string,
 	override?: SpeakMessageOverride,
+	options?: SpeakMessageOptions,
 ): Promise<void> {
-	if (state.activeId === messageId) {
+	if (!options?.restart && state.activeId === messageId) {
 		stopSpeaking();
 		return;
 	}
 	stopSpeaking();
+	if (options?.playbackRate !== undefined) {
+		emit({ activeId: null, phase: "idle", playbackRate: options.playbackRate });
+	}
 	const token = ++runToken;
+	let completedNormally = false;
 	if (!isTtsConfigHydrated()) {
 		try {
 			const status = await getTransport().request("tts.status", {});
@@ -192,7 +234,7 @@ export async function speakMessage(
 	const cfg = readTtsConfig();
 	if (!cfg.enabled) return;
 
-	emit({ activeId: messageId, phase: "preparing" });
+	emit({ activeId: messageId, phase: "preparing", playbackRate: state.playbackRate });
 	let text = markdown;
 
 	try {
@@ -223,7 +265,7 @@ export async function speakMessage(
 			override?.language === "es" || override?.language === "en" ? override.language : detectedLang;
 		const chunks = splitIntoParagraphs(text, cfg.readTablesAndCharts);
 		if (chunks.length === 0) {
-			emit({ activeId: null, phase: "idle" });
+			emit({ activeId: null, phase: "idle", playbackRate: state.playbackRate });
 			return;
 		}
 
@@ -270,13 +312,14 @@ export async function speakMessage(
 			queue.delete(i);
 			if (token !== runToken) break;
 			enqueue(i + PREFETCH_AHEAD);
-			emit({ activeId: messageId, phase: "playing" });
+			emit({ activeId: messageId, phase: "playing", playbackRate: state.playbackRate });
 			if (ctx && current.buffer) {
 				await playDecodedBuffer(ctx, current.buffer, token);
 			} else {
 				await playDataUrl(`data:${current.raw.mimeType};base64,${current.raw.audioBase64}`, token);
 			}
 		}
+		if (token === runToken) completedNormally = true;
 	} catch (err) {
 		if (token === runToken) {
 			toast.error(err instanceof Error ? err.message : "TTS failed");
@@ -289,7 +332,10 @@ export async function speakMessage(
 			}
 			activeSource = null;
 			activeAudio = null;
-			emit({ activeId: null, phase: "idle" });
+			emit({ activeId: null, phase: "idle", playbackRate: state.playbackRate });
+			if (completedNormally) {
+				options?.onComplete?.();
+			}
 		}
 	}
 }
