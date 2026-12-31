@@ -7080,6 +7080,8 @@
 	"studio.presentations.exportPptx": "Export PowerPoint (.pptx)",
 	"studio.presentations.exportVideo": "Video",
 	"studio.presentations.exported": "Exported {{name}}",
+	"studio.presentations.toggleInspector": "Toggle inspector",
+	"studio.presentations.toggleSlides": "Toggle slides panel",
 	"studio.presentations.videoDone": "Video exported",
 	"studio.presentations.videoExportStart": "Export .webm video",
 	"studio.presentations.videoExporting": "Rendering slide {{current}} of {{total}}...",

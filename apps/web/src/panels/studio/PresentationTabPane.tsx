@@ -15,6 +15,8 @@ import {
 	RiFullscreenLine,
 	RiGlobalLine,
 	RiImageAddLine,
+	RiLayoutLeftLine,
+	RiLayoutRightLine,
 	RiPaintBrushLine,
 	RiPauseLine,
 	RiPlayLine,
@@ -154,6 +156,12 @@ export function PresentationTabPane({
 	const [activeSlideIdx, setActiveSlideIdx] = useState(0);
 	const [selectedElId, setSelectedElId] = useState<string | null>(null);
 	const [zoom, setZoom] = useState(0.68);
+	const [showSlidesPanel, setShowSlidesPanel] = useState(true);
+	const [showInspector, setShowInspector] = useState(true);
+	const [leftWidth, setLeftWidth] = useState(224);
+	const [rightWidth, setRightWidth] = useState(280);
+	const leftResizeRef = useRef<{ startX: number; startW: number } | null>(null);
+	const rightResizeRef = useRef<{ startX: number; startW: number } | null>(null);
 	const [presentMode, setPresentMode] = useState<"off" | "expanded" | "fullscreen">(
 		initialPresenting ? "expanded" : "off",
 	);
@@ -206,7 +214,7 @@ export function PresentationTabPane({
 	useEffect(() => {
 		if (!deck) return;
 		fitZoom();
-	}, [deck?.id, fitZoom]);
+	}, [deck?.id, showSlidesPanel, showInspector, fitZoom]);
 
 	const activeSlide: SlideData | undefined = deck?.slides[activeSlideIdx] ?? deck?.slides[0];
 	const selectedEl = activeSlide?.elements.find((e) => e.id === selectedElId) ?? null;
@@ -684,6 +692,13 @@ export function PresentationTabPane({
 		<div className="flex min-h-0 flex-1 flex-col bg-container-workspace-bg">
 			{/* Top bar */}
 			<div className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b bg-container-header-bg px-12 py-8">
+				<IconButton
+					icon={RiLayoutLeftLine}
+					label={t("studio.presentations.toggleSlides")}
+					variant={showSlidesPanel ? "primary" : "ghost"}
+					size="s"
+					onClick={() => setShowSlidesPanel((v) => !v)}
+				/>
 				<input
 					value={deck.title}
 					onChange={(e) => {
@@ -820,6 +835,13 @@ export function PresentationTabPane({
 						variant="ghost"
 						size="s"
 						onClick={() => setConfirmDelete(true)}
+					/>
+					<IconButton
+						icon={RiLayoutRightLine}
+						label={t("studio.presentations.toggleInspector")}
+						variant={showInspector ? "primary" : "ghost"}
+						size="s"
+						onClick={() => setShowInspector((v) => !v)}
 					/>
 				</div>
 			</div>
@@ -988,76 +1010,118 @@ export function PresentationTabPane({
 			{/* 3-pane workspace: Slide strip | Interactive Stage | Inspector */}
 			<div className="flex min-h-0 flex-1 overflow-hidden">
 				{/* Left slide thumbnails */}
-				<div className="flex w-52 shrink-0 flex-col border-border-default border-r bg-container-sidebar-bg">
-					<div className="flex items-center justify-between border-border-muted border-b px-8 py-6">
-						<span className="tr-text-metadata text-text-muted">
-							{t("studio.presentations.slidesCount", { count: deck.slides.length })}
-						</span>
-						<Button variant="ghost" size="s" iconLeft={RiAddLine} onClick={addSlide}>
-							{t("studio.presentations.addSlide")}
-						</Button>
-					</div>
-					<div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-8">
-						{deck.slides.map((slide, idx) => (
-							<div
-								key={slide.id}
-								className={cn(
-									"flex flex-col gap-4 rounded-md border p-6 transition-colors",
-									idx === activeSlideIdx
-										? "border-primary bg-primary-subtle"
-										: "border-border-muted bg-container-workspace-bg hover:border-control-border-active",
-								)}
-							>
-								<button
-									type="button"
-									onClick={() => {
-										setActiveSlideIdx(idx);
-										setSelectedElId(null);
-									}}
-									className="flex justify-center overflow-hidden rounded-xs"
-								>
-									<SlideRenderer slide={slide} theme={deck.theme} scale={0.13} />
-								</button>
-								<div className="flex items-center justify-between gap-4 tr-text-metadata text-text-muted">
-									<span>#{idx + 1}</span>
-									<div className="flex items-center gap-2">
-										<IconButton
-											icon={RiArrowUpLine}
-											label={t("studio.presentations.moveUp")}
-											variant="ghost"
-											size="s"
-											disabled={idx === 0}
-											onClick={() => moveSlide(idx, -1)}
-										/>
-										<IconButton
-											icon={RiArrowDownLine}
-											label={t("studio.presentations.moveDown")}
-											variant="ghost"
-											size="s"
-											disabled={idx === deck.slides.length - 1}
-											onClick={() => moveSlide(idx, 1)}
-										/>
-										<IconButton
-											icon={RiFileCopyLine}
-											label={t("studio.presentations.duplicateSlide")}
-											variant="ghost"
-											size="s"
-											onClick={() => duplicateSlide(idx)}
-										/>
-										<IconButton
-											icon={RiDeleteBinLine}
-											label={t("common.delete")}
-											variant="ghost"
-											size="s"
-											disabled={deck.slides.length <= 1}
-											onClick={() => deleteSlide(idx)}
-										/>
-									</div>
-								</div>
+				{showSlidesPanel ? (
+					<>
+						<div
+							style={{ width: leftWidth }}
+							className="flex shrink-0 flex-col border-border-default border-r bg-container-sidebar-bg"
+						>
+							<div className="flex items-center justify-between gap-6 border-border-muted border-b px-12 py-8">
+								<span className="truncate tr-text-metadata text-text-muted">
+									{t("studio.presentations.slidesCount", { count: deck.slides.length })}
+								</span>
+								<Button variant="ghost" size="s" iconLeft={RiAddLine} onClick={addSlide}>
+									{t("studio.presentations.addSlide")}
+								</Button>
 							</div>
-						))}
-					</div>
-				</div>
+							<div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-8">
+								{deck.slides.map((slide, idx) => (
+									<div
+										key={slide.id}
+										className={cn(
+											"flex flex-col gap-6 rounded-md border p-6 transition-colors",
+											idx === activeSlideIdx
+												? "border-primary bg-primary-subtle"
+												: "border-border-muted bg-container-workspace-bg hover:border-control-border-active",
+										)}
+									>
+										<button
+											type="button"
+											onClick={() => {
+												setActiveSlideIdx(idx);
+												setSelectedElId(null);
+											}}
+											className="flex justify-center overflow-hidden rounded-xs"
+										>
+											<SlideRenderer
+												slide={slide}
+												theme={deck.theme}
+												scale={Math.max(
+													0.11,
+													Math.min(0.24, (leftWidth - 36) / SLIDE_CANVAS_WIDTH),
+												)}
+											/>
+										</button>
+										<div className="flex items-center justify-between gap-4 tr-text-metadata text-text-muted">
+											<span className="tabular-nums">#{idx + 1}</span>
+											<div className="flex items-center gap-2">
+												<IconButton
+													icon={RiArrowUpLine}
+													label={t("studio.presentations.moveUp")}
+													variant="ghost"
+													size="s"
+													disabled={idx === 0}
+													onClick={() => moveSlide(idx, -1)}
+												/>
+												<IconButton
+													icon={RiArrowDownLine}
+													label={t("studio.presentations.moveDown")}
+													variant="ghost"
+													size="s"
+													disabled={idx === deck.slides.length - 1}
+													onClick={() => moveSlide(idx, 1)}
+												/>
+												<IconButton
+													icon={RiFileCopyLine}
+													label={t("studio.presentations.duplicateSlide")}
+													variant="ghost"
+													size="s"
+													onClick={() => duplicateSlide(idx)}
+												/>
+												<IconButton
+													icon={RiDeleteBinLine}
+													label={t("common.delete")}
+													variant="ghost"
+													size="s"
+													disabled={deck.slides.length <= 1}
+													onClick={() => deleteSlide(idx)}
+												/>
+											</div>
+										</div>
+									</div>
+								))}
+							</div>
+						</div>
+						<hr
+							aria-orientation="vertical"
+							aria-valuemin={168}
+							aria-valuemax={360}
+							aria-valuenow={leftWidth}
+							tabIndex={0}
+							onPointerDown={(e) => {
+								e.preventDefault();
+								e.currentTarget.setPointerCapture(e.pointerId);
+								leftResizeRef.current = { startX: e.clientX, startW: leftWidth };
+							}}
+							onPointerMove={(e) => {
+								const drag = leftResizeRef.current;
+								if (!drag) return;
+								setLeftWidth(Math.max(168, Math.min(360, drag.startW + (e.clientX - drag.startX))));
+								fitZoom();
+							}}
+							onPointerUp={(e) => {
+								leftResizeRef.current = null;
+								if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+									e.currentTarget.releasePointerCapture(e.pointerId);
+								}
+							}}
+							onPointerCancel={() => {
+								leftResizeRef.current = null;
+							}}
+							className="m-0 h-full w-4 shrink-0 cursor-col-resize border-0 bg-transparent transition-colors hover:bg-primary"
+						/>
+					</>
+				) : null}
 
 				{/* Center canvas stage */}
 				<div
@@ -1076,281 +1140,328 @@ export function PresentationTabPane({
 				</div>
 
 				{/* Right inspector */}
-				<div className="flex w-72 shrink-0 flex-col gap-12 overflow-y-auto border-border-default border-l bg-container-sidebar-bg p-12">
-					{selectedEl ? (
-						<>
-							<div className="flex items-center justify-between">
-								<span className="tr-title-compact text-text-default">
-									{t("studio.presentations.elementInspector")} ({selectedEl.type})
-								</span>
-								<div className="flex items-center gap-4">
-									<IconButton
-										icon={RiDeleteBinLine}
-										label={t("common.delete")}
-										variant="ghost"
-										size="s"
-										onClick={() => deleteElement(selectedEl.id)}
-									/>
-									<IconButton
-										icon={RiCloseLine}
-										label={t("common.close")}
-										variant="ghost"
-										size="s"
-										onClick={() => setSelectedElId(null)}
-									/>
-								</div>
-							</div>
+				{showInspector ? (
+					<>
+						<hr
+							aria-orientation="vertical"
+							aria-valuemin={220}
+							aria-valuemax={440}
+							aria-valuenow={rightWidth}
+							tabIndex={0}
+							onPointerDown={(e) => {
+								e.preventDefault();
+								e.currentTarget.setPointerCapture(e.pointerId);
+								rightResizeRef.current = { startX: e.clientX, startW: rightWidth };
+							}}
+							onPointerMove={(e) => {
+								const drag = rightResizeRef.current;
+								if (!drag) return;
+								setRightWidth(
+									Math.max(220, Math.min(440, drag.startW + (drag.startX - e.clientX))),
+								);
+								fitZoom();
+							}}
+							onPointerUp={(e) => {
+								rightResizeRef.current = null;
+								if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+									e.currentTarget.releasePointerCapture(e.pointerId);
+								}
+							}}
+							onPointerCancel={() => {
+								rightResizeRef.current = null;
+							}}
+							className="m-0 h-full w-4 shrink-0 cursor-col-resize border-0 bg-transparent transition-colors hover:bg-primary"
+						/>
+						<div
+							style={{ width: rightWidth }}
+							className="flex shrink-0 flex-col gap-12 overflow-y-auto border-border-default border-l bg-container-sidebar-bg p-12"
+						>
+							{selectedEl ? (
+								<>
+									<div className="flex items-center justify-between">
+										<span className="tr-title-compact text-text-default">
+											{t("studio.presentations.elementInspector")} ({selectedEl.type})
+										</span>
+										<div className="flex items-center gap-4">
+											<IconButton
+												icon={RiDeleteBinLine}
+												label={t("common.delete")}
+												variant="ghost"
+												size="s"
+												onClick={() => deleteElement(selectedEl.id)}
+											/>
+											<IconButton
+												icon={RiCloseLine}
+												label={t("common.close")}
+												variant="ghost"
+												size="s"
+												onClick={() => setSelectedElId(null)}
+											/>
+										</div>
+									</div>
 
-							{selectedEl.type === "text" ? (
-								<div className="flex flex-col gap-8">
-									<textarea
-										rows={4}
-										value={selectedEl.text}
-										onChange={(e) => updateElement(selectedEl.id, { text: e.currentTarget.value })}
-										className={STUDIO_TEXTAREA_CLASS}
-									/>
-									<div className="grid grid-cols-2 gap-8">
-										<input
-											type="number"
-											min={10}
-											max={120}
-											value={selectedEl.fontSize ?? 18}
+									{selectedEl.type === "text" ? (
+										<div className="flex flex-col gap-8">
+											<textarea
+												rows={4}
+												value={selectedEl.text}
+												onChange={(e) =>
+													updateElement(selectedEl.id, { text: e.currentTarget.value })
+												}
+												className={STUDIO_TEXTAREA_CLASS}
+											/>
+											<div className="grid grid-cols-2 gap-8">
+												<input
+													type="number"
+													min={10}
+													max={120}
+													value={selectedEl.fontSize ?? 18}
+													onChange={(e) =>
+														updateElement(selectedEl.id, {
+															fontSize: Number(e.currentTarget.value) || 18,
+														})
+													}
+													className={STUDIO_INPUT_CLASS}
+												/>
+												<select
+													value={selectedEl.align ?? "left"}
+													onChange={(e) =>
+														updateElement(selectedEl.id, {
+															align: e.currentTarget.value as "left" | "center" | "right",
+														})
+													}
+													className={STUDIO_SELECT_CLASS}
+												>
+													<option value="left">{t("studio.align.left")}</option>
+													<option value="center">{t("studio.align.center")}</option>
+													<option value="right">{t("studio.align.right")}</option>
+												</select>
+											</div>
+											<div className="flex flex-wrap gap-6">
+												<Button
+													variant={selectedEl.fontWeight === "bold" ? "primary" : "outline"}
+													size="s"
+													onClick={() =>
+														updateElement(selectedEl.id, {
+															fontWeight: selectedEl.fontWeight === "bold" ? "normal" : "bold",
+														})
+													}
+												>
+													B
+												</Button>
+												<Button
+													variant={selectedEl.italic ? "primary" : "outline"}
+													size="s"
+													onClick={() =>
+														updateElement(selectedEl.id, { italic: !selectedEl.italic })
+													}
+												>
+													I
+												</Button>
+												<Button
+													variant={selectedEl.bullets ? "primary" : "outline"}
+													size="s"
+													onClick={() =>
+														updateElement(selectedEl.id, { bullets: !selectedEl.bullets })
+													}
+												>
+													{t("studio.presentations.bullets")}
+												</Button>
+											</div>
+											<div className="flex flex-col gap-4">
+												<span className="tr-text-metadata text-text-muted">
+													{t("studio.presentations.textColor")}
+												</span>
+												<ColorSwatches
+													value={selectedEl.color ?? deck.theme.text}
+													onChange={(c) => updateElement(selectedEl.id, { color: c })}
+												/>
+											</div>
+											<div className="flex flex-col gap-4">
+												<span className="tr-text-metadata text-text-muted">
+													{t("studio.presentations.bgColor")}
+												</span>
+												<ColorSwatches
+													value={selectedEl.backgroundColor}
+													onChange={(c) => updateElement(selectedEl.id, { backgroundColor: c })}
+												/>
+											</div>
+										</div>
+									) : null}
+
+									{selectedEl.type === "shape" ? (
+										<div className="flex flex-col gap-8">
+											<div className="flex flex-col gap-4">
+												<span className="tr-text-metadata text-text-muted">
+													{t("studio.presentations.fillColor")}
+												</span>
+												<ColorSwatches
+													value={selectedEl.fill}
+													onChange={(c) => updateElement(selectedEl.id, { fill: c })}
+												/>
+											</div>
+											<div className="flex flex-col gap-4">
+												<span className="tr-text-metadata text-text-muted">
+													{t("studio.presentations.strokeColor")}
+												</span>
+												<ColorSwatches
+													value={selectedEl.stroke}
+													onChange={(c) => updateElement(selectedEl.id, { stroke: c })}
+												/>
+											</div>
+										</div>
+									) : null}
+
+									{selectedEl.type === "chart" ? (
+										<div className="flex flex-col gap-8">
+											<input
+												value={selectedEl.title ?? ""}
+												onChange={(e) =>
+													updateElement(selectedEl.id, { title: e.currentTarget.value })
+												}
+												placeholder={t("studio.presentations.chartTitle")}
+												className={STUDIO_INPUT_CLASS}
+											/>
+											<select
+												value={selectedEl.chartType}
+												onChange={(e) =>
+													updateElement(selectedEl.id, {
+														chartType: e.currentTarget.value as typeof selectedEl.chartType,
+													})
+												}
+												className={STUDIO_SELECT_CLASS}
+											>
+												<option value="bar">Bar</option>
+												<option value="line">Line</option>
+												<option value="area">Area</option>
+												<option value="pie">Pie</option>
+												<option value="donut">Donut</option>
+												<option value="kpi">KPI Cards</option>
+											</select>
+											<input
+												value={selectedEl.labels.join(", ")}
+												onChange={(e) =>
+													updateElement(selectedEl.id, {
+														labels: e.currentTarget.value.split(",").map((s) => s.trim()),
+													})
+												}
+												placeholder="Q1, Q2, Q3, Q4"
+												className={STUDIO_INPUT_CLASS}
+											/>
+											<input
+												value={(selectedEl.series[0]?.values ?? []).join(", ")}
+												onChange={(e) => {
+													const vals = e.currentTarget.value
+														.split(",")
+														.map((n) => Number(n.trim()) || 0);
+													const first = selectedEl.series[0] ?? { name: "Series 1", values: [] };
+													updateElement(selectedEl.id, {
+														series: [{ ...first, values: vals }, ...selectedEl.series.slice(1)],
+													});
+												}}
+												placeholder="20, 45, 70, 95"
+												className={STUDIO_INPUT_CLASS}
+											/>
+										</div>
+									) : null}
+
+									{selectedEl.type === "iframe" ? (
+										<div className="flex flex-col gap-8">
+											<input
+												value={selectedEl.url ?? ""}
+												onChange={(e) => {
+													const nextUrl = e.currentTarget.value.trim();
+													updateElement(selectedEl.id, nextUrl ? { url: nextUrl } : { url: "" });
+												}}
+												placeholder="https://..."
+												className={STUDIO_INPUT_CLASS}
+											/>
+										</div>
+									) : null}
+
+									{selectedEl.type === "svg" ? (
+										<textarea
+											rows={6}
+											value={selectedEl.markup}
 											onChange={(e) =>
-												updateElement(selectedEl.id, {
-													fontSize: Number(e.currentTarget.value) || 18,
-												})
+												updateElement(selectedEl.id, { markup: e.currentTarget.value })
 											}
-											className={STUDIO_INPUT_CLASS}
+											className={STUDIO_TEXTAREA_CLASS}
 										/>
+									) : null}
+
+									<div className="flex flex-col gap-4 border-border-muted border-t pt-8">
+										<span className="tr-text-metadata text-text-muted">
+											{t("studio.presentations.animation")}
+										</span>
 										<select
-											value={selectedEl.align ?? "left"}
+											value={selectedEl.animation ?? "none"}
 											onChange={(e) =>
 												updateElement(selectedEl.id, {
-													align: e.currentTarget.value as "left" | "center" | "right",
+													animation: e.currentTarget.value as ElementAnimation,
 												})
 											}
 											className={STUDIO_SELECT_CLASS}
 										>
-											<option value="left">{t("studio.align.left")}</option>
-											<option value="center">{t("studio.align.center")}</option>
-											<option value="right">{t("studio.align.right")}</option>
+											<option value="none">{t("studio.transition.none")}</option>
+											<option value="fade">{t("studio.transition.fade")}</option>
+											<option value="rise">{t("studio.animation.rise")}</option>
+											<option value="scale">{t("studio.animation.scale")}</option>
+											<option value="slide-left">{t("studio.animation.slideLeft")}</option>
 										</select>
 									</div>
-									<div className="flex flex-wrap gap-6">
-										<Button
-											variant={selectedEl.fontWeight === "bold" ? "primary" : "outline"}
-											size="s"
-											onClick={() =>
-												updateElement(selectedEl.id, {
-													fontWeight: selectedEl.fontWeight === "bold" ? "normal" : "bold",
+								</>
+							) : (
+								<>
+									<span className="tr-title-compact text-text-default">
+										{t("studio.presentations.slideInspector")} #{activeSlideIdx + 1}
+									</span>
+									<div className="flex flex-col gap-4">
+										<span className="tr-text-metadata text-text-muted">
+											{t("studio.presentations.slideBackground")}
+										</span>
+										<ColorSwatches
+											value={activeSlide.backgroundColor ?? deck.theme.background}
+											onChange={(c) => updateActiveSlide({ backgroundColor: c })}
+										/>
+									</div>
+									<div className="flex flex-col gap-4">
+										<span className="tr-text-metadata text-text-muted">
+											{t("studio.presentations.transition")}
+										</span>
+										<select
+											value={activeSlide.transition ?? deck.defaultTransition}
+											onChange={(e) =>
+												updateActiveSlide({
+													transition: e.currentTarget.value as SlideTransition,
 												})
 											}
+											className={STUDIO_SELECT_CLASS}
 										>
-											B
-										</Button>
-										<Button
-											variant={selectedEl.italic ? "primary" : "outline"}
-											size="s"
-											onClick={() => updateElement(selectedEl.id, { italic: !selectedEl.italic })}
-										>
-											I
-										</Button>
-										<Button
-											variant={selectedEl.bullets ? "primary" : "outline"}
-											size="s"
-											onClick={() => updateElement(selectedEl.id, { bullets: !selectedEl.bullets })}
-										>
-											{t("studio.presentations.bullets")}
-										</Button>
+											<option value="fade">{t("studio.transition.fade")}</option>
+											<option value="slide">{t("studio.transition.slide")}</option>
+											<option value="zoom">{t("studio.transition.zoom")}</option>
+											<option value="flip">{t("studio.transition.flip")}</option>
+											<option value="none">{t("studio.transition.none")}</option>
+										</select>
 									</div>
 									<div className="flex flex-col gap-4">
 										<span className="tr-text-metadata text-text-muted">
-											{t("studio.presentations.textColor")}
+											{t("studio.presentations.notes")}
 										</span>
-										<ColorSwatches
-											value={selectedEl.color ?? deck.theme.text}
-											onChange={(c) => updateElement(selectedEl.id, { color: c })}
+										<textarea
+											rows={5}
+											value={activeSlide.notes ?? ""}
+											onChange={(e) => updateActiveSlide({ notes: e.currentTarget.value })}
+											placeholder={t("studio.presentations.notesPlaceholder")}
+											className={STUDIO_TEXTAREA_CLASS}
 										/>
 									</div>
-									<div className="flex flex-col gap-4">
-										<span className="tr-text-metadata text-text-muted">
-											{t("studio.presentations.bgColor")}
-										</span>
-										<ColorSwatches
-											value={selectedEl.backgroundColor}
-											onChange={(c) => updateElement(selectedEl.id, { backgroundColor: c })}
-										/>
-									</div>
-								</div>
-							) : null}
-
-							{selectedEl.type === "shape" ? (
-								<div className="flex flex-col gap-8">
-									<div className="flex flex-col gap-4">
-										<span className="tr-text-metadata text-text-muted">
-											{t("studio.presentations.fillColor")}
-										</span>
-										<ColorSwatches
-											value={selectedEl.fill}
-											onChange={(c) => updateElement(selectedEl.id, { fill: c })}
-										/>
-									</div>
-									<div className="flex flex-col gap-4">
-										<span className="tr-text-metadata text-text-muted">
-											{t("studio.presentations.strokeColor")}
-										</span>
-										<ColorSwatches
-											value={selectedEl.stroke}
-											onChange={(c) => updateElement(selectedEl.id, { stroke: c })}
-										/>
-									</div>
-								</div>
-							) : null}
-
-							{selectedEl.type === "chart" ? (
-								<div className="flex flex-col gap-8">
-									<input
-										value={selectedEl.title ?? ""}
-										onChange={(e) => updateElement(selectedEl.id, { title: e.currentTarget.value })}
-										placeholder={t("studio.presentations.chartTitle")}
-										className={STUDIO_INPUT_CLASS}
-									/>
-									<select
-										value={selectedEl.chartType}
-										onChange={(e) =>
-											updateElement(selectedEl.id, {
-												chartType: e.currentTarget.value as typeof selectedEl.chartType,
-											})
-										}
-										className={STUDIO_SELECT_CLASS}
-									>
-										<option value="bar">Bar</option>
-										<option value="line">Line</option>
-										<option value="area">Area</option>
-										<option value="pie">Pie</option>
-										<option value="donut">Donut</option>
-										<option value="kpi">KPI Cards</option>
-									</select>
-									<input
-										value={selectedEl.labels.join(", ")}
-										onChange={(e) =>
-											updateElement(selectedEl.id, {
-												labels: e.currentTarget.value.split(",").map((s) => s.trim()),
-											})
-										}
-										placeholder="Q1, Q2, Q3, Q4"
-										className={STUDIO_INPUT_CLASS}
-									/>
-									<input
-										value={(selectedEl.series[0]?.values ?? []).join(", ")}
-										onChange={(e) => {
-											const vals = e.currentTarget.value
-												.split(",")
-												.map((n) => Number(n.trim()) || 0);
-											const first = selectedEl.series[0] ?? { name: "Series 1", values: [] };
-											updateElement(selectedEl.id, {
-												series: [{ ...first, values: vals }, ...selectedEl.series.slice(1)],
-											});
-										}}
-										placeholder="20, 45, 70, 95"
-										className={STUDIO_INPUT_CLASS}
-									/>
-								</div>
-							) : null}
-
-							{selectedEl.type === "iframe" ? (
-								<div className="flex flex-col gap-8">
-									<input
-										value={selectedEl.url ?? ""}
-										onChange={(e) => {
-											const nextUrl = e.currentTarget.value.trim();
-											updateElement(selectedEl.id, nextUrl ? { url: nextUrl } : { url: "" });
-										}}
-										placeholder="https://..."
-										className={STUDIO_INPUT_CLASS}
-									/>
-								</div>
-							) : null}
-
-							{selectedEl.type === "svg" ? (
-								<textarea
-									rows={6}
-									value={selectedEl.markup}
-									onChange={(e) => updateElement(selectedEl.id, { markup: e.currentTarget.value })}
-									className={STUDIO_TEXTAREA_CLASS}
-								/>
-							) : null}
-
-							<div className="flex flex-col gap-4 border-border-muted border-t pt-8">
-								<span className="tr-text-metadata text-text-muted">
-									{t("studio.presentations.animation")}
-								</span>
-								<select
-									value={selectedEl.animation ?? "none"}
-									onChange={(e) =>
-										updateElement(selectedEl.id, {
-											animation: e.currentTarget.value as ElementAnimation,
-										})
-									}
-									className={STUDIO_SELECT_CLASS}
-								>
-									<option value="none">{t("studio.transition.none")}</option>
-									<option value="fade">{t("studio.transition.fade")}</option>
-									<option value="rise">{t("studio.animation.rise")}</option>
-									<option value="scale">{t("studio.animation.scale")}</option>
-									<option value="slide-left">{t("studio.animation.slideLeft")}</option>
-								</select>
-							</div>
-						</>
-					) : (
-						<>
-							<span className="tr-title-compact text-text-default">
-								{t("studio.presentations.slideInspector")} #{activeSlideIdx + 1}
-							</span>
-							<div className="flex flex-col gap-4">
-								<span className="tr-text-metadata text-text-muted">
-									{t("studio.presentations.slideBackground")}
-								</span>
-								<ColorSwatches
-									value={activeSlide.backgroundColor ?? deck.theme.background}
-									onChange={(c) => updateActiveSlide({ backgroundColor: c })}
-								/>
-							</div>
-							<div className="flex flex-col gap-4">
-								<span className="tr-text-metadata text-text-muted">
-									{t("studio.presentations.transition")}
-								</span>
-								<select
-									value={activeSlide.transition ?? deck.defaultTransition}
-									onChange={(e) =>
-										updateActiveSlide({
-											transition: e.currentTarget.value as SlideTransition,
-										})
-									}
-									className={STUDIO_SELECT_CLASS}
-								>
-									<option value="fade">{t("studio.transition.fade")}</option>
-									<option value="slide">{t("studio.transition.slide")}</option>
-									<option value="zoom">{t("studio.transition.zoom")}</option>
-									<option value="flip">{t("studio.transition.flip")}</option>
-									<option value="none">{t("studio.transition.none")}</option>
-								</select>
-							</div>
-							<div className="flex flex-col gap-4">
-								<span className="tr-text-metadata text-text-muted">
-									{t("studio.presentations.notes")}
-								</span>
-								<textarea
-									rows={5}
-									value={activeSlide.notes ?? ""}
-									onChange={(e) => updateActiveSlide({ notes: e.currentTarget.value })}
-									placeholder={t("studio.presentations.notesPlaceholder")}
-									className={STUDIO_TEXTAREA_CLASS}
-								/>
-							</div>
-						</>
-					)}
-				</div>
+								</>
+							)}
+						</div>
+					</>
+				) : null}
 			</div>
 
 			<MediaPickerModal
