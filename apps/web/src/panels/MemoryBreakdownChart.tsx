@@ -34,7 +34,6 @@ function buildSlices(
 		sandbox: 0,
 		devServer: 0,
 		terminal: 0,
-		other: 0,
 	};
 
 	for (const p of processes) {
@@ -43,7 +42,6 @@ function buildSlices(
 		else if (p.kind === "android") sums.android += p.rssBytes;
 		else if (p.kind === "dev-server") sums.devServer += p.rssBytes;
 		else if (p.kind === "terminal") sums.terminal += p.rssBytes;
-		else sums.other += p.rssBytes;
 	}
 	for (const s of sandboxes) {
 		sums.sandbox += s.cgroup.memoryBytes;
@@ -92,13 +90,6 @@ function buildSlices(
 			fillClass: "fill-series-5",
 			dotClass: "bg-series-5",
 		},
-		{
-			id: "other",
-			label: labels.other ?? "Other",
-			bytes: sums.other,
-			fillClass: "fill-text-subtle",
-			dotClass: "bg-text-subtle",
-		},
 	];
 	return raw.filter((s) => s.bytes > 0).sort((a, b) => b.bytes - a.bytes);
 }
@@ -146,7 +137,6 @@ export function MemoryBreakdownChart({
 		android: t("memory.kind.android"),
 		devServer: t("memory.kind.devServer"),
 		terminal: t("memory.kind.terminal"),
-		other: t("memory.kind.other"),
 	});
 	const totalBytes = slices.reduce((sum, s) => sum + s.bytes, 0);
 	const pctOf3Gb = Math.min(100, Math.round((totalBytes / THREE_GB) * 100));

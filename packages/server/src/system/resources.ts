@@ -247,13 +247,17 @@ export async function systemResourceSnapshot(
 		sandboxUsageProvider(workspaceId).catch(() => []),
 	]);
 	const processes = sampleResult.processes
-		.filter(
-			(entry) =>
-				workspaceId === undefined ||
-				entry.workspaceId === workspaceId ||
-				entry.kind === "host" ||
-				entry.kind === "android" ||
-				entry.kind === "voice",
+		.filter((entry) =>
+			workspaceId === undefined
+				? entry.workspaceId !== undefined ||
+					entry.kind === "host" ||
+					entry.kind === "android" ||
+					entry.kind === "voice" ||
+					entry.kind === "terminal"
+				: entry.workspaceId === workspaceId ||
+					entry.kind === "host" ||
+					entry.kind === "android" ||
+					entry.kind === "voice",
 		)
 		.sort((a, b) => {
 			const rank = (entry: MonitoredProcess) =>

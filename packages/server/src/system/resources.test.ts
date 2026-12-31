@@ -72,6 +72,21 @@ test("a failing sandbox provider never breaks host sampling", async () => {
 	expect(snapshot.host.totalBytes).toBeGreaterThan(0);
 });
 
+test("all-workspaces snapshot excludes unrelated OS processes", async () => {
+	const snapshot = await systemResourceSnapshot();
+	expect(snapshot.processes.some((entry) => entry.kind === "host")).toBe(true);
+	expect(
+		snapshot.processes.every(
+			(entry) =>
+				entry.workspaceId !== undefined ||
+				entry.kind === "host" ||
+				entry.kind === "android" ||
+				entry.kind === "voice" ||
+				entry.kind === "terminal",
+		),
+	).toBe(true);
+});
+
 test("leak analysis distinguishes healthy growth from a sustained leak", () => {
 	const healthy = analyzeCheckpoints([
 		checkpoint(1, [{ pid: 10, name: "vite", rssBytes: 100 * 1024 * 1024 }]),
