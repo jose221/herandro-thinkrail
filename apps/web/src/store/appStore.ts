@@ -665,6 +665,7 @@ export const SettingsSection = {
 	Skills: "skills",
 	Environment: "environment",
 	Voice: "voice",
+	VoiceOutput: "voice-output",
 	Artifacts: "artifacts",
 	Subagents: "subagents",
 	Text: "text",

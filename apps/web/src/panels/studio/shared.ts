@@ -1,13 +1,13 @@
 import { presentationTabId, reportTabId, useAppStore } from "@/store";
 
 export const STUDIO_INPUT_CLASS =
-	"h-control-m w-full min-w-0 rounded-md border border-border-default bg-container-workspace-bg px-12 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:border-control-border-active focus-visible:border-control-border-active focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
+	"h-control-m w-full min-w-0 rounded-md border border-transparent bg-control-bg px-12 text-text-default tr-text-ui placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:border-control-border-active focus-visible:bg-container-workspace-bg focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 export const STUDIO_SELECT_CLASS =
-	"h-control-m rounded-md border border-border-default bg-container-workspace-bg px-8 text-text-default tr-text-ui transition-colors hover:border-control-border-active focus-visible:border-control-border-active focus-visible:focus-ring";
+	"h-control-m min-w-0 rounded-md border border-transparent bg-control-bg px-8 text-text-default tr-text-metadata transition-colors hover:bg-control-bg-hovered focus-visible:border-control-border-active focus-visible:bg-container-workspace-bg focus-visible:focus-ring";
 
 export const STUDIO_TEXTAREA_CLASS =
-	"w-full min-w-0 rounded-md border border-border-default bg-container-workspace-bg p-12 text-text-default tr-code-text placeholder:text-text-subtle transition-colors hover:border-control-border-active focus-visible:border-control-border-active focus-visible:focus-ring";
+	"w-full min-w-0 rounded-md border border-transparent bg-control-bg p-12 text-text-default tr-code-text placeholder:text-text-subtle transition-colors hover:bg-control-bg-hovered focus-visible:border-control-border-active focus-visible:bg-container-workspace-bg focus-visible:focus-ring";
 
 export function openReportTab(params: {
 	workspaceId: string;

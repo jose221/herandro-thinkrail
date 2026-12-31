@@ -213,7 +213,10 @@ export function studioToolsExtension(pi: ExtensionAPI): void {
 		name: "report_create",
 		label: "Create Report",
 		description:
-			"Create a new Markdown report in ThinkRail Reports (linked to the current project or workspace so it is indexed with date/tags and ready for editorial PDF export). Embed captures using the media asset's `url` (e.g. `![Caption](/api/studio-media/...)`).",
+			"Create a new Markdown report in ThinkRail Reports (linked to the current project or workspace so it is indexed with date/tags and ready for editorial PDF export). " +
+			"ALWAYS use this tool whenever the user asks to generate a report (e.g. 'generame un reporte') unless they explicitly say not to save it ('no lo guardes' / 'don't save it'). " +
+			"If the user asks for a PDF report, create the report here FIRST and then export/generate the PDF from it (skip saving here only if they explicitly say 'no lo guardes'). " +
+			"Embed captures using the media asset's `url` (e.g. `![Caption](/api/studio-media/...)`).",
 		parameters: Type.Object({
 			title: Type.String({ minLength: 1, maxLength: 200 }),
 			content: Type.String({ description: "Full Markdown report content." }),
@@ -399,7 +402,9 @@ export function studioToolsExtension(pi: ExtensionAPI): void {
 		name: "presentation_create",
 		label: "Create Presentation",
 		description:
-			"Create a new ThinkRail PowerPoint-Lite presentation deck (1280×720 canvas). Supports curated themes, slide transitions, animations, text, images/captures, shapes, tables, native charts (bar/line/area/pie/donut/kpi), SVG, sandboxed iframes, and 2D canvas draw commands.",
+			"Create a new ThinkRail PowerPoint-Lite presentation deck (1280×720 canvas). Supports curated themes, slide transitions, animations, text, images/captures, shapes, tables, native charts (bar/line/area/pie/donut/kpi), SVG, sandboxed iframes, and 2D canvas draw commands. " +
+			"Always include concise spoken narration in each slide's `notes` field (explaining charts, tables, and key takeaways) so ThinkRail can narrate the presentation slide-by-slide without extra AI calls. " +
+			"If the user asks to create and present a deck ('creame una presentación y preséntamela'), set `open: true` and include complete slide `notes`.",
 		parameters: Type.Object({
 			title: Type.String({ minLength: 1, maxLength: 200 }),
 			subtitle: Type.Optional(Type.String({ maxLength: 300 })),

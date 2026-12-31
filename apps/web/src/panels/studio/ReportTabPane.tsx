@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Markdown } from "@/chat/Markdown";
 import { toast } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { ReadAloudButton } from "@/tts";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { stripUnsafeHtml, triggerFileDownload } from "../markdownReportExport";
 import { MediaPickerModal } from "./MediaPickerModal";
@@ -226,6 +227,8 @@ export function ReportTabPane({
 							{t("studio.reports.modeEdit")}
 						</Button>
 					</div>
+
+					<ReadAloudButton messageId={`report-${report.id}`} text={content} />
 
 					<Button
 						variant="outline"

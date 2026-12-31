@@ -6,6 +6,8 @@ import {
 	RiDatabase2Line,
 	RiDeleteBinLine,
 	RiEditLine,
+	RiEyeLine,
+	RiFileCopyLine,
 	RiGitForkLine,
 	RiGitMergeLine,
 	RiKey2Line,
@@ -31,14 +33,23 @@ import {
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuTrigger,
+} from "@thinkrail/ui/context-menu";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useState } from "react";
+import { copyText } from "@/lib";
 import { toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DbConnectionDialog } from "./DbConnectionDialog";
 import { DbSchemaDiffDialog } from "./DbSchemaDiffDialog";
 import { DbTableEditorDialog } from "./DbTableEditorDialog";
+import { defaultCountSql, defaultJoinSql } from "./queryTools";
 import { DB_ENGINE_SHORT, defaultSelectSql, openDbDiagramTab, openDbQueryTab } from "./shared";
 
 const ENV_BADGE_CLASS: Record<DbEnvironment, string> = {
@@ -55,6 +66,7 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 	const [items, setItems] = useState<DbConnectionListItem[]>([]);
 	const [schemas, setSchemas] = useState<Record<string, DbSchemaInfo>>({});
 	const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+	const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
 	const [loadingId, setLoadingId] = useState<string | null>(null);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [diffOpen, setDiffOpen] = useState(false);
@@ -162,8 +174,8 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 	}
 
 	return (
-		<div className="flex h-full min-h-0 flex-col bg-container-workspace-bg">
-			<div className="flex items-center justify-between gap-4 border-b border-border-muted px-8 py-6">
+		<div className="flex h-full min-h-0 flex-col bg-container-sidebar-bg">
+			<div className="flex items-center justify-between gap-4 px-8 py-8">
 				<div className="flex items-center gap-4">
 					<IconButton
 						variant="ghost"
@@ -233,7 +245,7 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 							return (
 								<div
 									key={profile.id}
-									className="overflow-hidden rounded-md border border-border-muted bg-container-elevated-bg"
+									className="overflow-hidden rounded-md bg-container-elevated-bg"
 								>
 									<div className="flex items-center gap-6 px-8 py-6 hover:bg-control-bg-hovered">
 										<button
@@ -334,7 +346,7 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 										</div>
 									</div>
 
-									<div className="flex items-center gap-8 border-t border-border-muted px-12 py-4 text-text-subtle tr-text-metadata">
+									<div className="flex items-center gap-8 px-12 pb-6 text-text-subtle tr-text-metadata">
 										<span className="flex items-center gap-4">
 											{profile.mode === "ssh" && <RiServerLine className="size-12" />}
 											{profile.mode === "ssh"
@@ -349,7 +361,7 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 									</div>
 
 									{isExpanded && (
-										<div className="flex flex-col border-t border-border-muted bg-container-workspace-bg px-8 py-6">
+										<div className="flex flex-col bg-container-workspace-bg px-8 py-8">
 											{isLoading ? (
 												<div className="px-8 py-4 text-text-subtle tr-text-metadata">
 													{t("db.connecting")}
@@ -373,64 +385,208 @@ export function DatabasePane({ workspaceId }: { workspaceId: string }) {
 																{t("db.action.refresh")}
 															</button>
 														</div>
-														{schemaInfo.tables.map((table) => (
-															<div key={`${table.schema}.${table.name}`} className="flex flex-col">
-																<div className="flex items-center gap-4 rounded-sm hover:bg-control-bg-hovered">
-																	<button
-																		type="button"
-																		onClick={() =>
-																			openDbQueryTab({
-																				workspaceId,
-																				connectionId: profile.id,
-																				connectionName: table.name,
-																				initialSql: defaultSelectSql(profile.engine, table),
-																			})
-																		}
-																		className="flex min-w-0 flex-1 items-center gap-6 px-6 py-4 text-left tr-text-metadata"
-																	>
-																		<RiTableLine className="size-14 shrink-0 text-text-muted" />
-																		<span className="truncate text-text-default">{table.name}</span>
-																		<span className="ml-auto text-text-subtle">{table.schema}</span>
-																	</button>
-																	{profile.engine !== "redis" && table.kind === "table" && (
-																		<IconButton
-																			variant="ghost"
-																			size="s"
-																			icon={RiEditLine}
-																			label={t("db.action.modifyTable")}
-																			onClick={() =>
-																				setEditingTable({
-																					connectionId: profile.id,
-																					engine: profile.engine,
-																					table,
-																				})
-																			}
-																		/>
-																	)}
-																</div>
-																<div className="ml-16 flex flex-col">
-																	{table.columns.slice(0, 6).map((col) => (
-																		<div
-																			key={col.name}
-																			className="flex items-center justify-between gap-6 px-6 py-2 tr-text-metadata"
-																		>
-																			<span className="flex min-w-0 items-center gap-4 truncate text-text-muted">
-																				{col.isPrimaryKey && (
-																					<RiKey2Line className="size-12 shrink-0 text-feedback-warning" />
+														{schemaInfo.tables.map((table) => {
+															const tableKey = `${profile.id}:${table.schema}.${table.name}`;
+															const isTableExpanded = Boolean(expandedTables[tableKey]);
+															const selectSql = defaultSelectSql(profile.engine, table);
+															return (
+																<div key={tableKey} className="flex flex-col">
+																	<ContextMenu>
+																		<ContextMenuTrigger asChild>
+																			<div className="flex items-center gap-2 rounded-sm hover:bg-control-bg-hovered">
+																				<button
+																					type="button"
+																					onClick={() =>
+																						setExpandedTables((prev) => ({
+																							...prev,
+																							[tableKey]: !prev[tableKey],
+																						}))
+																					}
+																					onDoubleClick={() =>
+																						openDbQueryTab({
+																							workspaceId,
+																							connectionId: profile.id,
+																							connectionName: table.name,
+																							initialSql: selectSql,
+																						})
+																					}
+																					className="flex min-w-0 flex-1 items-center gap-6 px-6 py-4 text-left tr-text-metadata"
+																				>
+																					{isTableExpanded ? (
+																						<RiArrowDownSLine className="size-12 shrink-0 text-text-subtle" />
+																					) : (
+																						<RiArrowRightSLine className="size-12 shrink-0 text-text-subtle" />
+																					)}
+																					<RiTableLine className="size-14 shrink-0 text-text-muted" />
+																					<span className="truncate text-text-default">
+																						{table.name}
+																					</span>
+																					<span className="ml-auto shrink-0 rounded-sm bg-control-bg px-4 text-text-subtle">
+																						{table.columns.length}
+																					</span>
+																				</button>
+																				<IconButton
+																					variant="ghost"
+																					size="s"
+																					icon={RiEyeLine}
+																					label={t("db.action.viewData")}
+																					onClick={() =>
+																						openDbQueryTab({
+																							workspaceId,
+																							connectionId: profile.id,
+																							connectionName: table.name,
+																							initialSql: selectSql,
+																						})
+																					}
+																				/>
+																				{profile.engine !== "redis" && table.kind === "table" && (
+																					<IconButton
+																						variant="ghost"
+																						size="s"
+																						icon={RiEditLine}
+																						label={t("db.action.modifyTable")}
+																						onClick={() =>
+																							setEditingTable({
+																								connectionId: profile.id,
+																								engine: profile.engine,
+																								table,
+																							})
+																						}
+																					/>
 																				)}
-																				{col.isForeignKey && (
-																					<RiLinkM className="size-12 shrink-0 text-text-subtle" />
-																				)}
-																				<span className="truncate">{col.name}</span>
-																			</span>
-																			<span className="shrink-0 text-text-subtle tr-code-text">
-																				{col.type}
-																			</span>
+																			</div>
+																		</ContextMenuTrigger>
+																		<ContextMenuContent>
+																			<ContextMenuItem
+																				onSelect={() =>
+																					openDbQueryTab({
+																						workspaceId,
+																						connectionId: profile.id,
+																						connectionName: table.name,
+																						initialSql: selectSql,
+																					})
+																				}
+																			>
+																				<RiEyeLine className="size-14" />
+																				{t("db.action.viewData")}
+																			</ContextMenuItem>
+																			{profile.engine !== "redis" && table.kind === "table" ? (
+																				<ContextMenuItem
+																					onSelect={() =>
+																						setEditingTable({
+																							connectionId: profile.id,
+																							engine: profile.engine,
+																							table,
+																						})
+																					}
+																				>
+																					<RiEditLine className="size-14" />
+																					{t("db.action.modifyTable")}
+																				</ContextMenuItem>
+																			) : null}
+																			<ContextMenuItem
+																				onSelect={() =>
+																					openDbQueryTab({
+																						workspaceId,
+																						connectionId: profile.id,
+																						connectionName: `${table.name} JOIN`,
+																						initialSql: defaultJoinSql(
+																							profile.engine,
+																							table,
+																							schemaInfo.tables,
+																						),
+																					})
+																				}
+																			>
+																				<RiGitMergeLine className="size-14" />
+																				{t("db.action.buildJoin")}
+																			</ContextMenuItem>
+																			<ContextMenuItem
+																				onSelect={() =>
+																					openDbQueryTab({
+																						workspaceId,
+																						connectionId: profile.id,
+																						connectionName: `COUNT ${table.name}`,
+																						initialSql: defaultCountSql(profile.engine, table),
+																					})
+																				}
+																			>
+																				<RiDatabase2Line className="size-14" />
+																				{t("db.action.countRows")}
+																			</ContextMenuItem>
+																			<ContextMenuSeparator />
+																			<ContextMenuItem
+																				onSelect={() =>
+																					openDbQueryTab({
+																						workspaceId,
+																						connectionId: profile.id,
+																						connectionName: profile.name,
+																					})
+																				}
+																			>
+																				<RiCodeSSlashLine className="size-14" />
+																				{t("db.action.newScript")}
+																			</ContextMenuItem>
+																			<ContextMenuItem
+																				onSelect={() =>
+																					openDbDiagramTab({
+																						workspaceId,
+																						connectionId: profile.id,
+																						connectionName: profile.name,
+																						schema: table.schema,
+																					})
+																				}
+																			>
+																				<RiGitForkLine className="size-14" />
+																				{t("db.action.openDiagram")}
+																			</ContextMenuItem>
+																			<ContextMenuSeparator />
+																			<ContextMenuItem
+																				onSelect={() => {
+																					void copyText(`${table.schema}.${table.name}`);
+																					toast.info(t("db.action.copiedTableName"));
+																				}}
+																			>
+																				<RiFileCopyLine className="size-14" />
+																				{t("db.action.copyTableName")}
+																			</ContextMenuItem>
+																			<ContextMenuItem
+																				onSelect={() => {
+																					void copyText(selectSql);
+																					toast.info(t("db.action.copiedSql"));
+																				}}
+																			>
+																				<RiFileCopyLine className="size-14" />
+																				{t("db.action.copySelectSql")}
+																			</ContextMenuItem>
+																		</ContextMenuContent>
+																	</ContextMenu>
+																	{isTableExpanded ? (
+																		<div className="mb-4 ml-16 flex flex-col rounded-sm bg-container-elevated-bg py-2">
+																			{table.columns.map((col) => (
+																				<div
+																					key={col.name}
+																					className="flex items-center justify-between gap-6 px-8 py-2 tr-text-metadata"
+																				>
+																					<span className="flex min-w-0 items-center gap-4 truncate text-text-muted">
+																						{col.isPrimaryKey && (
+																							<RiKey2Line className="size-12 shrink-0 text-feedback-warning" />
+																						)}
+																						{col.isForeignKey && (
+																							<RiLinkM className="size-12 shrink-0 text-text-subtle" />
+																						)}
+																						<span className="truncate">{col.name}</span>
+																					</span>
+																					<span className="shrink-0 text-text-subtle tr-code-text">
+																						{col.type}
+																					</span>
+																				</div>
+																			))}
 																		</div>
-																	))}
+																	) : null}
 																</div>
-															</div>
-														))}
+															);
+														})}
 													</>
 												)
 											) : null}

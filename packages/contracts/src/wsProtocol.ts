@@ -5,6 +5,7 @@ import type {
 	DbConnectionProfile,
 	DbConnectionStatus,
 	DbDetectedConfig,
+	DbEngine,
 	DbExplainResult,
 	DbHistoryEntry,
 	DbQueryResult,
@@ -816,6 +817,20 @@ export const WS_METHODS = {
 	speechCancelInstall: "speech.cancelInstall",
 	speechRemove: "speech.remove",
 	speechCleanTranscript: "speech.cleanTranscript",
+	ttsStatus: "tts.status",
+	ttsSynthesize: "tts.synthesize",
+	ttsSynthesizeLocal: "tts.synthesizeLocal",
+	ttsCancelSynthesis: "tts.cancelSynthesis",
+	ttsPrepareTables: "tts.prepareTables",
+	ttsDownloadModel: "tts.downloadModel",
+	ttsCancelDownload: "tts.cancelDownload",
+	ttsSetHfToken: "tts.setHfToken",
+	ttsSetConfig: "tts.setConfig",
+	ttsDictList: "tts.dictList",
+	ttsDictUpsert: "tts.dictUpsert",
+	ttsDictDelete: "tts.dictDelete",
+	ttsDictClear: "tts.dictClear",
+	ttsRemoveModel: "tts.removeModel",
 	sessionCreate: "session.create",
 	sessionPrompt: "session.prompt",
 	sessionSteer: "session.steer",
@@ -1041,6 +1056,7 @@ export const WS_METHODS = {
 	dbSavedList: "db.saved.list",
 	dbSavedSave: "db.saved.save",
 	dbSavedDelete: "db.saved.delete",
+	dbAiGenerateSql: "db.ai.generateSql",
 	dbSchemaDiff: "db.schema.diff",
 	dbConfigDetect: "db.config.detect",
 	dbTableSample: "db.table.sample",
@@ -2145,6 +2161,190 @@ export interface WsMethodMap {
 		};
 		result: { text: string };
 	};
+	"tts.status": {
+		params: Record<string, never>;
+		result: {
+			hasHfToken: boolean;
+			config: {
+				enabled: boolean;
+				mode: "openai" | "local";
+				openaiBaseUrl: string;
+				openaiApiKey: string;
+				openaiModel: string;
+				openaiVoice: string;
+				spanishModelId: string;
+				spanishVoice: string;
+				englishModelId: string;
+				englishVoice: string;
+				autoLanguage: boolean;
+				readTablesAndCharts: boolean;
+				tableModel: string | null;
+				tableThinking: ThinkingLevel;
+				tableAcp: AcpModelSelection | null;
+			};
+			hardware: {
+				platform: string;
+				arch: string;
+				totalRamGb: number;
+				freeRamGb: number;
+				appleSilicon: boolean;
+				hasNvidiaGpu: boolean;
+				summary: string;
+			};
+			models: Array<{
+				id: string;
+				name: string;
+				org: string;
+				hfUrl: string;
+				hfRepo: string;
+				requiresHfToken: boolean;
+				languages: Array<"es" | "en">;
+				multilingualNote: string;
+				quantization: "q8" | "int8" | "fp16" | "fp32";
+				diskMb: number;
+				avgRamMb: number;
+				minRamGb: number;
+				recommendedRamGb: number;
+				prefersGpu: boolean;
+				speakers: string[];
+				speakerLabels?: Record<string, string> | undefined;
+				license: string;
+				installCommand: string;
+				installed: boolean;
+				downloadState: "idle" | "downloading" | "error";
+				downloadPhase?: "listing" | "downloading" | "installing" | "done" | "error" | undefined;
+				downloadProgress?: number | undefined;
+				downloadFile?: string | undefined;
+				downloadedBytes?: number | undefined;
+				totalBytes?: number | undefined;
+				completedFiles?: number | undefined;
+				totalFiles?: number | undefined;
+				downloadError?: string | undefined;
+				needsHfToken?: boolean | undefined;
+				compatibility: "optimal" | "ok" | "warning";
+				compatibilityReason: string;
+			}>;
+		};
+	};
+	"tts.downloadModel": {
+		params: { id: string };
+		result: { ok: boolean; needsHfToken?: boolean | undefined; error?: string | undefined };
+	};
+	"tts.cancelDownload": { params: { id: string }; result: Ack };
+	"tts.setHfToken": {
+		params: { token: string };
+		result: { ok: boolean; hasHfToken: boolean };
+	};
+	"tts.setConfig": {
+		params: Partial<{
+			enabled: boolean;
+			mode: "openai" | "local";
+			openaiBaseUrl: string;
+			openaiApiKey: string;
+			openaiModel: string;
+			openaiVoice: string;
+			spanishModelId: string;
+			spanishVoice: string;
+			englishModelId: string;
+			englishVoice: string;
+			autoLanguage: boolean;
+			readTablesAndCharts: boolean;
+			tableModel: string | null;
+			tableThinking: ThinkingLevel;
+			tableAcp: AcpModelSelection | null;
+		}>;
+		result: {
+			enabled: boolean;
+			mode: "openai" | "local";
+			openaiBaseUrl: string;
+			openaiApiKey: string;
+			openaiModel: string;
+			openaiVoice: string;
+			spanishModelId: string;
+			spanishVoice: string;
+			englishModelId: string;
+			englishVoice: string;
+			autoLanguage: boolean;
+			readTablesAndCharts: boolean;
+			tableModel: string | null;
+			tableThinking: ThinkingLevel;
+			tableAcp: AcpModelSelection | null;
+		};
+	};
+	"tts.synthesize": {
+		params: {
+			baseUrl: string;
+			apiKey?: string | undefined;
+			model: string;
+			voice: string;
+			input: string;
+		};
+		result: { audioBase64: string; mimeType: string };
+	};
+	"tts.synthesizeLocal": {
+		params: {
+			modelId: string;
+			voice: string;
+			language: "auto" | "es" | "en";
+			input: string;
+		};
+		result: { audioBase64: string; mimeType: string };
+	};
+	"tts.cancelSynthesis": {
+		params: Record<string, never>;
+		result: Ack;
+	};
+	"tts.prepareTables": {
+		params: {
+			text: string;
+			workspaceId?: string | undefined;
+			model?: string | undefined;
+			thinking?: ThinkingLevel | undefined;
+			acp?: AcpModelSelection | undefined;
+		};
+		result: { text: string };
+	};
+	"tts.dictList": {
+		params: Record<string, never>;
+		result: {
+			fileBytes: number;
+			messageCount: number;
+			esToEn: Record<string, string>;
+			enToEs: Record<string, string>;
+			fixes: Record<string, string>;
+		};
+	};
+	"tts.dictUpsert": {
+		params: { dict: "esToEn" | "enToEs" | "fixes"; term: string; spoken: string };
+		result: {
+			fileBytes: number;
+			messageCount: number;
+			esToEn: Record<string, string>;
+			enToEs: Record<string, string>;
+			fixes: Record<string, string>;
+		};
+	};
+	"tts.dictDelete": {
+		params: { dict: "esToEn" | "enToEs" | "fixes"; term: string };
+		result: {
+			fileBytes: number;
+			messageCount: number;
+			esToEn: Record<string, string>;
+			enToEs: Record<string, string>;
+			fixes: Record<string, string>;
+		};
+	};
+	"tts.dictClear": {
+		params: { scope: "all" | "messages" | "esToEn" | "enToEs" | "fixes" };
+		result: {
+			fileBytes: number;
+			messageCount: number;
+			esToEn: Record<string, string>;
+			enToEs: Record<string, string>;
+			fixes: Record<string, string>;
+		};
+	};
+	"tts.removeModel": { params: { id: string }; result: Ack };
 	"session.create": {
 		params: {
 			workspaceId: string;
@@ -2876,6 +3076,20 @@ export interface WsMethodMap {
 	};
 	"db.saved.save": { params: { input: DbSavedQueryInput }; result: DbSavedQuery };
 	"db.saved.delete": { params: { id: string }; result: Ack };
+	"db.ai.generateSql": {
+		params: {
+			engine: DbEngine;
+			schemaSummary: string;
+			request: string;
+			currentSql?: string | undefined;
+			lastError?: string | undefined;
+			workspaceId?: string | undefined;
+			model?: string | undefined;
+			thinking?: ThinkingLevel | undefined;
+			acp?: AcpModelSelection | undefined;
+		};
+		result: { sql: string | null };
+	};
 	"db.schema.diff": {
 		params: { sourceId: string; targetId: string; schema?: string };
 		result: DbSchemaDiffResult;

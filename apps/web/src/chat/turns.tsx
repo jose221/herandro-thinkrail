@@ -37,6 +37,7 @@ import {
 } from "react";
 import { CustomIcon } from "@/components/CustomIcon";
 import { parseSkillInvocation, projectRelativePath, type SkillInvocation, userText } from "@/lib";
+import { ReadAloudButton } from "@/tts";
 import { ActivityGroup } from "./ActivityGroup";
 import {
 	type AssistantFailure,
@@ -283,6 +284,11 @@ function MessageWithCopy({
 				side === "right" && USER_SIDE_UNBOUNDED_CLAMP,
 			)}
 		>
+			{messageRole === "assistant" && copyable ? (
+				<div className="mb-2 flex items-center gap-4">
+					<ReadAloudButton messageId={getText().slice(0, 48)} text={getText()} />
+				</div>
+			) : null}
 			{children}
 			{copyable ? (
 				<CopyButton

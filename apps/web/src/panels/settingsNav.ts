@@ -24,6 +24,7 @@ import {
 	RiSparklingLine,
 	RiTerminalBoxLine,
 	RiTranslate2,
+	RiVolumeUpLine,
 } from "@remixicon/react";
 import {
 	ACP_PROTOCOL_VERSION,
@@ -142,6 +143,11 @@ const NAV_GROUPS: SettingsNavGroup[] = [
 				label: "settings.nav.voice",
 				icon: RiMicLine,
 				requiresProtocolVersion: SPEECH_PROTOCOL_VERSION,
+			},
+			{
+				id: SettingsSection.VoiceOutput,
+				label: "settings.nav.voiceOutput",
+				icon: RiVolumeUpLine,
 			},
 			{ id: SettingsSection.Terminal, label: "settings.nav.terminal", icon: RiTerminalBoxLine },
 		],

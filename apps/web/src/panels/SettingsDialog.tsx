@@ -64,6 +64,7 @@ import { TemplatesSettings } from "./TemplatesSettings";
 import { TerminalSettings } from "./TerminalSettings";
 import { TextFontsSettings } from "./TextFontsSettings";
 import { useProviderStatus } from "./useProviderStatus";
+import { VoiceOutputPage } from "./VoiceOutputSettings";
 import { VoiceSettings } from "./VoiceSettings";
 import { WorkspacesSettings } from "./WorkspacesSettings";
 
@@ -122,6 +123,8 @@ function sectionContent(section: SettingsSection, injected: SectionContent): Rea
 			return <TerminalSettings />;
 		case SettingsSection.Voice:
 			return <VoiceSettings />;
+		case SettingsSection.VoiceOutput:
+			return <VoiceOutputPage />;
 		case SettingsSection.Workspaces:
 			return <WorkspacesSettings />;
 		case SettingsSection.Github:

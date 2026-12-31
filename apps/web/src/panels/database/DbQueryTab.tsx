@@ -1,11 +1,14 @@
 import {
 	RiArrowLeftSLine,
 	RiArrowRightSLine,
+	RiBarChartLine,
 	RiBookmarkLine,
+	RiBracesLine,
 	RiDeleteBinLine,
 	RiDownloadLine,
 	RiFileCopyLine,
 	RiFileTextLine,
+	RiFilter3Line,
 	RiHistoryLine,
 	RiLockLine,
 	RiPlayFill,
@@ -33,7 +36,15 @@ import { selectWorkspaceById, toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { openReportTab } from "../studio/shared";
 import { DbAiPromptBar } from "./DbAiPromptBar";
-import { DB_ENGINE_SHORT, DB_INPUT_CLASS, DB_TEXTAREA_CLASS } from "./shared";
+import { DbChartView } from "./DbChartView";
+import {
+	buildStructuredQuery,
+	checkQuerySyntax,
+	getQueryCompletions,
+	type QuerySuggestion,
+	tokenizeQuery,
+} from "./queryTools";
+import { DB_ENGINE_SHORT, DB_INPUT_CLASS } from "./shared";
 
 const PAGE_SIZES = [50, 100, 250, 500] as const;
 
@@ -90,7 +101,9 @@ export function DbQueryTab({
 	const [explaining, setExplaining] = useState(false);
 	const [result, setResult] = useState<DbQueryResult | null>(null);
 	const [explain, setExplain] = useState<DbExplainResult | null>(null);
-	const [activeView, setActiveView] = useState<"results" | "plan" | "console">("results");
+	const [activeView, setActiveView] = useState<"results" | "json" | "chart" | "plan" | "console">(
+		"results",
+	);
 	const [error, setError] = useState<string | null>(null);
 	const [history, setHistory] = useState<DbHistoryEntry[]>([]);
 	const [tables, setTables] = useState<DbTableInfo[]>([]);
@@ -102,6 +115,21 @@ export function DbQueryTab({
 	const [dryRun, setDryRun] = useState(false);
 	const [rowFilter, setRowFilter] = useState("");
 	const [showAi, setShowAi] = useState(false);
+	const [showBuilder, setShowBuilder] = useState(false);
+	const [builderTable, setBuilderTable] = useState("");
+	const [builderJoinType, setBuilderJoinType] = useState<
+		"none" | "INNER JOIN" | "LEFT JOIN" | "RIGHT JOIN"
+	>("none");
+	const [builderJoinTable, setBuilderJoinTable] = useState("");
+	const [builderGroupBy, setBuilderGroupBy] = useState("");
+	const [builderAgg, setBuilderAgg] = useState<"none" | "COUNT(*)" | "SUM" | "AVG" | "MIN" | "MAX">(
+		"none",
+	);
+	const [builderAggCol, setBuilderAggCol] = useState("");
+	const [builderWhere, setBuilderWhere] = useState("");
+	const [cursorPos, setCursorPos] = useState(0);
+	const [showCompletions, setShowCompletions] = useState(false);
+	const [completionIndex, setCompletionIndex] = useState(0);
 	const [sortCol, setSortCol] = useState<string | null>(null);
 	const [sortAsc, setSortAsc] = useState(true);
 
@@ -276,13 +304,99 @@ export function DbQueryTab({
 		[connectionId, sql],
 	);
 
+	const activeEngine = activeConnection?.profile.engine ?? "postgres";
+
+	const completions = useMemo(
+		() => (showCompletions ? getQueryCompletions(activeEngine, sql, cursorPos, tables) : []),
+		[activeEngine, cursorPos, showCompletions, sql, tables],
+	);
+
+	const syntaxIssues = useMemo(() => checkQuerySyntax(activeEngine, sql), [activeEngine, sql]);
+	const highlightedTokens = useMemo(() => tokenizeQuery(activeEngine, sql), [activeEngine, sql]);
+
+	const ensureTablesLoaded = useCallback(() => {
+		if (tables.length > 0 || !connectionId) return;
+		void getTransport()
+			.request("db.schema.inspect", { id: connectionId })
+			.then((info) => setTables(info.tables))
+			.catch(() => {});
+	}, [connectionId, tables.length]);
+
+	const applyCompletion = (item: QuerySuggestion) => {
+		const before = sql.slice(0, cursorPos);
+		const after = sql.slice(cursorPos);
+		const tokenMatch = /([A-Za-z0-9_"`[\]-]+)$/.exec(before);
+		const tokenLen = tokenMatch?.[1]?.length ?? 0;
+		const nextBefore = before.slice(0, before.length - tokenLen) + item.label;
+		setSql(nextBefore + after);
+		setCursorPos(nextBefore.length);
+		setShowCompletions(false);
+		setCompletionIndex(0);
+	};
+
+	const insertBuilderSql = () => {
+		const primary = tables.find((tbl) => `${tbl.schema}.${tbl.name}` === builderTable) ?? tables[0];
+		if (!primary) return;
+		const joinTbl =
+			builderJoinType !== "none"
+				? (tables.find((tbl) => `${tbl.schema}.${tbl.name}` === builderJoinTable) ?? null)
+				: null;
+		const built = buildStructuredQuery(activeEngine, {
+			table: primary,
+			columns: [],
+			joinType: builderJoinType,
+			joinTable: joinTbl,
+			where: builderWhere,
+			groupBy: builderGroupBy,
+			aggregate: builderAgg,
+			aggregateCol: builderAggCol,
+			limit,
+		});
+		setSql(built);
+		setShowBuilder(false);
+	};
+
 	const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
 			event.preventDefault();
+			setShowCompletions(false);
 			if (event.shiftKey) {
 				void runExplain(false);
 			} else {
 				void executeQuery(0);
+			}
+			return;
+		}
+		if (event.ctrlKey && event.key === " ") {
+			event.preventDefault();
+			ensureTablesLoaded();
+			setCursorPos(event.currentTarget.selectionStart ?? sql.length);
+			setShowCompletions(true);
+			setCompletionIndex(0);
+			return;
+		}
+		if (showCompletions && completions.length > 0) {
+			if (event.key === "ArrowDown") {
+				event.preventDefault();
+				setCompletionIndex((i) => (i + 1) % completions.length);
+				return;
+			}
+			if (event.key === "ArrowUp") {
+				event.preventDefault();
+				setCompletionIndex((i) => (i - 1 + completions.length) % completions.length);
+				return;
+			}
+			if (event.key === "Tab" || event.key === "Enter") {
+				const picked = completions[completionIndex] ?? completions[0];
+				if (picked) {
+					event.preventDefault();
+					applyCompletion(picked);
+					return;
+				}
+			}
+			if (event.key === "Escape") {
+				event.preventDefault();
+				setShowCompletions(false);
 			}
 		}
 	};
@@ -394,10 +508,24 @@ export function DbQueryTab({
 							</option>
 						))}
 					</select>
-					<Button variant={showAi ? "primary" : "outline"} size="s" onClick={openAiBar}>
-						<RiSparklingLine className="size-12" />
-						{t("db.ai.button")}
+					<Button
+						variant={showBuilder ? "primary" : "ghost"}
+						size="s"
+						onClick={() => {
+							ensureTablesLoaded();
+							setShowBuilder((v) => !v);
+						}}
+					>
+						<RiFilter3Line className="size-12" />
+						{t("db.query.builder")}
 					</Button>
+					<IconButton
+						variant={showAi ? "primary" : "outline"}
+						size="s"
+						icon={RiSparklingLine}
+						label={t("db.ai.button")}
+						onClick={openAiBar}
+					/>
 					<IconButton
 						variant="ghost"
 						size="s"
@@ -436,11 +564,119 @@ export function DbQueryTab({
 					currentSql={sql}
 					lastError={error}
 					recentEntries={history}
+					onApplySql={(nextSql) => setSql(nextSql)}
 					onClose={() => setShowAi(false)}
 				/>
 			)}
 
-			<div className="relative border-b border-border-muted p-12">
+			{showBuilder ? (
+				<div className="mx-12 mt-8 flex flex-wrap items-end gap-8 rounded-md bg-container-elevated-bg p-12 tr-text-metadata">
+					<label className="flex flex-col gap-4 text-text-muted">
+						<span>{t("db.query.builderTable")}</span>
+						<select
+							value={builderTable || (tables[0] ? `${tables[0].schema}.${tables[0].name}` : "")}
+							onChange={(e) => setBuilderTable(e.currentTarget.value)}
+							className={cn(DB_INPUT_CLASS, "h-control-s w-160")}
+						>
+							{tables.map((tbl) => (
+								<option key={`${tbl.schema}.${tbl.name}`} value={`${tbl.schema}.${tbl.name}`}>
+									{tbl.name}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex flex-col gap-4 text-text-muted">
+						<span>{t("db.query.builderJoin")}</span>
+						<select
+							value={builderJoinType}
+							onChange={(e) =>
+								setBuilderJoinType(
+									e.currentTarget.value as "none" | "INNER JOIN" | "LEFT JOIN" | "RIGHT JOIN",
+								)
+							}
+							className={cn(DB_INPUT_CLASS, "h-control-s w-128")}
+						>
+							<option value="none">{t("db.query.builderNone")}</option>
+							<option value="INNER JOIN">INNER JOIN</option>
+							<option value="LEFT JOIN">LEFT JOIN</option>
+							<option value="RIGHT JOIN">RIGHT JOIN</option>
+						</select>
+					</label>
+					{builderJoinType !== "none" ? (
+						<label className="flex flex-col gap-4 text-text-muted">
+							<span>→ {t("db.query.builderTable")}</span>
+							<select
+								value={
+									builderJoinTable || (tables[1] ? `${tables[1].schema}.${tables[1].name}` : "")
+								}
+								onChange={(e) => setBuilderJoinTable(e.currentTarget.value)}
+								className={cn(DB_INPUT_CLASS, "h-control-s w-160")}
+							>
+								{tables.map((tbl) => (
+									<option key={`${tbl.schema}.${tbl.name}`} value={`${tbl.schema}.${tbl.name}`}>
+										{tbl.name}
+									</option>
+								))}
+							</select>
+						</label>
+					) : null}
+					<label className="flex flex-col gap-4 text-text-muted">
+						<span>{t("db.query.builderGroupBy")}</span>
+						<input
+							value={builderGroupBy}
+							onChange={(e) => setBuilderGroupBy(e.currentTarget.value)}
+							placeholder="column"
+							className={cn(DB_INPUT_CLASS, "h-control-s w-128")}
+						/>
+					</label>
+					<label className="flex flex-col gap-4 text-text-muted">
+						<span>{t("db.query.builderAggregate")}</span>
+						<select
+							value={builderAgg}
+							onChange={(e) =>
+								setBuilderAgg(
+									e.currentTarget.value as "none" | "COUNT(*)" | "SUM" | "AVG" | "MIN" | "MAX",
+								)
+							}
+							className={cn(DB_INPUT_CLASS, "h-control-s w-128")}
+						>
+							<option value="none">{t("db.query.builderNone")}</option>
+							<option value="COUNT(*)">COUNT(*)</option>
+							<option value="SUM">SUM</option>
+							<option value="AVG">AVG</option>
+							<option value="MIN">MIN</option>
+							<option value="MAX">MAX</option>
+						</select>
+					</label>
+					{builderAgg !== "none" && builderAgg !== "COUNT(*)" ? (
+						<input
+							value={builderAggCol}
+							onChange={(e) => setBuilderAggCol(e.currentTarget.value)}
+							placeholder="amount"
+							className={cn(DB_INPUT_CLASS, "h-control-s w-128")}
+						/>
+					) : null}
+					<label className="flex min-w-160 flex-1 flex-col gap-4 text-text-muted">
+						<span>{t("db.query.builderWhere")}</span>
+						<input
+							value={builderWhere}
+							onChange={(e) => setBuilderWhere(e.currentTarget.value)}
+							placeholder="status = 'active'"
+							className={cn(DB_INPUT_CLASS, "h-control-s")}
+						/>
+					</label>
+					<Button
+						variant="primary"
+						size="s"
+						disabled={tables.length === 0}
+						onClick={insertBuilderSql}
+					>
+						{t("db.query.builderInsert")}
+					</Button>
+				</div>
+			) : null}
+
+			<div className="relative p-12">
 				{showSavePrompt ? (
 					<div className="mb-8 flex items-center gap-8">
 						<input
@@ -465,18 +701,97 @@ export function DbQueryTab({
 						</Button>
 					</div>
 				) : null}
-				<textarea
-					className={cn(DB_TEXTAREA_CLASS, "h-[140px] resize-y")}
-					value={sql}
-					onChange={(e) => setSql(e.target.value)}
-					onKeyDown={handleKeyDown}
-					placeholder={
-						activeConnection?.profile.engine === "redis"
-							? t("db.query.redisPlaceholder")
-							: t("db.query.sqlPlaceholder")
-					}
-					spellCheck={false}
-				/>
+				<div className="relative h-[140px] w-full overflow-hidden rounded-md bg-control-bg focus-within:ring-1 focus-within:ring-control-border-active">
+					<pre
+						aria-hidden
+						className="pointer-events-none absolute inset-0 overflow-auto whitespace-pre-wrap break-words p-12 tr-code-text"
+					>
+						{highlightedTokens.map((tok, i) => (
+							<span
+								key={i}
+								className={
+									tok.kind === "keyword"
+										? "text-primary"
+										: tok.kind === "string"
+											? "text-feedback-success"
+											: tok.kind === "number"
+												? "text-feedback-warning"
+												: tok.kind === "comment"
+													? "text-text-subtle"
+													: tok.kind === "punct"
+														? "text-text-muted"
+														: "text-text-default"
+								}
+							>
+								{tok.text}
+							</span>
+						))}
+						{"\n"}
+					</pre>
+					<textarea
+						className="relative h-full w-full resize-none whitespace-pre-wrap break-words bg-transparent p-12 text-transparent caret-text-default tr-code-text placeholder:text-text-subtle focus:outline-none"
+						value={sql}
+						onChange={(e) => {
+							const next = e.target.value;
+							const pos = e.target.selectionStart ?? next.length;
+							setSql(next);
+							setCursorPos(pos);
+							ensureTablesLoaded();
+							setShowCompletions(true);
+							setCompletionIndex(0);
+						}}
+						onBlur={() => setTimeout(() => setShowCompletions(false), 120)}
+						onKeyDown={handleKeyDown}
+						placeholder={
+							activeConnection?.profile.engine === "redis"
+								? t("db.query.redisPlaceholder")
+								: t("db.query.sqlPlaceholder")
+						}
+						spellCheck={false}
+					/>
+				</div>
+				{showCompletions && completions.length > 0 ? (
+					<div className="absolute left-12 bottom-12 z-20 flex max-h-[180px] w-[300px] translate-y-full flex-col overflow-y-auto rounded-md bg-container-elevated-bg p-4 shadow-lg">
+						{completions.map((item, idx) => (
+							<button
+								key={`${item.kind}:${item.label}`}
+								type="button"
+								onMouseDown={(e) => {
+									e.preventDefault();
+									applyCompletion(item);
+								}}
+								className={cn(
+									"flex items-center justify-between gap-8 rounded-sm px-8 py-4 text-left tr-text-metadata",
+									idx === completionIndex
+										? "bg-control-bg-selected text-text-default"
+										: "text-text-muted hover:bg-control-bg-hovered",
+								)}
+							>
+								<span className="truncate tr-code-text">{item.label}</span>
+								<span className="shrink-0 text-text-subtle">
+									{item.detail ? item.detail : item.kind}
+								</span>
+							</button>
+						))}
+					</div>
+				) : null}
+				{syntaxIssues.length > 0 ? (
+					<div className="mt-6 flex flex-wrap gap-8 tr-text-metadata">
+						{syntaxIssues.map((issue) => (
+							<span
+								key={issue.message}
+								className={cn(
+									"rounded-sm px-6 py-2",
+									issue.severity === "error"
+										? "bg-feedback-error-subtle text-feedback-error"
+										: "bg-feedback-warning-subtle text-feedback-warning",
+								)}
+							>
+								{issue.message}
+							</span>
+						))}
+					</div>
+				) : null}
 				{showSaved && (
 					<div className="absolute right-12 top-12 z-20 flex max-h-[260px] w-[380px] flex-col overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-8">
 						<div className="mb-4 text-text-muted tr-text-metadata">{t("db.saved.title")}</div>
@@ -551,6 +866,32 @@ export function DbQueryTab({
 						)}
 					>
 						{t("db.query.results")}
+					</button>
+					<button
+						type="button"
+						onClick={() => setActiveView("json")}
+						className={cn(
+							"inline-flex items-center gap-4 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+							activeView === "json"
+								? "bg-control-bg-hovered text-text-default"
+								: "text-text-muted hover:text-text-default",
+						)}
+					>
+						<RiBracesLine className="size-12" />
+						{t("db.query.json")}
+					</button>
+					<button
+						type="button"
+						onClick={() => setActiveView("chart")}
+						className={cn(
+							"inline-flex items-center gap-4 rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+							activeView === "chart"
+								? "bg-control-bg-hovered text-text-default"
+								: "text-text-muted hover:text-text-default",
+						)}
+					>
+						<RiBarChartLine className="size-12" />
+						{t("db.query.chart")}
 					</button>
 					<button
 						type="button"
@@ -701,6 +1042,39 @@ export function DbQueryTab({
 									)}
 								</div>
 							))}
+						</div>
+					)
+				) : activeView === "json" ? (
+					result ? (
+						<div className="flex h-full flex-col gap-8 p-12">
+							<div className="flex justify-end">
+								<Button
+									variant="ghost"
+									size="s"
+									onClick={() => {
+										void copyText(JSON.stringify(sortedRows, null, 2));
+										toast.info(t("db.query.jsonCopied"));
+									}}
+								>
+									<RiFileCopyLine className="size-12" />
+									{t("db.query.copyJson")}
+								</Button>
+							</div>
+							<pre className="min-h-0 flex-1 overflow-auto rounded-md bg-container-elevated-bg p-12 text-text-default tr-code-text">
+								{JSON.stringify(sortedRows, null, 2)}
+							</pre>
+						</div>
+					) : (
+						<div className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui">
+							{t("db.query.emptyHint")}
+						</div>
+					)
+				) : activeView === "chart" ? (
+					result ? (
+						<DbChartView columns={result.columns} rows={sortedRows} />
+					) : (
+						<div className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui">
+							{t("db.query.emptyHint")}
 						</div>
 					)
 				) : activeView === "plan" ? (

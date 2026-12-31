@@ -179,12 +179,18 @@ import {
 } from "../artifacts";
 import {
 	buildCommitMessageRequest,
+	buildDbCopilotRequest,
 	buildPrDescriptionPrompt,
+	buildTtsTablesPrompt,
 	buildVoiceCleanupRequest,
 	cleanCommitMessage,
+	cleanDbCopilotSql,
 	cleanVoiceTranscript,
 	cleanVoiceTranscriptOutput,
+	generateDbCopilotSql,
 	PR_DESCRIPTION_SYSTEM,
+	parsePreparedTtsResponse,
+	prepareTtsTablesText,
 	suggestCommitMessage,
 	suggestPrDescription,
 	toPrDescription,
@@ -565,6 +571,29 @@ import {
 	type TodoReviewRecord,
 	updateTodo,
 } from "../todos";
+import {
+	applyPronunciationDictionaries,
+	cancelTtsModelDownload,
+	clearPronunciationCache,
+	deletePronunciationEntry,
+	detectTtsHardware,
+	evaluateTtsCompatibility,
+	getCachedPreparedMessage,
+	getPronunciationDictSnapshot,
+	getTtsModelRuntime,
+	hasHfTokenConfigured,
+	isTtsModelInstalled,
+	readTtsHostConfig,
+	removeTtsModel,
+	saveHfToken,
+	savePreparedMessageAndDict,
+	startTtsModelDownload,
+	stopLocalTtsWorker,
+	synthesizeLocalTts,
+	TTS_CATALOG,
+	upsertPronunciationEntry,
+	writeTtsHostConfig,
+} from "../tts";
 import { forgetWorkspaceTurns, listTurns } from "../turns";
 import { ensureWatch, notifyWorkspacePathsChanged, stopWatch } from "../watch";
 import {
@@ -2087,6 +2116,156 @@ const handlers: WsHandlers = {
 		await removeSpeech();
 		return { ok: true };
 	},
+	"tts.status": () => {
+		const hardware = detectTtsHardware();
+		const hasHfToken = hasHfTokenConfigured();
+		const config = readTtsHostConfig();
+		const models = TTS_CATALOG.map((spec) => {
+			const compat = evaluateTtsCompatibility(spec, hardware);
+			const runtime = getTtsModelRuntime(spec.id);
+			return {
+				id: spec.id,
+				name: spec.name,
+				org: spec.org,
+				hfUrl: spec.hfUrl,
+				hfRepo: spec.hfRepo,
+				requiresHfToken: Boolean(spec.requiresHfToken),
+				languages: spec.languages,
+				multilingualNote: spec.multilingualNote,
+				quantization: spec.quantization,
+				diskMb: spec.diskMb,
+				avgRamMb: spec.avgRamMb,
+				minRamGb: spec.minRamGb,
+				recommendedRamGb: spec.recommendedRamGb,
+				prefersGpu: spec.prefersGpu,
+				speakers: spec.speakers,
+				...(spec.speakerLabels ? { speakerLabels: spec.speakerLabels } : {}),
+				license: spec.license,
+				installCommand: spec.installCommand,
+				installed: isTtsModelInstalled(spec.id),
+				downloadState: runtime.downloadState,
+				...(runtime.downloadPhase ? { downloadPhase: runtime.downloadPhase } : {}),
+				...(runtime.downloadProgress !== undefined
+					? { downloadProgress: runtime.downloadProgress }
+					: {}),
+				...(runtime.downloadFile ? { downloadFile: runtime.downloadFile } : {}),
+				...(runtime.downloadedBytes !== undefined
+					? { downloadedBytes: runtime.downloadedBytes }
+					: {}),
+				...(runtime.totalBytes !== undefined ? { totalBytes: runtime.totalBytes } : {}),
+				...(runtime.completedFiles !== undefined ? { completedFiles: runtime.completedFiles } : {}),
+				...(runtime.totalFiles !== undefined ? { totalFiles: runtime.totalFiles } : {}),
+				...(runtime.downloadError ? { downloadError: runtime.downloadError } : {}),
+				...(runtime.needsHfToken ? { needsHfToken: true } : {}),
+				compatibility: compat.level,
+				compatibilityReason: compat.reason,
+			};
+		});
+		return { hasHfToken, config, hardware, models };
+	},
+	"tts.setConfig": (params) => {
+		return writeTtsHostConfig(params);
+	},
+	"tts.downloadModel": async (params) => {
+		return startTtsModelDownload(params.id);
+	},
+	"tts.cancelDownload": (params) => {
+		cancelTtsModelDownload(params.id);
+		return { ok: true };
+	},
+	"tts.setHfToken": (params) => {
+		const hasHfToken = saveHfToken(params.token);
+		return { ok: true, hasHfToken };
+	},
+	"tts.synthesize": async (params) => {
+		const base = params.baseUrl.replace(/\/+$/, "");
+		const url = base.endsWith("/audio/speech")
+			? base
+			: base.endsWith("/v1")
+				? `${base}/audio/speech`
+				: `${base}/v1/audio/speech`;
+		const headers: Record<string, string> = { "content-type": "application/json" };
+		if (params.apiKey?.trim()) {
+			headers.authorization = `Bearer ${params.apiKey.trim()}`;
+		}
+		const response = await fetch(url, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				model: params.model,
+				voice: params.voice,
+				input: params.input,
+				response_format: "mp3",
+			}),
+			signal: AbortSignal.timeout(45_000),
+		});
+		if (!response.ok) {
+			const body = await response.text().catch(() => "");
+			throw new Error(`TTS provider error (${response.status}): ${body.slice(0, 200)}`);
+		}
+		const bytes = new Uint8Array(await response.arrayBuffer());
+		return {
+			audioBase64: Buffer.from(bytes).toString("base64"),
+			mimeType: response.headers.get("content-type") || "audio/mpeg",
+		};
+	},
+	"tts.synthesizeLocal": async (params) => {
+		return synthesizeLocalTts(params);
+	},
+	"tts.cancelSynthesis": () => {
+		stopLocalTtsWorker();
+		return { ok: true };
+	},
+	"tts.prepareTables": async (params, ctx) => {
+		const rawText = params.text.trim();
+		if (!rawText) return { text: "" };
+		// 1. Check 24h persistent message cache first (0 tokens).
+		const cached = getCachedPreparedMessage(rawText);
+		if (cached) return { text: cached };
+		// 2. Apply local 24h pronunciation dictionaries in <1 ms.
+		const dictApplied = applyPronunciationDictionaries(rawText);
+		if (params.acp && ctx.acp && params.workspaceId) {
+			try {
+				const raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+					clientId: params.acp.clientId,
+					model: params.acp.model,
+					effort: params.acp.effort,
+					prompt: buildTtsTablesPrompt(dictApplied),
+				});
+				const parsed = parsePreparedTtsResponse(raw ?? "", dictApplied);
+				savePreparedMessageAndDict(rawText, parsed.text, parsed);
+				return { text: parsed.text };
+			} catch {
+				return { text: dictApplied };
+			}
+		}
+		const prepared = await prepareTtsTablesText({
+			text: dictApplied,
+			model: params.model,
+			thinking: params.thinking,
+		});
+		if (prepared) {
+			savePreparedMessageAndDict(rawText, prepared.text, prepared);
+			return { text: prepared.text };
+		}
+		return { text: dictApplied };
+	},
+	"tts.dictList": () => {
+		return getPronunciationDictSnapshot();
+	},
+	"tts.dictUpsert": (params) => {
+		return upsertPronunciationEntry(params.dict, params.term, params.spoken);
+	},
+	"tts.dictDelete": (params) => {
+		return deletePronunciationEntry(params.dict, params.term);
+	},
+	"tts.dictClear": (params) => {
+		return clearPronunciationCache(params.scope);
+	},
+	"tts.removeModel": async (params) => {
+		await removeTtsModel(params.id);
+		return { ok: true };
+	},
 	"speech.cleanTranscript": async (params, ctx) => {
 		const fallback = params.text.trim();
 		if (!fallback) return { text: "" };
@@ -2666,6 +2845,39 @@ const handlers: WsHandlers = {
 	"db.saved.delete": ({ id }) => {
 		deleteDbSavedQuery(id);
 		return { ok: true } as const;
+	},
+	"db.ai.generateSql": async (params, ctx) => {
+		if (params.acp && ctx.acp && params.workspaceId) {
+			const built = buildDbCopilotRequest({
+				engine: params.engine,
+				schemaSummary: params.schemaSummary,
+				request: params.request,
+				currentSql: params.currentSql,
+				lastError: params.lastError,
+			});
+			if (!built) return { sql: null };
+			try {
+				const raw = await ctx.acp.runOneShotPrompt(params.workspaceId, {
+					clientId: params.acp.clientId,
+					model: params.acp.model,
+					effort: params.acp.effort,
+					prompt: `${built.system}\n\n${built.prompt}`,
+				});
+				return { sql: raw ? cleanDbCopilotSql(raw) : null };
+			} catch {
+				return { sql: null };
+			}
+		}
+		const sql = await generateDbCopilotSql({
+			engine: params.engine,
+			schemaSummary: params.schemaSummary,
+			request: params.request,
+			currentSql: params.currentSql,
+			lastError: params.lastError,
+			model: params.model,
+			thinking: params.thinking,
+		});
+		return { sql };
 	},
 	"db.schema.diff": async ({ sourceId, targetId, schema }) => {
 		const srcProfile = requireDbConnection(sourceId);

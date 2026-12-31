@@ -170,7 +170,7 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-container-sidebar-bg">
-			<div className="flex shrink-0 items-center justify-between gap-8 border-border-default border-b px-12 py-8">
+			<div className="flex shrink-0 items-center justify-between gap-8 px-12 pt-12 pb-8">
 				<div className="flex min-w-0 items-center gap-6">
 					<RiFileTextLine className="size-16 shrink-0 text-primary" />
 					<span className="truncate tr-title-compact text-text-default">
@@ -180,7 +180,7 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 						{total}
 					</span>
 				</div>
-				<div className="flex items-center gap-4">
+				<div className="flex shrink-0 items-center gap-4">
 					<IconButton
 						icon={RiRefreshLine}
 						label={t("common.refresh")}
@@ -200,7 +200,7 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 			</div>
 
 			{creating ? (
-				<div className="flex shrink-0 flex-col gap-8 border-border-default border-b bg-container-elevated-bg p-12">
+				<div className="mx-12 mb-8 flex shrink-0 flex-col gap-8 rounded-md bg-container-elevated-bg p-12">
 					<input
 						value={newTitle}
 						onChange={(e) => setNewTitle(e.currentTarget.value)}
@@ -243,7 +243,7 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 			) : null}
 
 			{/* Search, scope & sort bar */}
-			<div className="flex shrink-0 flex-col gap-8 border-border-muted border-b p-12">
+			<div className="flex shrink-0 flex-col gap-8 px-12 pb-8">
 				<div className="relative flex items-center">
 					<RiSearchLine className="pointer-events-none absolute left-8 size-14 text-text-subtle" />
 					<input
@@ -256,24 +256,31 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 						className={cn(STUDIO_INPUT_CLASS, "pl-24")}
 					/>
 				</div>
-				<div className="flex flex-wrap items-center gap-6">
-					{(["all", "project", "workspace"] as const).map((scopeOpt) => (
-						<Button
-							key={scopeOpt}
-							variant={scopeFilter === scopeOpt ? "primary" : "ghost"}
-							size="s"
-							onClick={() => {
-								setScopeFilter(scopeOpt);
-								setPage(1);
-							}}
-						>
-							{scopeOpt === "all"
-								? t("studio.scope.all")
-								: scopeOpt === "project"
-									? t("studio.scope.project")
-									: t("studio.scope.workspace")}
-						</Button>
-					))}
+				<div className="flex flex-wrap items-center justify-between gap-8">
+					<div className="inline-flex shrink-0 items-center gap-2 rounded-md bg-container-elevated-bg p-2">
+						{(["all", "project", "workspace"] as const).map((scopeOpt) => (
+							<button
+								key={scopeOpt}
+								type="button"
+								onClick={() => {
+									setScopeFilter(scopeOpt);
+									setPage(1);
+								}}
+								className={cn(
+									"rounded-sm px-8 py-4 tr-text-metadata transition-colors",
+									scopeFilter === scopeOpt
+										? "bg-control-bg text-text-default"
+										: "text-text-muted hover:text-text-default",
+								)}
+							>
+								{scopeOpt === "all"
+									? t("studio.scope.all")
+									: scopeOpt === "project"
+										? t("studio.scope.project")
+										: t("studio.scope.workspace")}
+							</button>
+						))}
+					</div>
 					<select
 						value={`${sortBy}:${sortOrder}`}
 						onChange={(e) => {
@@ -282,7 +289,7 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 							setSortOrder(o);
 							setPage(1);
 						}}
-						className={cn(STUDIO_SELECT_CLASS, "ml-auto")}
+						className={STUDIO_SELECT_CLASS}
 					>
 						<option value="updatedAt:desc">{t("studio.sort.newestUpdated")}</option>
 						<option value="createdAt:desc">{t("studio.sort.newestCreated")}</option>
@@ -313,10 +320,10 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 									setPage(1);
 								}}
 								className={cn(
-									"rounded-sm border px-6 py-2 tr-text-metadata transition-colors",
+									"rounded-sm px-6 py-2 tr-text-metadata transition-colors",
 									tagFilter === tag
-										? "border-primary bg-primary-subtle text-primary"
-										: "border-border-muted bg-control-bg text-text-muted hover:bg-control-bg-hovered",
+										? "bg-primary-subtle text-primary"
+										: "bg-control-bg text-text-muted hover:bg-control-bg-hovered",
 								)}
 							>
 								#{tag}
@@ -327,20 +334,22 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 			</div>
 
 			{/* List */}
-			<div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-12">
+			<div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-12 pb-12">
 				{loading && items.length === 0 ? (
 					<p className="py-24 text-center tr-text-ui text-text-muted">{t("common.loading")}</p>
 				) : items.length === 0 ? (
-					<div className="flex flex-col items-center justify-center gap-8 rounded-md border border-border-muted bg-container-content-bg p-24 text-center">
-						<RiFileTextLine className="size-24 text-text-subtle" />
-						<p className="tr-text-ui text-text-muted">{t("studio.reports.empty")}</p>
-						<p className="tr-text-metadata text-text-subtle">{t("studio.reports.emptyHint")}</p>
+					<div className="flex flex-col items-center justify-center gap-8 rounded-md bg-container-elevated-bg px-16 py-24 text-center">
+						<span className="flex size-32 items-center justify-center rounded-full bg-control-bg">
+							<RiFileTextLine className="size-16 text-text-muted" />
+						</span>
+						<p className="tr-text-ui text-text-default">{t("studio.reports.empty")}</p>
+						<p className="tr-text-metadata text-text-muted">{t("studio.reports.emptyHint")}</p>
 					</div>
 				) : (
 					items.map((report) => (
 						<div
 							key={report.id}
-							className="flex flex-col gap-6 rounded-md border border-border-default bg-container-workspace-bg p-12 transition-colors hover:border-control-border-active"
+							className="flex flex-col gap-6 rounded-md bg-container-workspace-bg p-12 transition-colors hover:bg-container-elevated-bg"
 						>
 							<div className="flex items-start justify-between gap-8">
 								{renamingId === report.id ? (
@@ -432,7 +441,7 @@ export function ReportsPane({ workspaceId }: { workspaceId: string }) {
 
 			{/* Pagination */}
 			{totalPages > 1 ? (
-				<div className="flex shrink-0 items-center justify-between border-border-default border-t px-12 py-8 tr-text-metadata text-text-muted">
+				<div className="flex shrink-0 items-center justify-between px-12 py-8 tr-text-metadata text-text-muted">
 					<span>{t("studio.pagination", { page, totalPages })}</span>
 					<div className="flex items-center gap-4">
 						<IconButton

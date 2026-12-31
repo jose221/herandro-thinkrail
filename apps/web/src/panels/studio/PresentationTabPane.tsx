@@ -43,6 +43,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { randomId } from "@/lib";
 import { toast } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { ReadAloudButton } from "@/tts";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { MediaPickerModal } from "./MediaPickerModal";
 import { SlideRenderer } from "./SlideRenderer";
@@ -93,6 +94,30 @@ function ColorSwatches({
 			/>
 		</div>
 	);
+}
+
+function buildSlideSpeechText(slide: SlideData | undefined): string {
+	if (!slide) return "";
+	if (slide.notes?.trim()) return slide.notes.trim();
+	const parts: string[] = [];
+	for (const el of slide.elements) {
+		if (el.type === "text" && el.text?.trim()) {
+			parts.push(el.text.trim());
+		} else if (el.type === "table") {
+			const header = el.headers.join(", ");
+			const rows = el.rows.slice(0, 6).map((r) => r.join(", "));
+			parts.push(`Tabla: ${header}. ${rows.join(". ")}`);
+		} else if (el.type === "chart") {
+			const seriesSummary = el.series
+				.map((s) => `${s.name}: ${s.values.slice(0, 6).join(", ")}`)
+				.join("; ");
+			const heading = el.title ? `Gráfico ${el.title}` : "Gráfico de datos";
+			parts.push(
+				`${heading}. ${el.labels.length > 0 ? `Etiquetas: ${el.labels.slice(0, 6).join(", ")}. ` : ""}${seriesSummary}`,
+			);
+		}
+	}
+	return parts.join(". ");
 }
 
 export function PresentationTabPane({
@@ -491,6 +516,12 @@ export function PresentationTabPane({
 					</div>
 
 					<div className="flex items-center gap-8">
+						{activeSlide ? (
+							<ReadAloudButton
+								messageId={`slide-${deck.id}-${activeSlide.id}`}
+								text={buildSlideSpeechText(activeSlide)}
+							/>
+						) : null}
 						<Button variant="ghost" size="s" onClick={() => setShowNotes((v) => !v)}>
 							{t("studio.presentations.notes")}
 						</Button>
@@ -577,6 +608,13 @@ export function PresentationTabPane({
 							onClick={() => setZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 100) / 100))}
 						/>
 					</div>
+
+					{activeSlide ? (
+						<ReadAloudButton
+							messageId={`slide-${deck.id}-${activeSlide.id}`}
+							text={buildSlideSpeechText(activeSlide)}
+						/>
+					) : null}
 
 					<Button
 						variant="primary"

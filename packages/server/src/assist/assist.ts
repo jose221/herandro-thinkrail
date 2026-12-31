@@ -344,3 +344,156 @@ export async function cleanVoiceTranscript(input: VoiceCleanupInput): Promise<st
 		return null;
 	}
 }
+
+const DB_COPILOT_SYSTEM =
+	"You are an expert SQL/database query copilot. Given the database engine, schema summary, optional current query/error, and user request, " +
+	"produce ONLY the executable query or command for that engine. No markdown fences, no commentary, no explanations.";
+
+const DB_COPILOT_TIMEOUT_MS = 20_000;
+const DB_COPILOT_MAX_TOKENS = 600;
+const DB_COPILOT_MAX_LENGTH = 8000;
+
+export interface DbCopilotInput {
+	engine: string;
+	schemaSummary: string;
+	request: string;
+	currentSql?: string | undefined;
+	lastError?: string | undefined;
+	model?: string | undefined;
+	thinking?: string | undefined;
+}
+
+export function buildDbCopilotRequest(
+	input: DbCopilotInput,
+): { system: string; prompt: string } | null {
+	const req = input.request.trim();
+	if (!req) return null;
+	const parts = [`Engine: ${input.engine}`];
+	if (input.schemaSummary.trim()) {
+		parts.push(`Schema:\n${clip(input.schemaSummary.trim(), 5000)}`);
+	}
+	if (input.currentSql?.trim()) {
+		parts.push(`Current query:\n${clip(input.currentSql.trim(), 2000)}`);
+	}
+	if (input.lastError?.trim()) {
+		parts.push(`Latest error:\n${clip(input.lastError.trim(), 1000)}`);
+	}
+	parts.push(`Request: ${clip(req, 1500)}`);
+	return { system: DB_COPILOT_SYSTEM, prompt: parts.join("\n\n") };
+}
+
+export function cleanDbCopilotSql(raw: string): string | null {
+	const trimmed = raw
+		.trim()
+		.replace(/^```(?:sql|redis|text)?\n?/i, "")
+		.replace(/\n?```$/, "")
+		.trim()
+		.slice(0, DB_COPILOT_MAX_LENGTH)
+		.trim();
+	return trimmed.length > 0 ? trimmed : null;
+}
+
+export async function generateDbCopilotSql(input: DbCopilotInput): Promise<string | null> {
+	const built = buildDbCopilotRequest(input);
+	if (!built) return null;
+	try {
+		const { text } = await runOneShot({
+			system: built.system,
+			prompt: built.prompt,
+			tier: "cheap",
+			...(input.model ? { model: input.model } : {}),
+			...(input.thinking ? { thinking: input.thinking } : {}),
+			maxTokens: DB_COPILOT_MAX_TOKENS,
+			signal: AbortSignal.timeout(DB_COPILOT_TIMEOUT_MS),
+		});
+		return cleanDbCopilotSql(text);
+	} catch {
+		return null;
+	}
+}
+
+const TTS_TABLES_SYSTEM =
+	"Rewrite the text below into clean, natural, fluent spoken prose for a text-to-speech voice. " +
+	"CRITICAL RULES: " +
+	"1) NEVER translate English words into Spanish or Spanish words into English. For English tech words inside Spanish text, keep the English sound using simple phonetic Spanish spelling ONLY when needed (e.g. 'localhost' -> 'localjost', 'build' -> 'bild', 'deploy' -> 'diplói', 'endpoint' -> 'éndpoint'). " +
+	"2) NEVER read Markdown/punctuation names aloud: do NOT say 'guion', 'entre paréntesis', 'barra', 'igual a', 'asterisco', or 'comillas'. Replace them with natural pauses (commas/periods). " +
+	"3) NEVER spell out long shell commands, flags, or file paths letter-by-letter. Summarize them naturally in a short phrase (e.g. 'JAVA_HOME=/opt/... mvn test' -> 'comando maven test', 'pnpm install && pnpm build' -> 'comandos pnpm install y build', 'packages/server/src/runner.ts' -> 'archivo runner punto ts'). " +
+	"4) Convert numbers, versions, percentages, and units to spoken words in the same language (e.g. '2272' -> 'dos mil doscientos setenta y dos', '16.12' -> 'dieciséis punto doce'). " +
+	"5) Convert URLs and emails smoothly without saying 'h-t-t-p-s' or 'diagonal diagonal' (e.g. 'admin@herandro.school' -> 'admin arroba herandro punto school'). " +
+	"6) For tables/charts, read the actual data concisely without describing styling. " +
+	'Respond ONLY with raw valid JSON (no markdown code fences): {"text":"<clean spoken text>","esToEn":{"orig":"phonetic"},"enToEs":{},"fixes":{"orig":"spoken"}}. Keep dictionaries short (only tricky new terms).';
+
+export interface PreparedTtsResult {
+	text: string;
+	esToEn?: Record<string, string>;
+	enToEs?: Record<string, string>;
+	fixes?: Record<string, string>;
+}
+
+export function parsePreparedTtsResponse(raw: string, fallback: string): PreparedTtsResult {
+	let trimmed = raw.trim();
+	// Strip markdown ```json ... ``` fences that small models frequently emit.
+	if (trimmed.startsWith("```")) {
+		trimmed = trimmed
+			.replace(/^```(?:json)?\s*/i, "")
+			.replace(/\s*```$/, "")
+			.trim();
+	}
+	const jsonStart = trimmed.indexOf("{");
+	const jsonEnd = trimmed.lastIndexOf("}");
+	if (jsonStart !== -1 && jsonEnd > jsonStart) {
+		try {
+			const parsed = JSON.parse(
+				trimmed.slice(jsonStart, jsonEnd + 1),
+			) as Partial<PreparedTtsResult>;
+			if (typeof parsed.text === "string" && parsed.text.trim()) {
+				return {
+					text: parsed.text.trim(),
+					...(parsed.esToEn ? { esToEn: parsed.esToEn } : {}),
+					...(parsed.enToEs ? { enToEs: parsed.enToEs } : {}),
+					...(parsed.fixes ? { fixes: parsed.fixes } : {}),
+				};
+			}
+		} catch {
+			// Recover "text" field if the model truncated the JSON mid-response.
+			const match = trimmed.match(/"text"\s*:\s*"((?:\\.|[^"\\])*)/);
+			if (match?.[1]) {
+				try {
+					const recovered = JSON.parse(`"${match[1]}"`) as string;
+					if (recovered.trim()) return { text: recovered.trim() };
+				} catch {
+					const plain = match[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').trim();
+					if (plain) return { text: plain };
+				}
+			}
+		}
+	}
+	return { text: trimmed || fallback };
+}
+
+export async function prepareTtsTablesText(input: {
+	text: string;
+	model?: string | undefined;
+	thinking?: string | undefined;
+}): Promise<PreparedTtsResult | null> {
+	const trimmed = input.text.trim();
+	if (!trimmed) return null;
+	try {
+		const { text } = await runOneShot({
+			system: TTS_TABLES_SYSTEM,
+			prompt: clip(trimmed, 8000),
+			tier: "cheap",
+			...(input.model ? { model: input.model } : {}),
+			...(input.thinking ? { thinking: input.thinking } : {}),
+			maxTokens: 4000,
+			signal: AbortSignal.timeout(45_000),
+		});
+		return parsePreparedTtsResponse(text, trimmed);
+	} catch {
+		return null;
+	}
+}
+
+export function buildTtsTablesPrompt(text: string): string {
+	return `${TTS_TABLES_SYSTEM}\n\n${clip(text.trim(), 8000)}`;
+}
