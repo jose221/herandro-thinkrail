@@ -152,6 +152,45 @@ for line in sys.stdin:
             sys.stdout.flush()
             continue
 
+        if model_id.startswith("kitten-tts-2-"):
+            if model_dir not in models:
+                from kittenml import KittenTTS
+                models[model_dir] = KittenTTS(model_dir)
+            kt = models[model_dir]
+            kt_voice = speaker or ("Lucia" if model_id == "kitten-tts-2-mini" and lang_code == "es" else ("Sofia" if lang_code == "es" else "Eleanor"))
+            wav = kt.generate(text, voice=kt_voice)
+            import numpy as np
+            audio = np.asarray(wav, dtype=np.float32).squeeze()
+            buf = io.BytesIO()
+            sf.write(buf, audio, 24000, format="WAV")
+            audio_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            out = {"id": req_id, "ok": True, "audioBase64": audio_b64, "mimeType": "audio/wav"}
+            sys.stdout.write(json.dumps(out) + "\\n")
+            sys.stdout.flush()
+            continue
+
+        if model_id == "zonos3-mini":
+            if model_dir not in models:
+                import torch
+                from transformers import AutoModelForCausalLM, AutoProcessor
+                device, dtype = pick_device()
+                proc = AutoProcessor.from_pretrained(model_dir, trust_remote_code=True)
+                mdl = AutoModelForCausalLM.from_pretrained(model_dir, torch_dtype=dtype, trust_remote_code=True).to(device)
+                models[model_dir] = (proc, mdl, device)
+            proc, mdl, device = models[model_dir]
+            zn_voice = speaker or ("Ximena" if lang_code == "es" else "Savannah")
+            inputs = proc(text=text, voice=zn_voice, return_tensors="pt").to(device)
+            wav = mdl.generate(**inputs)
+            import numpy as np
+            audio = np.asarray(wav.detach().cpu().float()).squeeze()
+            buf = io.BytesIO()
+            sf.write(buf, audio, 24000, format="WAV")
+            audio_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            out = {"id": req_id, "ok": True, "audioBase64": audio_b64, "mimeType": "audio/wav"}
+            sys.stdout.write(json.dumps(out) + "\\n")
+            sys.stdout.flush()
+            continue
+
         if lang_code == "es":
             language = "Spanish"
         elif lang_code == "en":

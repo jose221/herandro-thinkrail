@@ -2200,7 +2200,7 @@ export interface WsMethodMap {
 				requiresHfToken: boolean;
 				languages: Array<"es" | "en">;
 				multilingualNote: string;
-				quantization: "q8" | "int8" | "fp16" | "fp32";
+				quantization: "q8" | "int8" | "int4" | "fp16" | "fp32";
 				diskMb: number;
 				avgRamMb: number;
 				minRamGb: number;
